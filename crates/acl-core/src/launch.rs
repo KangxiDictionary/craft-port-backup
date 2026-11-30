@@ -13,8 +13,10 @@ use acl_minecraft::{VersionMetadata, VersionType};
 use tracing::{debug, info, warn};
 
 use crate::{
-    CoreError, Instance, LauncherConfig, LauncherDirs, Result, gpu::DiscreteGpuEnv,
-    java::JavaInstallation, system::memory_info,
+    CoreError, Instance, LauncherConfig, LauncherDirs, Result,
+    gpu::DiscreteGpuEnv,
+    java::{JavaInstallation, ManagedJavaVersion},
+    system::memory_info,
 };
 
 const LAUNCHER_NAME: &str = "ACL";
@@ -395,15 +397,36 @@ impl LaunchCommand {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JavaSelection {
+    /// Exact match (or compatible user-configured Java); launch directly.
+    Matched(JavaInstallation),
+    /// Higher fallback Java found; UI prompts to download or launch anyway.
+    Fallback {
+        required_major: u32,
+        java: JavaInstallation,
+    },
+}
+
+impl JavaSelection {
+    pub fn into_java(self) -> JavaInstallation {
+        match self {
+            Self::Matched(java) | Self::Fallback { java, .. } => java,
+        }
+    }
+}
+
 pub fn select_java(
     instance: &Instance,
     global_config: &LauncherConfig,
     metadata: &VersionMetadata,
-) -> Result<JavaInstallation> {
-    let required_major = metadata
+) -> Result<JavaSelection> {
+    let raw_required = metadata
         .java_version
         .as_ref()
         .map_or(8, |j| j.major_version);
+    let required_major = ManagedJavaVersion::from_required_major(raw_required)
+        .map_or(raw_required, ManagedJavaVersion::major);
 
     debug!(
         "Resolving Java runtime for required major version: {}",
@@ -425,7 +448,7 @@ pub fn select_java(
             java.info.major_version,
             java.path.display()
         );
-        return Ok(java.clone());
+        return Ok(JavaSelection::Matched(java.clone()));
     }
 
     debug!(
@@ -448,7 +471,7 @@ pub fn select_java(
             exact.path.display()
         );
 
-        return Ok(exact.clone());
+        return Ok(JavaSelection::Matched(exact.clone()));
     }
 
     // Try to find a Java version greater than the target version from the global Java list.
@@ -464,7 +487,10 @@ pub fn select_java(
             compatible.path.display()
         );
 
-        return Ok(compatible.clone());
+        return Ok(JavaSelection::Fallback {
+            required_major,
+            java: compatible.clone(),
+        });
     }
 
     warn!(
@@ -523,7 +549,7 @@ pub fn suggested_max_memory_mb(available_bytes: u64, is_64bit: bool) -> Option<u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::java::JavaInfo;
+    use crate::java::{self, JavaInfo};
     use acl_minecraft::{
         ArgumentEntry, Arguments, AssetIndexInfo, DownloadFile, JavaVersionInfo, VersionDownloads,
         VersionMetadata, VersionType,
@@ -539,6 +565,7 @@ mod tests {
                 vendor: Some("Adoptium".to_string()),
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         }
     }
 
@@ -641,6 +668,7 @@ mod tests {
                 vendor: None,
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         };
         let access_token = "0".to_string();
 
@@ -732,6 +760,7 @@ mod tests {
                 vendor: None,
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         };
         let access_token = "mock_msa_access_token_xyz".to_string();
 
@@ -793,6 +822,7 @@ mod tests {
                 vendor: None,
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         };
         let access_token = "0".to_string();
 
@@ -862,6 +892,7 @@ mod tests {
                 vendor: None,
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         };
         let access_token = "0".to_string();
 
@@ -930,6 +961,7 @@ mod tests {
                 vendor: None,
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         };
         let access_token = "0".to_string();
 
@@ -971,6 +1003,7 @@ mod tests {
                 vendor: None,
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         };
         let access_token = "0".to_string();
 
@@ -1006,7 +1039,7 @@ mod tests {
 
         let selected =
             select_java(&instance, &global_config, &metadata).expect("should select instance Java");
-        assert_eq!(selected, inst_java);
+        assert_eq!(selected, JavaSelection::Matched(inst_java));
     }
 
     #[test]
@@ -1016,7 +1049,7 @@ mod tests {
         let inst_java = mock_java("/mock/instance/java", 17);
         instance.config.java = Some(inst_java);
 
-        let default_java = mock_java("/mock/default/java", 21);
+        let default_java = mock_java("/mock/default/java", 17);
         let global_config = LauncherConfig {
             default_java: Some(default_java.clone()),
             ..Default::default()
@@ -1026,7 +1059,7 @@ mod tests {
 
         let selected = select_java(&instance, &global_config, &metadata)
             .expect("should fallback to default Java");
-        assert_eq!(selected, default_java);
+        assert_eq!(selected, JavaSelection::Matched(default_java));
     }
 
     #[test]
@@ -1042,7 +1075,7 @@ mod tests {
 
         let selected =
             select_java(&instance, &global_config, &metadata).expect("should select default Java");
-        assert_eq!(selected, default_java);
+        assert_eq!(selected, JavaSelection::Matched(default_java));
     }
 
     #[test]
@@ -1065,7 +1098,7 @@ mod tests {
 
         let selected = select_java(&instance, &global_config, &metadata)
             .expect("should find exact matching Java");
-        assert_eq!(selected, java17);
+        assert_eq!(selected, JavaSelection::Matched(java17));
     }
 
     #[test]
@@ -1082,12 +1115,48 @@ mod tests {
             ..Default::default()
         };
 
-        // Requires 17, but only 21 and 22 are available -> picks 21
+        // Requires 17, but only 21 and 22 are available -> returns Fallback with 21
         let metadata = mock_version_metadata("1.20", false, Some(17));
 
         let selected = select_java(&instance, &global_config, &metadata)
             .expect("should find lowest compatible higher Java");
-        assert_eq!(selected, java21);
+        assert_eq!(
+            selected,
+            JavaSelection::Fallback {
+                required_major: 17,
+                java: java21,
+            }
+        );
+    }
+
+    #[test]
+    fn test_select_java_maps_java16_to_java17() {
+        let instance = mock_instance("inst");
+        let java17 = mock_java("/mock/discovered/java17", 17);
+        let java21 = mock_java("/mock/discovered/java21", 21);
+        let metadata = mock_version_metadata("1.17.1", false, Some(16));
+
+        let exact_config = LauncherConfig {
+            java_list: vec![java17.clone(), java21.clone()],
+            ..Default::default()
+        };
+        let selected = select_java(&instance, &exact_config, &metadata)
+            .expect("should map Java 16 requirement to Java 17");
+        assert_eq!(selected, JavaSelection::Matched(java17));
+
+        let fallback_config = LauncherConfig {
+            java_list: vec![java21.clone()],
+            ..Default::default()
+        };
+        let fallback = select_java(&instance, &fallback_config, &metadata)
+            .expect("should report mapped major 17 when falling back to Java 21");
+        assert_eq!(
+            fallback,
+            JavaSelection::Fallback {
+                required_major: 17,
+                java: java21,
+            }
+        );
     }
 
     #[test]
@@ -1149,7 +1218,7 @@ mod tests {
 
         let selected = select_java(&instance, &global_config, &metadata)
             .expect("should default to Java 8 requirement");
-        assert_eq!(selected, java8);
+        assert_eq!(selected, JavaSelection::Matched(java8));
     }
 
     #[test]

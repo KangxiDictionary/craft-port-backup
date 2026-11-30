@@ -324,6 +324,7 @@ pub fn generate_all_errors(entries: &mut BTreeMap<String, String>) -> anyhow::Re
         ("crates/acl-core/src/error.rs", "acl_core"),
         ("crates/acl-auth/src/error.rs", "acl_auth"),
         ("crates/acl-minecraft/src/error.rs", "acl_minecraft"),
+        ("crates/acl-common/src/download.rs", "acl_common"),
     ];
 
     let mut code = String::from(

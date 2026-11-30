@@ -463,39 +463,7 @@ impl From<ProjectDetail> for AssetItemData {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_modrinth_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
 
     #[test]
     fn test_project_type_and_search_index_properties_and_serde() {
@@ -735,7 +703,8 @@ mod tests {
         assert!(minimal.gallery.is_empty());
         assert_eq!(minimal.color, None);
 
-        let temp = TempDirGuard::new("search_cache");
+        let temp =
+            TempDirGuard::create_in_temp("search_cache").expect("failed to create temp test dir");
         let params = SearchParams {
             query: "sodium".to_string(),
             project_type: ProjectType::Mod,
@@ -948,7 +917,8 @@ mod tests {
         );
         assert_eq!(primary.hashes.sha512.as_deref(), Some("sha512hex"));
 
-        let temp = TempDirGuard::new("version_list_cache");
+        let temp = TempDirGuard::create_in_temp("version_list_cache")
+            .expect("failed to create temp test dir");
         let upstream_url =
             ProjectVersion::list_url(MODRINTH_API_BASE_URL, "AANobbMI", &["fabric"], &["1.20.1"]);
         let cache_file = temp
@@ -1189,7 +1159,8 @@ mod tests {
             Some("https://modrinth.com/mod/fabric-api")
         );
 
-        let temp = TempDirGuard::new("project_detail_cache");
+        let temp = TempDirGuard::create_in_temp("project_detail_cache")
+            .expect("failed to create temp test dir");
         let client = reqwest::Client::new();
 
         // Empty slice returns Ok(vec![]) immediately without hitting network or cache.

@@ -97,6 +97,27 @@ impl LocalizeError for acl_core::CoreError {
                 "Failed to parse JSON: {arg0}",
                 arg0 = arg0
             ),
+            Self::UnsupportedArchitecture { arch } => crate::t!(
+                "core-error-unsupported-architecture",
+                "Unsupported CPU architecture: {arch}",
+                arch = arch
+            ),
+            Self::JavaDownloadFailed { reason } => crate::t!(
+                "core-error-java-download-failed",
+                "Failed to download Java runtime: {reason}",
+                reason = reason
+            ),
+            Self::JavaChecksumMismatch { expected, actual } => crate::t!(
+                "core-error-java-checksum-mismatch",
+                "Java archive checksum mismatch: expected {expected}, got {actual}",
+                expected = expected,
+                actual = actual
+            ),
+            Self::JavaExtractFailed { reason } => crate::t!(
+                "core-error-java-extract-failed",
+                "Failed to extract Java archive: {reason}",
+                reason = reason
+            ),
         }
     }
 }
@@ -315,6 +336,36 @@ impl LocalizeError for acl_minecraft::MinecraftError {
                 "minecraft-error-curse-forge-invalid-id",
                 "CurseForge project ID {id} is invalid",
                 id = id
+            ),
+        }
+    }
+}
+
+impl LocalizeError for acl_common::DownloadError {
+    fn to_i18n(&self) -> String {
+        match self {
+            Self::Http { url, source } => crate::t!(
+                "download-error-http",
+                "HTTP request failed for '{url}': {source}",
+                url = url,
+                source = source
+            ),
+            Self::Io { path, source } => crate::t!(
+                "download-error-io",
+                "I/O error at path '{path}': {source}",
+                path = path,
+                source = source
+            ),
+            Self::ChecksumMismatch {
+                path,
+                expected,
+                actual,
+            } => crate::t!(
+                "download-error-checksum-mismatch",
+                "Checksum mismatch for '{path}': expected {expected}, got {actual}",
+                path = path,
+                expected = expected,
+                actual = actual
             ),
         }
     }

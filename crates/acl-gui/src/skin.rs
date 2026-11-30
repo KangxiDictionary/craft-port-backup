@@ -163,6 +163,7 @@ impl SkinCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use acl_common::fs::TempDirGuard;
     use gtk::gdk::prelude::{TextureExt, TextureExtManual};
     use relm4::tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -172,36 +173,6 @@ mod tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_skin_cache_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
 
     fn test_runtime() -> relm4::tokio::runtime::Runtime {
         relm4::tokio::runtime::Builder::new_current_thread()
@@ -353,7 +324,8 @@ mod tests {
 
     #[test]
     fn test_read_disk_cache_states() {
-        let temp = TempDirGuard::new("read_disk_cache");
+        let temp = TempDirGuard::create_in_temp("read_disk_cache")
+            .expect("failed to create temp test dir");
         let rt = test_runtime();
 
         let missing_path = temp.path().join("missing");
@@ -381,7 +353,8 @@ mod tests {
 
     #[test]
     fn test_load_empty_url_and_disk_cache_hit() {
-        let temp = TempDirGuard::new("load_disk_hit");
+        let temp =
+            TempDirGuard::create_in_temp("load_disk_hit").expect("failed to create temp test dir");
         let cache = SkinCache::new(test_client(), temp.path());
         let rt = test_runtime();
 
@@ -407,7 +380,8 @@ mod tests {
 
     #[test]
     fn test_load_downloads_persists_and_hits_memory() {
-        let temp = TempDirGuard::new("load_download");
+        let temp =
+            TempDirGuard::create_in_temp("load_download").expect("failed to create temp test dir");
         let cache = SkinCache::new(test_client(), temp.path());
         let rt = test_runtime();
 
@@ -457,7 +431,8 @@ mod tests {
 
     #[test]
     fn test_load_corrupt_disk_fallback_and_network_errors() {
-        let temp = TempDirGuard::new("load_errors");
+        let temp =
+            TempDirGuard::create_in_temp("load_errors").expect("failed to create temp test dir");
         let cache = SkinCache::new(test_client(), temp.path());
         let rt = test_runtime();
 

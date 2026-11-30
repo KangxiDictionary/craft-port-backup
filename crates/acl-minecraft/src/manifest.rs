@@ -121,39 +121,7 @@ impl VersionManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_mc_manifest_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
 
     fn sample_manifest() -> VersionManifest {
         let json_str = r#"{
@@ -270,7 +238,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_fetch_with_cache_uses_cache() {
-        let temp = TempDirGuard::new("cached_fetch");
+        let temp =
+            TempDirGuard::create_in_temp("cached_fetch").expect("failed to create temp test dir");
         let manifest = sample_manifest();
         let dummy_url = "https://example.com/mock_manifest.json";
 
@@ -299,7 +268,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_fetch_with_cache_isolated_per_download_source() {
-        let temp = TempDirGuard::new("cached_fetch_isolated");
+        let temp = TempDirGuard::create_in_temp("cached_fetch_isolated")
+            .expect("failed to create temp test dir");
         let mut manifest_official = sample_manifest();
         manifest_official.latest.release = "1.20.4".to_string();
 
@@ -361,7 +331,8 @@ mod tests {
 
     #[test]
     fn test_version_manifest_save_cache_and_cache() {
-        let temp = TempDirGuard::new("save_cache");
+        let temp =
+            TempDirGuard::create_in_temp("save_cache").expect("failed to create temp test dir");
         let manifest = sample_manifest();
         let dummy_url = "https://example.com/custom_manifest.json";
 

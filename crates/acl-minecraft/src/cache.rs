@@ -208,41 +208,10 @@ where
 
 #[cfg(test)]
 mod tests {
+    use acl_common::fs::TempDirGuard;
     use sha1::{Digest, Sha1};
 
     use super::*;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_mc_cache_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
 
     #[test]
     fn test_cache_key_for_url() {
@@ -275,7 +244,8 @@ mod tests {
 
     #[test]
     fn test_cached_save_and_load_roundtrip() {
-        let temp = TempDirGuard::new("roundtrip");
+        let temp =
+            TempDirGuard::create_in_temp("roundtrip").expect("failed to create temp test dir");
         let cache_file = temp.path().join("cache.json");
 
         let cached = Cached::new("test_payload".to_string(), Duration::from_secs(120))
@@ -293,7 +263,7 @@ mod tests {
 
     #[test]
     fn test_cached_load_from_nonexistent_file() {
-        let temp = TempDirGuard::new("missing");
+        let temp = TempDirGuard::create_in_temp("missing").expect("failed to create temp test dir");
         let cache_file = temp.path().join("nonexistent.json");
 
         let result = Cached::<String>::load_from_file(&cache_file);
@@ -302,7 +272,8 @@ mod tests {
 
     #[test]
     fn test_cached_load_from_invalid_json() {
-        let temp = TempDirGuard::new("invalid_json");
+        let temp =
+            TempDirGuard::create_in_temp("invalid_json").expect("failed to create temp test dir");
         let cache_file = temp.path().join("invalid.json");
 
         fs::write(&cache_file, "not valid json").expect("failed to write invalid json");
@@ -343,7 +314,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_fetch_verified_json_from_valid_local_cache() {
-        let temp = TempDirGuard::new("fetch_verified_valid");
+        let temp = TempDirGuard::create_in_temp("fetch_verified_valid")
+            .expect("failed to create temp test dir");
         let cache_file = temp.path().join("verified.json");
 
         let payload = r#"{"name":"test_entry","count":42}"#;
@@ -376,7 +348,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_fetch_cached_json_from_fresh_local_cache() {
-        let temp = TempDirGuard::new("fetch_cached_valid");
+        let temp = TempDirGuard::create_in_temp("fetch_cached_valid")
+            .expect("failed to create temp test dir");
         let dummy_url = "https://example.com/test_data.json";
         let cache_key = cache_key_for_url(dummy_url);
         let cache_path = temp.path().join(cache_key);
@@ -408,7 +381,8 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
 
-        let temp = TempDirGuard::new("fetch_cached_force_refresh");
+        let temp = TempDirGuard::create_in_temp("fetch_cached_force_refresh")
+            .expect("failed to create temp test dir");
 
         // 1. Start a local mock server returning new data
         let listener = TcpListener::bind("127.0.0.1:0")
@@ -468,7 +442,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_fetch_cached_request_from_fresh_local_cache() {
-        let temp = TempDirGuard::new("fetch_cached_request_fresh");
+        let temp = TempDirGuard::create_in_temp("fetch_cached_request_fresh")
+            .expect("failed to create temp test dir");
         let cache_seed = r#"POST:https://api.example.com/v1/mods:{"modIds":[1,2]}"#;
         let cache_path = temp.path().join(cache_key_for_url(cache_seed));
 
@@ -500,7 +475,8 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
 
-        let temp = TempDirGuard::new("fetch_cached_request_post");
+        let temp = TempDirGuard::create_in_temp("fetch_cached_request_post")
+            .expect("failed to create temp test dir");
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind mock server");
@@ -606,7 +582,8 @@ mod tests {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
 
-        let temp = TempDirGuard::new("fetch_cached_request_fallback");
+        let temp = TempDirGuard::create_in_temp("fetch_cached_request_fallback")
+            .expect("failed to create temp test dir");
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind mock server");

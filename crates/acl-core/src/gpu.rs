@@ -115,41 +115,12 @@ impl DiscreteGpuEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_gpu_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
 
     #[test]
     fn test_find_nvidia_egl_vendor_json_fast_path_and_priority() {
-        let temp = TempDirGuard::new("fast_path");
+        let temp =
+            TempDirGuard::create_in_temp("fast_path").expect("failed to create temp test dir");
         let dir1 = temp.path().join("dir1");
         let dir2 = temp.path().join("dir2");
         let dir3 = temp.path().join("dir3");
@@ -171,7 +142,8 @@ mod tests {
 
     #[test]
     fn test_find_nvidia_egl_vendor_json_fallback_lexicographical() {
-        let temp = TempDirGuard::new("fallback");
+        let temp =
+            TempDirGuard::create_in_temp("fallback").expect("failed to create temp test dir");
         let dir = temp.path().join("egl_vendor.d");
         fs::create_dir_all(&dir).expect("create vendor dir");
 
@@ -190,7 +162,7 @@ mod tests {
 
     #[test]
     fn test_find_nvidia_egl_vendor_json_empty_or_missing_dirs() {
-        let temp = TempDirGuard::new("missing");
+        let temp = TempDirGuard::create_in_temp("missing").expect("failed to create temp test dir");
         let missing_dir = temp.path().join("does_not_exist");
         let empty_dir = temp.path().join("empty");
         let mesa_only_dir = temp.path().join("mesa_only");

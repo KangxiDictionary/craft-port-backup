@@ -100,10 +100,7 @@ impl AssetIndex {
         for (logical_path, obj) in &self.objects {
             let rel_dest = Path::new(logical_path);
             // Prevent path traversal.
-            if rel_dest
-                .components()
-                .any(|c| !matches!(c, std::path::Component::Normal(_)))
-            {
+            if !acl_common::fs::is_safe_relative_path(rel_dest) {
                 warn!("Skipping unsafe legacy asset path: {logical_path}");
                 continue;
             }
@@ -260,44 +257,14 @@ mod tests {
         assert!(index.objects.is_empty());
     }
 
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_asset_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
 
     #[tokio::test]
     async fn test_asset_index_fetch_and_verify_from_cache() {
         use sha1::{Digest, Sha1};
 
-        let temp = TempDirGuard::new("fetch_and_verify");
+        let temp = TempDirGuard::create_in_temp("fetch_and_verify")
+            .expect("failed to create temp test dir");
         let indexes_dir = temp.path().join("indexes");
         std::fs::create_dir_all(&indexes_dir).expect("failed to create indexes dir");
 
@@ -328,7 +295,8 @@ mod tests {
 
     #[test]
     fn test_reconstruct_legacy_assets_virtual() {
-        let temp = TempDirGuard::new("reconstruct_virtual");
+        let temp = TempDirGuard::create_in_temp("reconstruct_virtual")
+            .expect("failed to create temp test dir");
         let assets_dir = temp.path().join("assets");
         let game_dir = temp.path().join("game");
 
@@ -365,7 +333,8 @@ mod tests {
 
     #[test]
     fn test_reconstruct_legacy_assets_map_to_resources() {
-        let temp = TempDirGuard::new("reconstruct_resources");
+        let temp = TempDirGuard::create_in_temp("reconstruct_resources")
+            .expect("failed to create temp test dir");
         let assets_dir = temp.path().join("assets");
         let game_dir = temp.path().join("game");
 
@@ -402,7 +371,8 @@ mod tests {
 
     #[test]
     fn test_reconstruct_legacy_assets_modern_noop() {
-        let temp = TempDirGuard::new("modern_noop");
+        let temp =
+            TempDirGuard::create_in_temp("modern_noop").expect("failed to create temp test dir");
         let assets_dir = temp.path().join("assets");
         let game_dir = temp.path().join("game");
 
@@ -431,7 +401,8 @@ mod tests {
 
     #[test]
     fn test_reconstruct_legacy_assets_unsafe_and_invalid_paths_skipped() {
-        let temp = TempDirGuard::new("unsafe_paths");
+        let temp =
+            TempDirGuard::create_in_temp("unsafe_paths").expect("failed to create temp test dir");
         let assets_dir = temp.path().join("assets");
         let game_dir = temp.path().join("game");
 
@@ -473,7 +444,8 @@ mod tests {
 
     #[test]
     fn test_reconstruct_legacy_assets_idempotency() {
-        let temp = TempDirGuard::new("idempotency");
+        let temp =
+            TempDirGuard::create_in_temp("idempotency").expect("failed to create temp test dir");
         let assets_dir = temp.path().join("assets");
         let game_dir = temp.path().join("game");
 

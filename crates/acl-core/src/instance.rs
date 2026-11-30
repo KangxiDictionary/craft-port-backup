@@ -678,40 +678,10 @@ impl Instance {
 
 #[cfg(test)]
 mod tests {
+    use acl_common::fs::TempDirGuard;
     use acl_common::hash::sha1_hex;
 
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_inst_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
 
     #[test]
     fn test_validate_instance_id_valid() {
@@ -838,7 +808,8 @@ mod tests {
 
     #[test]
     fn test_instance_config_save_and_load() {
-        let temp = TempDirGuard::new("save_load_config");
+        let temp = TempDirGuard::create_in_temp("save_load_config")
+            .expect("failed to create temp test dir");
         let cfg_path = temp.path().join(CONFIG_NAME);
 
         let mut config = InstanceConfig::new("save-load-id", "Save Load Instance", "1.21.1")
@@ -938,7 +909,8 @@ mod tests {
 
     #[test]
     fn test_instance_load_from_dir_and_save() {
-        let temp = TempDirGuard::new("instance_load_save");
+        let temp = TempDirGuard::create_in_temp("instance_load_save")
+            .expect("failed to create temp test dir");
         let version_dir = temp.path();
 
         let instance = Instance::new("my_inst", "My Instance", "1.21", version_dir)
@@ -955,7 +927,8 @@ mod tests {
 
     #[test]
     fn test_instance_renamed_folder_compatibility() {
-        let temp = TempDirGuard::new("renamed_folder");
+        let temp =
+            TempDirGuard::create_in_temp("renamed_folder").expect("failed to create temp test dir");
         let original_dir = temp.path().join("original_folder_name");
 
         let config = InstanceConfig::new("fabric-1.21", "Renamed Test Instance", "1.21")
@@ -994,7 +967,8 @@ mod tests {
 
     #[test]
     fn test_instance_new_is_in_memory_until_saved() {
-        let temp = TempDirGuard::new("instance_in_memory");
+        let temp = TempDirGuard::create_in_temp("instance_in_memory")
+            .expect("failed to create temp test dir");
         let version_dir = temp.path();
 
         let instance = Instance::new("inst_mem", "In-Memory Instance", "1.21.1", version_dir)
@@ -1023,7 +997,8 @@ mod tests {
 
     #[test]
     fn test_instance_install_mark_lifecycle() {
-        let temp = TempDirGuard::new("instance_install_mark");
+        let temp = TempDirGuard::create_in_temp("instance_install_mark")
+            .expect("failed to create temp test dir");
         let version_dir = temp.path();
 
         let instance = Instance::new("install_inst", "Install Test", "1.21.1", version_dir)
@@ -1056,7 +1031,8 @@ mod tests {
 
     #[test]
     fn test_instance_discover_all_install_cleanup() {
-        let temp = TempDirGuard::new("instance_discover_cleanup");
+        let temp = TempDirGuard::create_in_temp("instance_discover_cleanup")
+            .expect("failed to create temp test dir");
         let version_dir = temp.path();
 
         let ready = save_test_instance("ready_inst", "Ready Instance", "1.21.1", version_dir);
@@ -1087,7 +1063,8 @@ mod tests {
 
     #[test]
     fn test_instance_discover_all() {
-        let temp = TempDirGuard::new("instance_discover");
+        let temp = TempDirGuard::create_in_temp("instance_discover")
+            .expect("failed to create temp test dir");
         let non_existent = temp.path().join("non_existent_versions");
 
         let empty = Instance::discover_all(&non_existent, false)
@@ -1134,7 +1111,8 @@ mod tests {
 
     #[test]
     fn test_instance_delete() {
-        let temp = TempDirGuard::new("instance_delete");
+        let temp = TempDirGuard::create_in_temp("instance_delete")
+            .expect("failed to create temp test dir");
         let version_dir = temp.path();
 
         let instance = save_test_instance("to_delete", "Delete Me", "1.21", version_dir);
@@ -1151,7 +1129,8 @@ mod tests {
 
     #[test]
     fn test_instance_update_last_play() {
-        let temp = TempDirGuard::new("instance_update_last_play");
+        let temp = TempDirGuard::create_in_temp("instance_update_last_play")
+            .expect("failed to create temp test dir");
         let version_dir = temp.path();
 
         let mut instance = save_test_instance("play_inst", "Play Instance", "1.21", version_dir);
@@ -1223,7 +1202,8 @@ mod tests {
     async fn test_instance_fetch_metadata_from_cache() {
         use acl_minecraft::VersionType;
 
-        let temp = TempDirGuard::new("instance_fetch_metadata");
+        let temp = TempDirGuard::create_in_temp("instance_fetch_metadata")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -1393,7 +1373,8 @@ mod tests {
         use acl_minecraft::{AssetObject, Library, LibraryArtifact, LibraryDownloads};
         use std::collections::HashMap;
 
-        let temp = TempDirGuard::new("instance_prepare_runtime");
+        let temp = TempDirGuard::create_in_temp("instance_prepare_runtime")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -1482,7 +1463,8 @@ mod tests {
 
     #[test]
     fn test_instance_load_metadata() {
-        let temp = TempDirGuard::new("instance_load_metadata");
+        let temp = TempDirGuard::create_in_temp("instance_load_metadata")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -1516,7 +1498,8 @@ mod tests {
 
     #[test]
     fn test_instance_abnormal_mark_lifecycle() {
-        let temp = TempDirGuard::new("instance_abnormal");
+        let temp = TempDirGuard::create_in_temp("instance_abnormal")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -1548,7 +1531,8 @@ mod tests {
 
     #[test]
     fn test_instance_check_integrity() {
-        let temp = TempDirGuard::new("instance_integrity");
+        let temp = TempDirGuard::create_in_temp("instance_integrity")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -1653,7 +1637,8 @@ mod tests {
 
     #[test]
     fn test_instance_load_metadata_with_and_without_loader() {
-        let temp = TempDirGuard::new("instance_load_metadata");
+        let temp = TempDirGuard::create_in_temp("instance_load_metadata")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -1721,7 +1706,8 @@ mod tests {
 
     #[test]
     fn test_instance_resolve_metadata_mod_loader_without_loader_json() {
-        let temp = TempDirGuard::new("metadata_no_loader_json");
+        let temp = TempDirGuard::create_in_temp("metadata_no_loader_json")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -1820,7 +1806,8 @@ mod tests {
 
     #[test]
     fn test_instance_has_options_file() {
-        let temp = TempDirGuard::new("has_options_file");
+        let temp = TempDirGuard::create_in_temp("has_options_file")
+            .expect("failed to create temp test dir");
 
         // 1. Fresh instance without options.txt
         let inst_empty = Instance::new("inst_empty", "Empty", "1.21.1", temp.path())
@@ -1872,7 +1859,8 @@ mod tests {
         use acl_minecraft::AssetObject;
         use std::collections::HashMap;
 
-        let temp = TempDirGuard::new("ensure_language");
+        let temp = TempDirGuard::create_in_temp("ensure_language")
+            .expect("failed to create temp test dir");
 
         let make_asset_index = |lang_key: Option<&str>| {
             let mut objects = HashMap::new();
@@ -2013,7 +2001,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_and_load_metadata_updates_when_sha1_changes_and_applies_loader_patch() {
-        let temp = TempDirGuard::new("refresh_meta_update");
+        let temp = TempDirGuard::create_in_temp("refresh_meta_update")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -2104,7 +2093,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_and_load_metadata_skips_download_when_sha1_matches() {
-        let temp = TempDirGuard::new("refresh_meta_sha1_match");
+        let temp = TempDirGuard::create_in_temp("refresh_meta_sha1_match")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -2170,7 +2160,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_and_load_metadata_falls_back_when_version_missing_from_manifest() {
-        let temp = TempDirGuard::new("refresh_meta_missing_ver");
+        let temp = TempDirGuard::create_in_temp("refresh_meta_missing_ver")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -2242,7 +2233,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_and_load_metadata_falls_back_on_network_error() {
-        let temp = TempDirGuard::new("refresh_meta_net_err");
+        let temp = TempDirGuard::create_in_temp("refresh_meta_net_err")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),
@@ -2300,7 +2292,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_refresh_and_load_metadata_propagates_loader_patch_error() {
-        let temp = TempDirGuard::new("refresh_meta_bad_loader");
+        let temp = TempDirGuard::create_in_temp("refresh_meta_bad_loader")
+            .expect("failed to create temp test dir");
         let dirs = LauncherDirs::with_paths(
             temp.path().join("config"),
             temp.path().join("data"),

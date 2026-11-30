@@ -674,10 +674,8 @@ pub async fn fetch_files_batch_with_cache(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use acl_common::fs::TempDirGuard;
     use std::collections::HashMap;
-    use std::fs;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     pub(crate) static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -715,36 +713,6 @@ pub(crate) mod tests {
                     None => std::env::remove_var(self.key),
                 }
             }
-        }
-    }
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_curseforge_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
         }
     }
 
@@ -1228,7 +1196,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_search_response_fetch_with_cache() {
         let _lock = ENV_LOCK.lock().await;
-        let temp = TempDirGuard::new("search_fetch");
+        let temp =
+            TempDirGuard::create_in_temp("search_fetch").expect("failed to create temp test dir");
         let client = reqwest::Client::new();
 
         let params = SearchParams {
@@ -1281,7 +1250,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_mod_file_fetch_list_with_cache_pagination() {
         let _lock = ENV_LOCK.lock().await;
-        let temp = TempDirGuard::new("files_pagination");
+        let temp = TempDirGuard::create_in_temp("files_pagination")
+            .expect("failed to create temp test dir");
         let client = reqwest::Client::new();
         let mod_id = 238_222_u64;
 
@@ -1396,7 +1366,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_fetch_mods_batch_with_cache() {
         let _lock = ENV_LOCK.lock().await;
-        let temp = TempDirGuard::new("mods_batch");
+        let temp =
+            TempDirGuard::create_in_temp("mods_batch").expect("failed to create temp test dir");
         let client = reqwest::Client::new();
 
         // Empty input returns empty Vec immediately even without an API key
@@ -1457,7 +1428,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_fetch_files_batch_with_cache() {
         let _lock = ENV_LOCK.lock().await;
-        let temp = TempDirGuard::new("files_batch");
+        let temp =
+            TempDirGuard::create_in_temp("files_batch").expect("failed to create temp test dir");
         let client = reqwest::Client::new();
 
         // Empty input returns empty Vec immediately even without an API key

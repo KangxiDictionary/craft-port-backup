@@ -10,6 +10,7 @@ use std::{
     time::Duration,
 };
 
+use acl_common::download::ProgressReporter;
 use parking_lot::Mutex;
 use tokio::{
     sync::{Notify, broadcast},
@@ -17,6 +18,62 @@ use tokio::{
 };
 
 pub type TaskId = u64;
+
+struct SpeedTracker {
+    last_done: u64,
+    last_at: std::time::Instant,
+    last_bps: Option<u64>,
+}
+
+impl SpeedTracker {
+    fn new() -> Self {
+        Self {
+            last_done: 0,
+            last_at: std::time::Instant::now(),
+            last_bps: None,
+        }
+    }
+
+    fn sample(&mut self, done: u64) -> Option<u64> {
+        let now = std::time::Instant::now();
+
+        // Reset baseline when a download retries or switches source from 0.
+        if done < self.last_done {
+            self.last_done = done;
+            self.last_at = now;
+            self.last_bps = None;
+            return None;
+        }
+
+        let elapsed_ms = now.saturating_duration_since(self.last_at).as_millis();
+        if elapsed_ms >= 250 {
+            let delta = done.saturating_sub(self.last_done);
+            let bps = u64::try_from(u128::from(delta).saturating_mul(1000) / elapsed_ms)
+                .unwrap_or(u64::MAX);
+
+            self.last_done = done;
+            self.last_at = now;
+            self.last_bps = Some(bps);
+        }
+
+        self.last_bps
+    }
+}
+
+pub struct TaskProgressReporter {
+    manager: Arc<TaskManager>,
+    task_id: TaskId,
+    stage_idx: usize,
+    speed: Mutex<SpeedTracker>,
+}
+
+impl ProgressReporter for TaskProgressReporter {
+    fn report(&self, done: u64, total: u64) {
+        let bps = self.speed.lock().sample(done);
+        self.manager
+            .update_stage(self.task_id, self.stage_idx, done, total, bps);
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ProgressUnit {
@@ -420,6 +477,16 @@ impl TaskManager {
             stage.unit = unit;
             record.dirty = true;
             self.flush_notify.notify_one();
+        }
+    }
+
+    pub fn stage_reporter(self: &Arc<Self>, id: TaskId, stage_idx: usize) -> TaskProgressReporter {
+        self.set_stage_unit(id, stage_idx, ProgressUnit::Bytes);
+        TaskProgressReporter {
+            manager: Arc::clone(self),
+            task_id: id,
+            stage_idx,
+            speed: Mutex::new(SpeedTracker::new()),
         }
     }
 }
@@ -854,6 +921,76 @@ mod tests {
                 && snap.stages[0].unit == ProgressUnit::Bytes
             {
                 assert_eq!(snap.stages[0].unit, ProgressUnit::Bytes);
+                break;
+            }
+        }
+
+        release.notify_one();
+    }
+
+    #[test]
+    fn test_speed_tracker_sampling_and_reset() {
+        let mut tracker = SpeedTracker::new();
+
+        // Within the 250ms window, no speed sample is produced yet.
+        assert_eq!(tracker.sample(1024), None);
+
+        // Simulate 500ms elapsed since last sample -> computes bytes/sec.
+        if let Some(past) = tracker.last_at.checked_sub(Duration::from_millis(500)) {
+            tracker.last_at = past;
+            let bps = tracker
+                .sample(5000)
+                .expect("should compute speed once >= 250ms elapsed");
+            assert!(
+                (5_000..=12_000).contains(&bps),
+                "expected ~10000 B/s, got {bps}"
+            );
+
+            // Subsequent call before another 250ms returns cached speed.
+            assert_eq!(tracker.sample(5500), Some(bps));
+
+            // Progress reset (done < last_done) clears cached speed and resets baseline.
+            assert_eq!(tracker.sample(0), None);
+            assert_eq!(tracker.last_done, 0);
+            assert_eq!(tracker.last_bps, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_stage_reporter_sets_bytes_unit_and_reports_progress() {
+        let tm = TaskManager::new();
+        let mut sub = tm.subscribe();
+        let reported = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+
+        let task_id = tm.submit("Download Java", vec!["Downloading".to_string()], {
+            let reported = Arc::clone(&reported);
+            let release = Arc::clone(&release);
+            move |id, mgr| {
+                let reported = Arc::clone(&reported);
+                let release = Arc::clone(&release);
+                async move {
+                    let reporter = mgr.stage_reporter(id, 0);
+                    reporter.report(2048, 8192);
+                    reported.notify_one();
+                    release.notified().await;
+                    Ok(())
+                }
+            }
+        });
+
+        tokio::time::timeout(Duration::from_secs(2), reported.notified())
+            .await
+            .expect("reporter should run");
+
+        loop {
+            if let TaskEvent::Upsert(snap) = next_event(&mut sub).await
+                && snap.id == task_id
+                && snap.stages[0].done == 2048
+            {
+                assert_eq!(snap.stages[0].unit, ProgressUnit::Bytes);
+                assert_eq!(snap.stages[0].total, 8192);
+                assert_eq!(snap.stages[0].status, StageStatus::Running);
                 break;
             }
         }

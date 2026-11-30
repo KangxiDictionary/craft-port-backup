@@ -321,9 +321,7 @@ pub async fn resolve_files(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use acl_common::fs::TempDirGuard;
 
     use crate::cache::{Cached, cache_key_for_url};
     use crate::curseforge::{CURSEFORGE_API_BASE_URL, DEFAULT_SEARCH_TTL, FileHash};
@@ -362,36 +360,6 @@ mod tests {
                     None => std::env::remove_var(self.key),
                 }
             }
-        }
-    }
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_cfpack_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
         }
     }
 
@@ -762,7 +730,8 @@ mod tests {
     #[tokio::test]
     async fn test_cfpack_resolve_files_from_cache() {
         let _lock = crate::curseforge::tests::ENV_LOCK.lock().await;
-        let temp = TempDirGuard::new("resolve_files");
+        let temp =
+            TempDirGuard::create_in_temp("resolve_files").expect("failed to create temp test dir");
         let client = reqwest::Client::new();
 
         // Empty input returns empty resolution immediately even without an API key
@@ -964,7 +933,8 @@ mod tests {
 
         // Zero file_length from CurseForge metadata maps to file_length: None
         {
-            let zero_temp = TempDirGuard::new("resolve_zero_len");
+            let zero_temp = TempDirGuard::create_in_temp("resolve_zero_len")
+                .expect("failed to create temp test dir");
             let zero_entries = vec![CfpackFile {
                 project_id: 88,
                 file_id: 888,
@@ -997,7 +967,8 @@ mod tests {
 
         // Unsafe file_name returned by API (containing path traversal or subdirectory) is rejected
         for unsafe_name in ["../evil.jar", "sub/nested.jar"] {
-            let unsafe_temp = TempDirGuard::new("resolve_unsafe_name");
+            let unsafe_temp = TempDirGuard::create_in_temp("resolve_unsafe_name")
+                .expect("failed to create temp test dir");
             let unsafe_entries = vec![CfpackFile {
                 project_id: 99,
                 file_id: 999,

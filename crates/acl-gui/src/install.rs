@@ -3,8 +3,18 @@
 
 use std::{path::PathBuf, sync::Arc};
 
+use acl_common::{
+    download::{Checksum, download_file},
+    fs::TempDirGuard,
+};
 use acl_core::{
-    CoreError, Instance, LauncherConfig, LauncherDirs, ModLoader, launch,
+    CoreError, Instance, LauncherConfig, LauncherDirs, ModLoader,
+    java::{
+        JavaInstallation, JavaSource, ManagedJavaVersion,
+        download::{JavaProvider, extract_java, fetch_package},
+        probe_java_with_source,
+    },
+    launch,
     manager::InstanceManager,
     task::{ProgressUnit, TaskId, TaskManager},
 };
@@ -59,16 +69,6 @@ impl Drop for InstallerPostContext {
     fn drop(&mut self) {
         // Clean up the temporary files generated
         let _ = std::fs::remove_dir_all(&self.temp_dir);
-    }
-}
-
-struct TempDirGuard {
-    path: PathBuf,
-}
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
     }
 }
 
@@ -370,7 +370,8 @@ async fn install_game_core(
         && let Some(modern) = &ctx.modern
     {
         let java = launch::select_java(instance, &env.global_config, &metadata)
-            .map_err(|e| e.to_i18n())?;
+            .map_err(|e| e.to_i18n())?
+            .into_java();
 
         modern
             .run_processors(
@@ -475,21 +476,27 @@ async fn prepare_modpack_source(
             env.task_mgr
                 .start_stage(env.task_id, STAGE_DOWNLOAD_MODPACK);
 
-            let temp_dir = std::env::temp_dir().join(format!("acl-modpack-{instance_id}"));
-            tokio::fs::create_dir_all(&temp_dir)
+            // Wrap immediately so any subsequent download/parse failure or cancellation cleans up temp_dir.
+            let prefix = format!("acl-modpack-{instance_id}");
+            let guard = TempDirGuard::create_in_temp(&prefix).map_err(|source| {
+                acl_minecraft::MinecraftError::Io {
+                    path: PathBuf::from(prefix),
+                    source,
+                }
+                .to_i18n()
+            })?;
+
+            let temp_dir = guard.path();
+
+            tokio::fs::create_dir_all(temp_dir)
                 .await
                 .map_err(|source| {
                     acl_minecraft::MinecraftError::Io {
-                        path: temp_dir.clone(),
+                        path: temp_dir.to_path_buf(),
                         source,
                     }
                     .to_i18n()
                 })?;
-
-            // Wrap immediately so any subsequent download/parse failure or cancellation cleans up temp_dir.
-            let guard = TempDirGuard {
-                path: temp_dir.clone(),
-            };
 
             let archive_path = temp_dir.join("pack.zip");
             let task = DownloadTask {
@@ -846,44 +853,112 @@ pub fn spawn_asset_download(
     );
 }
 
+pub fn spawn_java_install(
+    tasks: &Arc<TaskManager>,
+    version: ManagedJavaVersion,
+    provider: JavaProvider,
+    ctx: InstallContext,
+    sender: relm4::Sender<AppMsg>,
+) {
+    const STAGE_METADATA: usize = 0;
+    const STAGE_DOWNLOAD: usize = 1;
+    const STAGE_EXTRACT: usize = 2;
+
+    let stage_labels = vec![
+        t!("install-stage-fetching-metadata", "Fetching metadata"),
+        t!("install-stage-downloading-java", "Downloading Java runtime"),
+        t!("install-stage-extracting-java", "Extracting Java runtime"),
+    ];
+
+    let title = t!(
+        "tasks-install-java",
+        "Install Java {major} ({provider})",
+        major = version.major(),
+        provider = provider.title()
+    );
+
+    let InstallContext {
+        client,
+        bulk_client,
+        dirs,
+        config,
+        ..
+    } = ctx;
+
+    tasks.submit(title, stage_labels, move |task_id, task_mgr| {
+        let client = client.clone();
+        let bulk_client = bulk_client.clone();
+        let dirs = dirs.clone();
+        let config = Arc::clone(&config);
+        let sender = sender.clone();
+
+        async move {
+            task_mgr.start_stage(task_id, STAGE_METADATA);
+            let pkg = fetch_package(&client, version, provider)
+                .await
+                .map_err(|e| e.to_i18n())?;
+
+            let target_dir = dirs
+                .runtimes_dir()
+                .join(provider.as_str())
+                .join(version.major().to_string());
+
+            task_mgr.start_stage(task_id, STAGE_DOWNLOAD);
+            let temp = TempDirGuard::create_in_temp(&format!("acl-java-{}", version.major()))
+                .map_err(|e| e.to_string())?;
+            let archive_path = temp.path().join("runtime.tar.gz");
+            let reporter = task_mgr.stage_reporter(task_id, STAGE_DOWNLOAD);
+
+            download_file(
+                &bulk_client,
+                &pkg.url,
+                &archive_path,
+                pkg.size,
+                pkg.sha256.map(Checksum::Sha256),
+                Some(&reporter),
+            )
+            .await
+            .map_err(|e| e.to_i18n())?;
+
+            task_mgr.start_stage(task_id, STAGE_EXTRACT);
+            let java =
+                tokio::task::spawn_blocking(move || -> acl_core::Result<JavaInstallation> {
+                    let _temp = temp;
+                    let java_bin = extract_java(&archive_path, &target_dir)?;
+                    let java_bin = std::fs::canonicalize(&java_bin).unwrap_or(java_bin);
+                    probe_java_with_source(&java_bin, JavaSource::Managed)
+                })
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_i18n())?;
+
+            let mut cfg = config.write();
+            cfg.add_java(java);
+            if let Err(err) = cfg.save(&dirs.config_file()) {
+                warn!("Failed to save config after Java install: {err}");
+            }
+            drop(cfg);
+
+            let _ = sender.send(AppMsg::ShowToast(t!(
+                "java-install-success",
+                "Java {major} installed",
+                major = version.major()
+            )));
+
+            Ok(())
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_install_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &std::path::Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
 
     #[test]
     fn test_install_guard_acquire_concurrency_and_cleanup() {
-        let temp = TempDirGuard::new("guard_lifecycle");
+        let temp = TempDirGuard::create_in_temp("guard_lifecycle")
+            .expect("failed to create temp test dir");
         let active_install: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
         let inst_a = Instance::new("inst_a", "Inst A", "1.21.1", temp.path())
@@ -911,7 +986,8 @@ mod tests {
 
     #[test]
     fn test_install_guard_preserves_existing_dir_and_completed_install() {
-        let temp = TempDirGuard::new("guard_existing_and_completed");
+        let temp = TempDirGuard::create_in_temp("guard_existing_and_completed")
+            .expect("failed to create temp test dir");
         let active_install: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
         let existing = Instance::new("existing", "Existing", "1.21.1", temp.path())

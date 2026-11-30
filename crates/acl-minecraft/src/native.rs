@@ -4,7 +4,7 @@
 use std::{
     fs::File,
     io::Read,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use tracing::{debug, warn};
@@ -72,11 +72,7 @@ pub fn extract_native_archive(archive: &NativeArchive, natives_dir: &Path) -> Re
 
         let rel_path = Path::new(&entry_name);
 
-        if rel_path.as_os_str().is_empty()
-            || rel_path
-                .components()
-                .any(|c| !matches!(c, Component::Normal(_)))
-        {
+        if !acl_common::fs::is_safe_relative_path(rel_path) {
             warn!(
                 "Skipping unsafe zip entry '{}' in native archive '{}'",
                 entry_name, archive.name
@@ -125,41 +121,9 @@ pub fn extract_all_natives(archives: &[NativeArchive], natives_dir: &Path) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        io::Write,
-        sync::atomic::{AtomicUsize, Ordering},
-    };
+    use acl_common::fs::TempDirGuard;
+    use std::io::Write;
     use zip::{ZipWriter, write::SimpleFileOptions};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_native_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
 
     fn create_test_zip(path: &Path, entries: &[(&str, &[u8])]) {
         let file = File::create(path).expect("failed to create zip file");
@@ -205,7 +169,8 @@ mod tests {
 
     #[test]
     fn test_extract_native_archive_filters_and_flattens() {
-        let temp = TempDirGuard::new("extract_filter");
+        let temp =
+            TempDirGuard::create_in_temp("extract_filter").expect("failed to create temp test dir");
         let archive_path = temp.path().join("test_natives.jar");
         let natives_dir = temp.path().join("natives_out");
         std::fs::create_dir_all(&natives_dir).expect("failed to create natives output dir");
@@ -261,7 +226,8 @@ mod tests {
 
     #[test]
     fn test_extract_native_archive_unsafe_entries_skipped() {
-        let temp = TempDirGuard::new("extract_unsafe");
+        let temp =
+            TempDirGuard::create_in_temp("extract_unsafe").expect("failed to create temp test dir");
         let archive_path = temp.path().join("unsafe.jar");
         let natives_dir = temp.path().join("natives_out");
         std::fs::create_dir_all(&natives_dir).expect("failed to create natives output dir");
@@ -285,7 +251,8 @@ mod tests {
 
     #[test]
     fn test_extract_native_archive_errors() {
-        let temp = TempDirGuard::new("extract_errors");
+        let temp =
+            TempDirGuard::create_in_temp("extract_errors").expect("failed to create temp test dir");
         let non_existent = temp.path().join("non_existent.jar");
         let natives_dir = temp.path().join("natives_out");
         std::fs::create_dir_all(&natives_dir).expect("failed to create natives output dir");
@@ -315,7 +282,8 @@ mod tests {
 
     #[test]
     fn test_extract_all_natives() {
-        let temp = TempDirGuard::new("extract_all");
+        let temp =
+            TempDirGuard::create_in_temp("extract_all").expect("failed to create temp test dir");
         let jar1 = temp.path().join("jar1.jar");
         let jar2 = temp.path().join("jar2.jar");
         let natives_dir = temp.path().join("natives_out");

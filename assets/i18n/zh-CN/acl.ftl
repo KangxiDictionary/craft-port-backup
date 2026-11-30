@@ -107,6 +107,12 @@ core-error-invalid-instance-id = 无效的实例 ID '{ $id }'：{ $reason }
 core-error-invalid-memory-config = 无效的内存配置：最小值 { $min_mb } MB 不能超过最大值 { $max_mb } MB
 # Source: I/O error at path '{ $path }': { $source }
 core-error-io = 路径 '{ $path }' 处发生 I/O 错误：{ $source }
+# Source: Java archive checksum mismatch: expected { $expected }, got { $actual }
+core-error-java-checksum-mismatch = Java 压缩包校验和不匹配：期望 { $expected }，实际 { $actual }
+# Source: Failed to download Java runtime: { $reason }
+core-error-java-download-failed = 下载 Java 运行时失败：{ $reason }
+# Source: Failed to extract Java archive: { $reason }
+core-error-java-extract-failed = 解压 Java 压缩包失败：{ $reason }
 # Source: Failed to find any Java runtime
 core-error-java-not-found = 未找到任何 Java 运行时
 # Source: Failed to probe Java version: { $path }: { $reason }
@@ -125,6 +131,8 @@ core-error-process-spawn = 使用 Java '{ $java_path }' 启动游戏进程失败
 core-error-project-dirs-unavailable = 无法确定标准应用目录
 # Source: System clock error: { $arg0 }
 core-error-system-time = 系统时钟错误：{ $arg0 }
+# Source: Unsupported CPU architecture: { $arch }
+core-error-unsupported-architecture = 不支持的 CPU 架构：{ $arch }
 # Source: Are you sure you want to delete instance "{ $name }"?
 delete-dialog-body = 确定要删除实例“{ $name }”吗？
 # Source: Cancel
@@ -161,6 +169,12 @@ download-browser-sort-relevance = 相关度
 download-browser-sort-updated = 最近更新
 # Source: Retry
 download-button-retry = 重试
+# Source: Checksum mismatch for '{ $path }': expected { $expected }, got { $actual }
+download-error-checksum-mismatch = 路径 '{ $path }' 校验和不匹配：期望 { $expected }，实际 { $actual }
+# Source: HTTP request failed for '{ $url }': { $source }
+download-error-http = 请求 '{ $url }' 失败：{ $source }
+# Source: I/O error at path '{ $path }': { $source }
+download-error-io = 路径 '{ $path }' 处发生 I/O 错误：{ $source }
 # Source: Try adjusting your search or version filter
 download-game-empty-description = 尝试调整搜索关键词或版本筛选条件
 # Source: No Versions Found
@@ -175,8 +189,30 @@ download-game-loading = 正在加载版本...
 download-game-refresh-version = 刷新版本列表
 # Source: Search versions...
 download-game-search-versions = 搜索版本...
+# Source: Download
+download-java-button-download = 下载
+# Source: Download and manage LTS Java runtimes for Minecraft
+download-java-group-description = 为 Minecraft 下载并管理 LTS 版本的 Java 运行时
+# Source: Java Runtime
+download-java-group-title = Java 运行时
+# Source: Already installed from this source
+download-java-installed-tooltip = 已从该源安装
+# Source: External
+download-java-source-external = 外部
+# Source: Installed ({ $sources })
+download-java-status-installed = 已安装（{ $sources }）
+# Source: Minecraft 1.17 – 1.20.4
+download-java-subtitle-17 = Minecraft 1.17 – 1.20.4
+# Source: Minecraft 1.20.5 – 1.21.x
+download-java-subtitle-21 = Minecraft 1.20.5 – 1.21.x
+# Source: Minecraft 26.1+
+download-java-subtitle-25 = Minecraft 26.1+
+# Source: Minecraft 1.16.5 and earlier
+download-java-subtitle-8 = Minecraft 1.16.5 及更早版本
 # Source: Game
 download-navigation-page-game = 游戏
+# Source: Java
+download-navigation-page-java = Java
 # Source: Mods
 download-navigation-page-mod = 模组
 # Source: Modpacks
@@ -207,10 +243,14 @@ install-error-resolve-neoforge-version = 解析 NeoForge 版本 { $raw } 失败
 install-stage-applying-overrides = 应用覆盖文件...
 # Source: Downloading files
 install-stage-downloading-files = 下载文件...
+# Source: Downloading Java runtime
+install-stage-downloading-java = 正在下载 Java 运行时...
 # Source: Downloading modpack
 install-stage-downloading-modpack = 下载整合包...
 # Source: Downloading modpack files
 install-stage-downloading-modpack-files = 下载整合包文件...
+# Source: Extracting Java runtime
+install-stage-extracting-java = 正在解压 Java 运行时...
 # Source: Fetching asset index
 install-stage-fetching-asset-index = 获取资源索引...
 # Source: Fetching metadata
@@ -471,6 +511,8 @@ instances-create-settings-title = 实例设置
 instances-list-description = 选择一个用于启动 Minecraft 的实例
 # Source: Instances
 instances-list-title = 实例
+# Source: Java { $major } installed
+java-install-success = Java { $major } 安装完成
 # Source: System
 language-system = 系统默认
 # Source: Please select an account first
@@ -485,8 +527,6 @@ launch-error-client-id-empty = 未设置 Client ID
 launch-error-instance-exit-abnormal = 实例“{ $name }”异常退出，退出码：{ $code }
 # Source: Please select an instance first
 launch-error-instance-not-select = 请先选择一个实例
-# Source: Java error: { $e }
-launch-error-java = Java 错误：{ $e }
 # Source: Failed to load version metadata: { $e }
 launch-error-metadata = 加载版本元数据失败：{ $e }
 # Source: Failed to prepare runtime: { $e }
@@ -503,6 +543,22 @@ launch-error-spawn-process = 启动游戏进程失败：{ $e }
 launch-error-uuid-mismatch = UUID 不匹配
 # Source: Error waiting for instance "{ $name }": { $err }
 launch-error-wait-instance = 等待实例“{ $name }”时出错：{ $err }
+# Source: Cancel
+launch-java-dialog-cancel = 取消
+# Source: Go to Download
+launch-java-dialog-download = 前往下载
+# Source: Launch Anyway
+launch-java-dialog-launch-anyway = 仍要启动
+# Source: This version requires Java { $required }, but only Java { $found } was found. Launching with an unmatched version may crash. Go to Download Center?
+launch-java-fallback-body = 此版本需要 Java { $required }，但当前仅找到 Java { $found }。使用不匹配的版本启动可能导致崩溃，是否前往下载中心？
+# Source: Java Version Mismatch
+launch-java-mismatch-heading = Java 版本不匹配
+# Source: This version requires Java { $required }, but the highest installed version is Java { $found }. Go to Download Center?
+launch-java-missing-found-body = 此版本需要 Java { $required }，但当前已安装的最高版本为 Java { $found }，是否前往下载中心？
+# Source: Compatible Java Not Found
+launch-java-missing-heading = 未找到兼容的 Java
+# Source: This version requires Java { $required }, but no Java runtime was found. Go to Download Center?
+launch-java-missing-none-body = 此版本需要 Java { $required }，但当前未找到任何 Java 运行时，是否前往下载中心？
 # Source: Authenticating account...
 launch-stage-authenticating = 正在登录...
 # Source: Verifying game files...
@@ -669,6 +725,10 @@ settings-java-auto-detect = 自动检测（推荐）
 settings-java-auto-memory-subtitle = 根据可用内存自动分配最大内存
 # Source: Auto Memory
 settings-java-auto-memory-title = 自动分配内存
+# Source: Import Java runtime
+settings-java-import = 导入 Java 运行时
+# Source: Select Java Executable
+settings-java-import-dialog-title = 选择 Java 可执行文件
 # Source: Max Memory
 settings-java-max-memory-title = 最大内存
 # Source: Rescan for installed Java runtimes
@@ -687,6 +747,10 @@ settings-launcher-language-subtitle = 设置显示语言
 settings-launcher-language-title = 语言
 # Source: Launcher
 settings-launcher-title = 启动器
+# Source: This Java runtime is already in the list.
+settings-toast-import-java-exists = 该 Java 运行时已在列表中。
+# Source: Imported Java { $version }.
+settings-toast-import-java-success = 已导入 Java { $version }。
 # Source: Successfully refreshed the Java list.
 settings-toast-refresh-java = 成功刷新 Java 列表。
 # Source: Cancel
@@ -711,6 +775,8 @@ tasks-group-finished = 已完成
 tasks-group-running = 进行中
 # Source: Install { $version }
 tasks-install-instance = 安装 { $version }
+# Source: Install Java { $major } ({ $provider })
+tasks-install-java = 安装 Java { $major }（{ $provider }）
 # Source: Cancelled
 tasks-subtitle-cancelled = 已取消
 # Source: Completed

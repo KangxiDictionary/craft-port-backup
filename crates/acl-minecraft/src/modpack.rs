@@ -426,40 +426,9 @@ pub fn normalize_relative_path(raw: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use acl_common::fs::TempDirGuard;
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_modpack_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
 
     fn create_test_zip(path: &Path, entries: &[(&str, &[u8])]) {
         let file = File::create(path).expect("failed to create zip file");
@@ -549,7 +518,8 @@ mod tests {
 
     #[test]
     fn test_parse_from_zip_success_and_errors() {
-        let temp = TempDirGuard::new("parse_zip");
+        let temp =
+            TempDirGuard::create_in_temp("parse_zip").expect("failed to create temp test dir");
 
         let valid_zip = temp.path().join("valid.mrpack");
         create_test_zip(&valid_zip, &[(MRPACK_INDEX_FILE, sample_index_json())]);
@@ -601,7 +571,8 @@ mod tests {
 
     #[test]
     fn test_extract_overrides_priority_and_filtering() {
-        let temp = TempDirGuard::new("extract_overrides");
+        let temp = TempDirGuard::create_in_temp("extract_overrides")
+            .expect("failed to create temp test dir");
         let zip_path = temp.path().join("pack.mrpack");
         let target_dir = temp.path().join("instance");
         fs::create_dir_all(&target_dir).expect("failed to create target dir");
@@ -646,7 +617,8 @@ mod tests {
 
     #[test]
     fn test_extract_overrides_rejects_unsafe_path() {
-        let temp = TempDirGuard::new("extract_unsafe");
+        let temp =
+            TempDirGuard::create_in_temp("extract_unsafe").expect("failed to create temp test dir");
         let zip_path = temp.path().join("unsafe.mrpack");
         let target_dir = temp.path().join("instance");
         fs::create_dir_all(&target_dir).expect("failed to create target dir");
@@ -698,7 +670,8 @@ mod tests {
 
     #[test]
     fn test_parse_from_zip_cfpack_and_errors() {
-        let temp = TempDirGuard::new("parse_cfpack_zip");
+        let temp = TempDirGuard::create_in_temp("parse_cfpack_zip")
+            .expect("failed to create temp test dir");
 
         let valid_zip = temp.path().join("valid_cf.zip");
         create_test_zip(
@@ -736,7 +709,8 @@ mod tests {
 
     #[test]
     fn test_extract_overrides_cfpack_custom_dir() {
-        let temp = TempDirGuard::new("extract_cfpack_overrides");
+        let temp = TempDirGuard::create_in_temp("extract_cfpack_overrides")
+            .expect("failed to create temp test dir");
         let zip_path = temp.path().join("cfpack.zip");
         let target_dir = temp.path().join("instance");
         fs::create_dir_all(&target_dir).expect("failed to create target dir");
@@ -844,7 +818,8 @@ mod tests {
     #[tokio::test]
     async fn test_modpack_manifest_resolve_files_mixed_and_optional() {
         let _lock = crate::curseforge::tests::ENV_LOCK.lock().await;
-        let temp = TempDirGuard::new("resolve_mixed");
+        let temp =
+            TempDirGuard::create_in_temp("resolve_mixed").expect("failed to create temp test dir");
         let client = reqwest::Client::new();
         let game_dir = Path::new("/tmp/test_mixed_instance");
 

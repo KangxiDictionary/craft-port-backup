@@ -54,7 +54,6 @@ md-5 = "0.10"
 base64 = "0.22"
 rand = "0.8"
 zip = { version = "2", default-features = false, features = ["deflate"] }
-glob = "0.3"
 sysinfo = "0.40"
 sys-locale = "0.3"
 iana-time-zone = "0.1"
@@ -76,3 +75,5 @@ semver = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 lru = "0.19" 
 parking_lot = "0.12"
+flate2 = "1"
+tar = "0.4"

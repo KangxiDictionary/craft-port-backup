@@ -144,38 +144,7 @@ impl AccountStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_auth_store_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
 
     #[test]
     fn test_store_new_and_default() {
@@ -288,7 +257,8 @@ mod tests {
 
     #[test]
     fn test_store_load_or_default_creates_missing_file() {
-        let temp = TempDirGuard::new("missing_file");
+        let temp =
+            TempDirGuard::create_in_temp("missing_file").expect("failed to create temp test dir");
         let store_path = temp.path().join("accounts.json");
         assert!(!store_path.exists());
 
@@ -305,7 +275,8 @@ mod tests {
 
     #[test]
     fn test_store_save_and_load_roundtrip() {
-        let temp = TempDirGuard::new("roundtrip");
+        let temp =
+            TempDirGuard::create_in_temp("roundtrip").expect("failed to create temp test dir");
         let store_path = temp.path().join("accounts.json");
 
         let mut store = AccountStore::new();
@@ -331,7 +302,8 @@ mod tests {
 
     #[test]
     fn test_store_load_invalid_json() {
-        let temp = TempDirGuard::new("invalid_json");
+        let temp =
+            TempDirGuard::create_in_temp("invalid_json").expect("failed to create temp test dir");
         let store_path = temp.path().join("accounts.json");
         fs::write(&store_path, "not a valid json content").expect("failed to write invalid json");
 
@@ -341,7 +313,8 @@ mod tests {
 
     #[test]
     fn test_store_save_creates_parent_dirs() {
-        let temp = TempDirGuard::new("nested_save");
+        let temp =
+            TempDirGuard::create_in_temp("nested_save").expect("failed to create temp test dir");
         let store_path = temp.path().join("sub").join("nested").join("accounts.json");
 
         let mut store = AccountStore::new();

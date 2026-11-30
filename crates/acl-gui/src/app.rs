@@ -8,7 +8,7 @@ use crate::{
     icon_cache::IconCache,
     install::{
         InstallContext, ModpackInstallSource, spawn_asset_download, spawn_install,
-        spawn_modpack_install,
+        spawn_java_install, spawn_modpack_install,
     },
     pages::{
         accounts::{AccountsInit, AccountsOutput, AccountsPage},
@@ -22,7 +22,7 @@ use crate::{
             InstanceDetail, InstanceDetailInit, InstanceDetailInput, InstanceDetailOutput,
         },
         instances::{InstancesInit, InstancesPage, InstancesPageOutput},
-        settings::{SettingsOutput, SettingsPage},
+        settings::{SettingsInit, SettingsOutput, SettingsPage},
         tasks::{TasksInit, TasksPage},
     },
     skin::SkinCache,
@@ -38,7 +38,10 @@ use relm4::{SharedState, prelude::*};
 
 use acl_auth::AccountStore;
 use acl_core::{
-    Instance, LauncherConfig, LauncherDirs, manager::InstanceManager, task::TaskManager,
+    Instance, LauncherConfig, LauncherDirs,
+    java::{JavaInstallation, ManagedJavaVersion, download::JavaProvider},
+    manager::InstanceManager,
+    task::TaskManager,
 };
 use tracing::error;
 
@@ -195,7 +198,13 @@ pub enum AppMsg {
         instance_id: String,
         launch_after: bool,
     },
+    InstallJava {
+        version: ManagedJavaVersion,
+        provider: JavaProvider,
+    },
+    OpenJavaDownload,
     LaunchBypass(String),
+    JavaScanFinished(Vec<JavaInstallation>),
     Refresh,
     Quit,
 }
@@ -494,6 +503,7 @@ impl SimpleComponent for AppModel {
                     instance_id,
                     launch_after,
                 },
+                HomeOutput::OpenJavaDownload => AppMsg::OpenJavaDownload,
             });
         let instances_page = InstancesPage::builder()
             .launch(InstancesInit {
@@ -519,7 +529,10 @@ impl SimpleComponent for AppModel {
             });
 
         let settings_page = SettingsPage::builder()
-            .launch((Arc::clone(&config_state), dirs.config_file()))
+            .launch(SettingsInit {
+                config: Arc::clone(&config_state),
+                dirs: dirs.clone(),
+            })
             .forward(sender.input_sender(), |msg| match msg {
                 SettingsOutput::ShowToast(message) => AppMsg::ShowToast(message),
             });
@@ -536,6 +549,7 @@ impl SimpleComponent for AppModel {
                 config: Arc::clone(&config_state),
                 client: client.clone(),
                 cache_dir: dirs.cache_dir().to_path_buf(),
+                runtimes_dir: dirs.runtimes_dir(),
                 icon_cache,
             })
             .forward(sender.input_sender(), |msg| match msg {
@@ -543,6 +557,9 @@ impl SimpleComponent for AppModel {
                 DownloadOutput::SelectGameVersion(entry) => AppMsg::OpenVanillaInstaller(entry),
                 DownloadOutput::ShowToast(m) => AppMsg::ShowToast(m),
                 DownloadOutput::SelectAsset(item) => AppMsg::OpenAssetInstaller(item),
+                DownloadOutput::InstallJava { version, provider } => {
+                    AppMsg::InstallJava { version, provider }
+                }
             });
 
         let installer_page = InstallerPage::builder()
@@ -615,6 +632,14 @@ impl SimpleComponent for AppModel {
                 }
                 split_view.set_show_content(true);
             }
+        });
+
+        // Start the async task for Java scanning
+        let runtimes_dir = model.dirs.runtimes_dir();
+        let sender = sender.input_sender().clone();
+        relm4::tokio::task::spawn_blocking(move || {
+            let discovered = acl_core::java::discover_java_installations(Some(&runtimes_dir));
+            let _ = sender.send(AppMsg::JavaScanFinished(discovered));
         });
 
         ComponentParts { model, widgets }
@@ -782,6 +807,29 @@ impl SimpleComponent for AppModel {
                 self.current_view = AppView::Main;
                 self.current_page = NavPage::Home;
                 self.home_page.emit(HomeInput::LaunchBypass(id));
+            }
+            AppMsg::JavaScanFinished(discovered) => {
+                let mut cfg = self.config.write();
+                if cfg.apply_discovered_java(discovered)
+                    && let Err(err) = cfg.save(&self.dirs.config_file())
+                {
+                    sender.input(AppMsg::ShowToast(err.to_i18n()));
+                }
+            }
+            AppMsg::InstallJava { version, provider } => {
+                spawn_java_install(
+                    &self.tasks,
+                    version,
+                    provider,
+                    self.install_context(),
+                    sender.input_sender().clone(),
+                );
+                self.current_page = NavPage::Tasks;
+                self.current_view = AppView::Main;
+            }
+            AppMsg::OpenJavaDownload => {
+                self.download_page.emit(DownloadInput::OpenJava);
+                self.current_view = AppView::Download;
             }
         }
     }

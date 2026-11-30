@@ -267,40 +267,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use acl_common::fs::TempDirGuard;
     use sha1::{Digest, Sha1};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_download_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = std::fs::remove_dir_all(&path);
-            std::fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &std::path::Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
 
     fn calculate_sha1(bytes: &[u8]) -> String {
         let mut hasher = Sha1::new();
@@ -408,7 +379,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_and_verify_file_reuse_existing() {
-        let temp = TempDirGuard::new("reuse_existing");
+        let temp =
+            TempDirGuard::create_in_temp("reuse_existing").expect("failed to create temp test dir");
         let dest = temp.path().join("existing.txt");
         let content = b"reused local content";
         std::fs::write(&dest, content).expect("failed to write test file");
@@ -429,7 +401,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_and_verify_file_network_success() {
-        let temp = TempDirGuard::new("network_success");
+        let temp = TempDirGuard::create_in_temp("network_success")
+            .expect("failed to create temp test dir");
         let dest = temp.path().join("sub").join("downloaded.bin");
         let payload = b"downloadable content for minecraft".to_vec();
         let sha1 = calculate_sha1(&payload);
@@ -457,7 +430,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_and_verify_file_hash_mismatch() {
-        let temp = TempDirGuard::new("hash_mismatch");
+        let temp =
+            TempDirGuard::create_in_temp("hash_mismatch").expect("failed to create temp test dir");
         let dest = temp.path().join("corrupted.bin");
         let payload = b"actual server content".to_vec();
 
@@ -489,7 +463,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_all_multiple_files_and_progress() {
-        let temp = TempDirGuard::new("download_all");
+        let temp =
+            TempDirGuard::create_in_temp("download_all").expect("failed to create temp test dir");
         let payload = b"shared payload".to_vec();
         let sha1 = calculate_sha1(&payload);
 
@@ -553,7 +528,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_and_verify_file_retry_success() {
-        let temp = TempDirGuard::new("retry_success");
+        let temp =
+            TempDirGuard::create_in_temp("retry_success").expect("failed to create temp test dir");
         let dest = temp.path().join("retry.bin");
         let payload = b"retry payload content".to_vec();
         let sha1 = calculate_sha1(&payload);
@@ -581,7 +557,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_and_verify_file_retry_exhausted() {
-        let temp = TempDirGuard::new("retry_exhausted");
+        let temp = TempDirGuard::create_in_temp("retry_exhausted")
+            .expect("failed to create temp test dir");
         let dest = temp.path().join("exhausted.bin");
         let payload = b"unreachable content".to_vec();
         let sha1 = calculate_sha1(&payload);
@@ -607,7 +584,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_file_with_progress_success_and_sha1_failure() {
-        let temp = TempDirGuard::new("progress_download");
+        let temp = TempDirGuard::create_in_temp("progress_download")
+            .expect("failed to create temp test dir");
         let payload = vec![b'a'; 32 * 1024];
         let sha1 = calculate_sha1(&payload);
 
@@ -729,7 +707,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_all_routes_by_size_threshold() {
-        let temp = TempDirGuard::new("route_by_size");
+        let temp =
+            TempDirGuard::create_in_temp("route_by_size").expect("failed to create temp test dir");
         let payload = b"routing payload".to_vec();
         let sha1 = calculate_sha1(&payload);
 
@@ -805,7 +784,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_all_prioritizes_larger_files_first() {
-        let temp = TempDirGuard::new("priority_order");
+        let temp =
+            TempDirGuard::create_in_temp("priority_order").expect("failed to create temp test dir");
         let payload = b"ordered payload".to_vec();
         let sha1 = calculate_sha1(&payload);
 

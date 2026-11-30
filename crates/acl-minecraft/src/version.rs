@@ -1479,44 +1479,12 @@ mod tests {
 
     #[test]
     fn test_extract_natives() {
-        use std::{
-            fs::File,
-            io::Write,
-            sync::atomic::{AtomicUsize, Ordering},
-        };
+        use acl_common::fs::TempDirGuard;
+        use std::{fs::File, io::Write};
         use zip::{ZipWriter, write::SimpleFileOptions};
 
-        struct TempDirGuard {
-            path: PathBuf,
-        }
-
-        impl TempDirGuard {
-            fn new(name: &str) -> Self {
-                static COUNTER: AtomicUsize = AtomicUsize::new(0);
-                let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-                let path = std::env::temp_dir().join(format!(
-                    "acl_test_version_extract_{}_{}_{}",
-                    name,
-                    std::process::id(),
-                    id
-                ));
-                let _ = std::fs::remove_dir_all(&path);
-                std::fs::create_dir_all(&path).expect("failed to create temp test dir");
-                Self { path }
-            }
-
-            fn path(&self) -> &Path {
-                &self.path
-            }
-        }
-
-        impl Drop for TempDirGuard {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.path);
-            }
-        }
-
-        let temp = TempDirGuard::new("extract_natives");
+        let temp = TempDirGuard::create_in_temp("extract_natives")
+            .expect("failed to create temp test dir");
         let libraries_dir = temp.path().join("libraries");
         let natives_dir = temp.path().join("natives");
         let rel_jar_path = "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar";

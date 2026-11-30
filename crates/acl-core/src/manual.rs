@@ -311,40 +311,8 @@ pub fn import_from_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
+    use acl_common::fs::TempDirGuard;
     use acl_minecraft::ManualDownloadReason;
-
-    static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(prefix: &str) -> Self {
-            let id = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "acl_core_manual_{}_{}_{}",
-                prefix,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("create test temp dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
 
     fn sha1_hex(bytes: &[u8]) -> String {
         let mut hasher = Sha1::new();
@@ -384,7 +352,8 @@ mod tests {
 
     #[test]
     fn test_manual_persistence_lifecycle() {
-        let temp = TempDirGuard::new("persistence");
+        let temp =
+            TempDirGuard::create_in_temp("persistence").expect("failed to create temp test dir");
         let dir = temp.path();
 
         // Missing file reports exists == false and loads as empty
@@ -426,7 +395,8 @@ mod tests {
 
     #[test]
     fn test_find_missing_checksum_and_length_matching() {
-        let temp = TempDirGuard::new("find_missing");
+        let temp =
+            TempDirGuard::create_in_temp("find_missing").expect("failed to create temp test dir");
         let dir = temp.path();
         let mods_dir = dir.join("mods");
         let rp_dir = dir.join("resourcepacks");
@@ -550,7 +520,7 @@ mod tests {
 
     #[test]
     fn test_import_files_and_import_from_dir() {
-        let temp = TempDirGuard::new("import");
+        let temp = TempDirGuard::create_in_temp("import").expect("failed to create temp test dir");
         let instance_dir = temp.path().join("instance");
         let downloads_dir = temp.path().join("downloads");
         fs::create_dir_all(&instance_dir).expect("create instance dir");

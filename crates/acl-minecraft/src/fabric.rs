@@ -138,39 +138,8 @@ impl MetaLoaderEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use acl_common::fs::TempDirGuard;
     use std::fs;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_fabric_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
 
     #[test]
     fn test_meta_loader_properties_and_urls() {
@@ -356,7 +325,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_fetch_profile_from_local_cache() {
-        let temp = TempDirGuard::new("fabric_profile_cached");
+        let temp = TempDirGuard::create_in_temp("fabric_profile_cached")
+            .expect("failed to create temp test dir");
         let loader_json_path = temp.path().join("loader.json");
 
         let patch_json = r#"{
@@ -404,7 +374,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_fetch_quilt_profile_and_list_from_local_cache() {
-        let temp = TempDirGuard::new("quilt_cached");
+        let temp =
+            TempDirGuard::create_in_temp("quilt_cached").expect("failed to create temp test dir");
         let loader_json_path = temp.path().join("loader.json");
 
         let patch_json = r#"{
@@ -486,7 +457,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_fetch_list_with_cache_from_local_cache() {
-        let temp = TempDirGuard::new("fabric_list_cached");
+        let temp = TempDirGuard::create_in_temp("fabric_list_cached")
+            .expect("failed to create temp test dir");
         let upstream_url = MetaLoaderEntry::list_url(FABRIC_META_BASE_URL, "1.20.1");
         let cache_key = crate::cache::cache_key_for_url(&upstream_url);
         let cache_file = temp.path().join(cache_key);

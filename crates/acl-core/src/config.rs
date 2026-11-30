@@ -118,10 +118,7 @@ impl LauncherConfig {
     pub fn load_or_recommended(path: &Path) -> Result<Self> {
         if !path.exists() {
             info!("Configuration file not found, using recommended settings");
-            let mut config: LauncherConfig = Self::recommended();
-
-            // Search for Java once during initialization.
-            config.search_java();
+            let config: LauncherConfig = Self::recommended();
 
             config.save(path)?;
             return Ok(config);
@@ -151,56 +148,60 @@ impl LauncherConfig {
         Ok(())
     }
 
-    /// Search for Java installations on the system.
-    pub fn search_java(&mut self) {
-        let java_list = java::discover_java_installations();
-        info!("Discovered {} Java installation(s)", java_list.len());
+    /// Merges the discovered Java with the existing Java, returning `true` if the configuration changed.
+    pub fn apply_discovered_java(&mut self, discovered: Vec<JavaInstallation>) -> bool {
+        let java_list = java::merge_java_installations(&self.java_list, discovered);
 
         if java_list.is_empty() {
             warn!("No valid Java installation found during discovery");
         }
 
-        self.java_list = java_list;
+        let mut changed = false;
+
+        if self
+            .default_java
+            .as_ref()
+            .is_some_and(|j| !j.path.is_file())
+        {
+            self.default_java = None;
+            changed = true;
+        }
+
+        if self.java_list != java_list {
+            self.java_list = java_list;
+            changed = true;
+        }
+
+        changed
+    }
+
+    /// Search for Java installations on the system.
+    pub fn search_java(&mut self, runtimes_dir: Option<&Path>) {
+        let discovered = java::discover_java_installations(runtimes_dir);
+
+        info!("Discovered {} Java installation(s)", discovered.len());
+
+        self.apply_discovered_java(discovered);
+    }
+
+    /// Adds a Java installation if its path is not already present, keeping the list sorted.
+    /// Returns `true` if the installation was inserted, or `false` if it already exists.
+    pub fn add_java(&mut self, java: JavaInstallation) -> bool {
+        if self.java_list.iter().any(|j| j.path == java.path) {
+            return false;
+        }
+
+        self.java_list.push(java);
+        java::sort_java_installations(&mut self.java_list);
+        true
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        path::PathBuf,
-        sync::atomic::{AtomicUsize, Ordering},
-    };
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_cfg_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
+    use std::path::PathBuf;
 
     #[test]
     fn test_default_config() {
@@ -231,6 +232,7 @@ mod tests {
                 vendor: Some("Eclipse Adoptium".to_string()),
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         };
         let env_vars = BTreeMap::from([
             ("FOO".to_string(), "bar baz".to_string()),
@@ -319,7 +321,7 @@ mod tests {
 
     #[test]
     fn test_load_or_recommended_creates_file_when_missing() {
-        let temp = TempDirGuard::new("missing");
+        let temp = TempDirGuard::create_in_temp("missing").expect("failed to create temp test dir");
         let config_path = temp.path().join("config.toml");
         assert!(!config_path.exists());
 
@@ -327,8 +329,7 @@ mod tests {
             .expect("failed to load or recommended");
         assert!(config_path.exists());
 
-        let mut expected = LauncherConfig::recommended();
-        expected.search_java();
+        let expected = LauncherConfig::recommended();
 
         assert_eq!(loaded, expected);
 
@@ -340,7 +341,8 @@ mod tests {
 
     #[test]
     fn test_load_or_recommended_loads_existing_file() {
-        let temp = TempDirGuard::new("existing");
+        let temp =
+            TempDirGuard::create_in_temp("existing").expect("failed to create temp test dir");
         let config_path = temp.path().join("config.toml");
 
         let initial = LauncherConfig {
@@ -357,7 +359,7 @@ mod tests {
 
     #[test]
     fn test_load_or_recommended_invalid_toml_returns_error() {
-        let temp = TempDirGuard::new("invalid");
+        let temp = TempDirGuard::create_in_temp("invalid").expect("failed to create temp test dir");
         let config_path = temp.path().join("config.toml");
         fs::write(&config_path, "invalid [ toml [[[ syntax").expect("failed to write invalid toml");
 
@@ -367,7 +369,8 @@ mod tests {
 
     #[test]
     fn test_save_atomic_creates_parent_dirs() {
-        let temp = TempDirGuard::new("nested_save");
+        let temp =
+            TempDirGuard::create_in_temp("nested_save").expect("failed to create temp test dir");
         let config_path = temp.path().join("sub").join("nested").join("config.toml");
 
         let config = LauncherConfig {
@@ -394,27 +397,141 @@ mod tests {
             ..Default::default()
         };
 
-        config.search_java();
+        config.search_java(None);
         assert_eq!(config.default_java, None);
     }
 
     #[test]
-    fn test_search_java_preserves_explicit_default_java() {
+    fn test_search_java_preserves_existing_default_java() {
+        let temp = TempDirGuard::create_in_temp("preserve_default_java")
+            .expect("failed to create temp test dir");
+        let fake_java = temp.path().join("java");
+        fs::write(&fake_java, b"").expect("failed to create mock java file");
+
         let mock_java = JavaInstallation {
-            path: PathBuf::from("/mock/custom/java"),
+            path: fake_java,
             info: crate::java::JavaInfo {
                 version: "17.0.1".to_string(),
                 major_version: 17,
                 vendor: Some("CustomVendor".to_string()),
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         };
         let mut config = LauncherConfig {
             default_java: Some(mock_java.clone()),
             ..Default::default()
         };
 
-        config.search_java();
+        config.search_java(None);
         assert_eq!(config.default_java, Some(mock_java));
+    }
+
+    #[test]
+    fn test_search_java_clears_missing_default_java() {
+        let mock_java = JavaInstallation {
+            path: PathBuf::from("/mock/nonexistent/custom/java"),
+            info: crate::java::JavaInfo {
+                version: "17.0.1".to_string(),
+                major_version: 17,
+                vendor: Some("CustomVendor".to_string()),
+                is_64bit: true,
+            },
+            source: java::JavaSource::Discovered,
+        };
+        let mut config = LauncherConfig {
+            default_java: Some(mock_java),
+            ..Default::default()
+        };
+
+        config.search_java(None);
+        assert_eq!(config.default_java, None);
+    }
+
+    fn mock_java_entry(
+        path: PathBuf,
+        major: u32,
+        version: &str,
+        source: java::JavaSource,
+    ) -> JavaInstallation {
+        JavaInstallation {
+            path,
+            info: crate::java::JavaInfo {
+                version: version.to_string(),
+                major_version: major,
+                vendor: Some("MockVendor".to_string()),
+                is_64bit: true,
+            },
+            source,
+        }
+    }
+
+    #[test]
+    fn test_apply_discovered_java_updates_list_and_tracks_changes() {
+        let temp = TempDirGuard::create_in_temp("apply_discovered_java")
+            .expect("failed to create temp test dir");
+        let imported_path = temp.path().join("imported_java");
+        let discovered_path = temp.path().join("discovered_java");
+        fs::write(&imported_path, b"").expect("create imported java file");
+        fs::write(&discovered_path, b"").expect("create discovered java file");
+
+        let imported = mock_java_entry(imported_path, 17, "17.0.10", java::JavaSource::Imported);
+        let discovered =
+            mock_java_entry(discovered_path, 21, "21.0.5", java::JavaSource::Discovered);
+
+        let mut config = LauncherConfig {
+            java_list: vec![imported.clone()],
+            default_java: Some(imported.clone()),
+            ..Default::default()
+        };
+
+        // First apply merges discovered Java and persists it into self.java_list.
+        assert!(config.apply_discovered_java(vec![discovered.clone()]));
+        assert_eq!(config.java_list, vec![discovered.clone(), imported.clone()]);
+        assert_eq!(config.default_java, Some(imported.clone()));
+
+        // Re-applying identical discovered list reports no change.
+        assert!(!config.apply_discovered_java(vec![discovered.clone()]));
+
+        // Missing default_java is cleared and reported as a change.
+        config.default_java = Some(mock_java_entry(
+            temp.path().join("deleted_java"),
+            8,
+            "1.8.0_402",
+            java::JavaSource::Discovered,
+        ));
+        assert!(config.apply_discovered_java(vec![discovered]));
+        assert_eq!(config.default_java, None);
+    }
+
+    #[test]
+    fn test_add_java_inserts_sorted_and_rejects_duplicates() {
+        let java8 = mock_java_entry(
+            PathBuf::from("/jvm/java8/bin/java"),
+            8,
+            "1.8.0_402",
+            java::JavaSource::Imported,
+        );
+        let java21 = mock_java_entry(
+            PathBuf::from("/jvm/java21/bin/java"),
+            21,
+            "21.0.5",
+            java::JavaSource::Managed,
+        );
+        let java17 = mock_java_entry(
+            PathBuf::from("/jvm/java17/bin/java"),
+            17,
+            "17.0.12",
+            java::JavaSource::Imported,
+        );
+
+        let mut config = LauncherConfig::default();
+        assert!(config.add_java(java8.clone()));
+        assert!(config.add_java(java21.clone()));
+        assert!(config.add_java(java17.clone()));
+
+        // Duplicate path must return false and not be inserted again.
+        assert!(!config.add_java(java17.clone()));
+        assert_eq!(config.java_list, vec![java21, java17, java8]);
     }
 }

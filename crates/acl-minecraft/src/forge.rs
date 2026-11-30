@@ -704,41 +704,11 @@ impl NeoForgeManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use acl_common::fs::TempDirGuard;
     use std::io::Write;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use zip::write::{SimpleFileOptions, ZipWriter};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_forge_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
 
     fn create_test_zip(path: &Path, entries: &[(&str, &[u8])]) {
         let file = File::create(path).expect("failed to create zip file");
@@ -900,7 +870,8 @@ mod tests {
 
     #[test]
     fn test_modern_profile_build_data_map_and_resolve_args() {
-        let temp = TempDirGuard::new("data_map");
+        let temp =
+            TempDirGuard::create_in_temp("data_map").expect("failed to create temp test dir");
         let installer_path = temp.path().join("forge-installer.jar");
         let minecraft_jar = temp.path().join("minecraft.jar");
         let libraries_dir = temp.path().join("libraries");
@@ -1021,7 +992,8 @@ mod tests {
 
     #[test]
     fn test_resolve_entry_dest() {
-        let temp = TempDirGuard::new("entry_dest");
+        let temp =
+            TempDirGuard::create_in_temp("entry_dest").expect("failed to create temp test dir");
         let libraries_dir = temp.path().join("libraries");
         let temp_dir = temp.path().join("temp");
 
@@ -1081,7 +1053,8 @@ mod tests {
 
     #[test]
     fn test_extract_installer_legacy() {
-        let temp = TempDirGuard::new("extract_legacy");
+        let temp =
+            TempDirGuard::create_in_temp("extract_legacy").expect("failed to create temp test dir");
         let installer_path = temp.path().join("installer-legacy.jar");
         let libraries_dir = temp.path().join("libraries");
         let temp_dir = temp.path().join("temp");
@@ -1132,7 +1105,8 @@ mod tests {
 
     #[test]
     fn test_extract_installer_modern() {
-        let temp = TempDirGuard::new("extract_modern");
+        let temp =
+            TempDirGuard::create_in_temp("extract_modern").expect("failed to create temp test dir");
         let installer_path = temp.path().join("installer-modern.jar");
         let libraries_dir = temp.path().join("libraries");
         let temp_dir = temp.path().join("temp");
@@ -1201,7 +1175,8 @@ mod tests {
 
     #[test]
     fn test_extract_installer_missing_version_json_error() {
-        let temp = TempDirGuard::new("extract_missing_vjson");
+        let temp = TempDirGuard::create_in_temp("extract_missing_vjson")
+            .expect("failed to create temp test dir");
         let installer_path = temp.path().join("broken-installer.jar");
         let libraries_dir = temp.path().join("libraries");
         let temp_dir = temp.path().join("temp");
@@ -1231,7 +1206,8 @@ mod tests {
 
     #[test]
     fn test_read_main_class_success_and_missing() {
-        let temp = TempDirGuard::new("main_class");
+        let temp =
+            TempDirGuard::create_in_temp("main_class").expect("failed to create temp test dir");
         let valid_jar = temp.path().join("valid.jar");
         let missing_jar = temp.path().join("missing.jar");
 
@@ -1298,7 +1274,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_forge_installer_success() {
-        let temp = TempDirGuard::new("installer_success");
+        let temp = TempDirGuard::create_in_temp("installer_success")
+            .expect("failed to create temp test dir");
         let payload = b"fake forge installer jar content".to_vec();
         let (server_url, handle) = spawn_mock_server(200, "OK", payload.clone()).await;
 
@@ -1322,7 +1299,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_download_forge_installer_http_error() {
-        let temp = TempDirGuard::new("installer_error");
+        let temp = TempDirGuard::create_in_temp("installer_error")
+            .expect("failed to create temp test dir");
         let (server_url, handle) = spawn_mock_server(404, "Not Found", vec![]).await;
 
         let client = test_client();

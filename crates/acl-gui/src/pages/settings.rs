@@ -1,24 +1,32 @@
 // SPDX-FileCopyrightText: 2026 The Adwaita Craft Launcher Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use acl_common::Language;
+use acl_common::platform::is_flatpak;
 use acl_common::string::{format_env_vars, parse_env_vars};
-use acl_core::LauncherConfig;
+use acl_core::java::JavaInstallation;
+use acl_core::{LauncherConfig, LauncherDirs};
 use acl_minecraft::DownloadSource;
 use libadwaita::prelude::*;
 use relm4::{ComponentParts, SimpleComponent};
 use relm4::{SharedState, prelude::*};
 use tracing::error;
 
-use crate::i18n::apply_language;
+use crate::i18n::{LocalizeError, apply_language};
 use crate::t;
 use acl_core::system::memory_info;
+
+#[derive(Debug, Clone)]
+pub struct SettingsInit {
+    pub config: Arc<SharedState<LauncherConfig>>,
+    pub dirs: LauncherDirs,
+}
+
 pub struct SettingsPage {
     config: Arc<SharedState<LauncherConfig>>,
-    config_path: PathBuf,
+    dirs: LauncherDirs,
     java_model: gtk::StringList,
     language_model: gtk::StringList,
     /// Set when max memory changes; cleared after it has been persisted.
@@ -49,12 +57,15 @@ pub enum SettingsInput {
     SetFullscreen(bool),
     SetAutoGameLanguage(bool),
     SetAutoMemory(bool),
+    ImportJava,
+    JavaImported(Result<JavaInstallation, String>),
+    JavaScanned(Vec<JavaInstallation>),
     Refresh,
 }
 
 impl SettingsPage {
     fn save_config(&self, sender: &ComponentSender<Self>) {
-        if let Err(err) = self.config.read().save(&self.config_path) {
+        if let Err(err) = self.config.read().save(&self.dirs.config_file()) {
             error!("Failed to save configuration: {err}");
             let msg = t!(
                 "settings-error-save-configuration",
@@ -138,7 +149,7 @@ impl SettingsPage {
 
 #[relm4::component(pub)]
 impl SimpleComponent for SettingsPage {
-    type Init = (Arc<SharedState<LauncherConfig>>, PathBuf);
+    type Init = SettingsInit;
     type Output = SettingsOutput;
     type Input = SettingsInput;
 
@@ -187,16 +198,35 @@ impl SimpleComponent for SettingsPage {
                 set_title: &t!("settings-java-title","Java"),
 
                 #[wrap(Some)]
-                set_header_suffix = &gtk::Button {
-                    set_icon_name: "view-refresh-symbolic",
-                    add_css_class: "flat",
-                    set_valign: gtk::Align::Center,
-                    #[watch]
-                    set_tooltip_text: Some(&t!("settings-java-rescan","Rescan for installed Java runtimes")),
+                set_header_suffix = &gtk::Box {
 
-                    connect_clicked[sender] => move |_| {
-                        sender.input(SettingsInput::ScanJava);
-                        sender.input(SettingsInput::SaveConfig);
+                    set_orientation: gtk::Orientation::Horizontal,
+                    set_spacing: 4,
+                    set_valign: gtk::Align::Center,
+
+                    gtk::Button {
+                        // Flatpak cannot use an external Java runtime
+                        set_visible: !is_flatpak(),
+                        set_sensitive: !is_flatpak(),
+
+                        set_icon_name: "list-add-symbolic",
+                        add_css_class: "flat",
+                        #[watch]
+                        set_tooltip_text: Some(&t!("settings-java-import", "Import Java runtime")),
+
+                        connect_clicked => SettingsInput::ImportJava,
+                    },
+
+                    gtk::Button {
+                        set_icon_name: "view-refresh-symbolic",
+                        add_css_class: "flat",
+                        set_valign: gtk::Align::Center,
+                        #[watch]
+                        set_tooltip_text: Some(&t!("settings-java-rescan","Rescan for installed Java runtimes")),
+
+                        connect_clicked[sender] => move |_| {
+                            sender.input(SettingsInput::ScanJava);
+                        },
                     },
                 },
 
@@ -428,7 +458,7 @@ impl SimpleComponent for SettingsPage {
     }
 
     fn init(
-        (config, config_path): Self::Init,
+        init: Self::Init,
         root: Self::Root,
         sender: relm4::prelude::ComponentSender<Self>,
     ) -> relm4::prelude::ComponentParts<Self> {
@@ -442,11 +472,12 @@ impl SimpleComponent for SettingsPage {
                 .collect::<Vec<_>>(),
         );
 
-        config.subscribe(sender.input_sender(), |_| SettingsInput::Refresh);
+        init.config
+            .subscribe(sender.input_sender(), |_| SettingsInput::Refresh);
 
         let mut model = SettingsPage {
-            config,
-            config_path,
+            config: init.config,
+            dirs: init.dirs,
             java_model: java_model.clone(),
             language_model: language_model.clone(),
             max_memory_dirty: false,
@@ -501,12 +532,13 @@ impl SimpleComponent for SettingsPage {
                 drop(cfg);
             }
             SettingsInput::ScanJava => {
-                self.config.write().search_java();
-                self.refresh_java_model();
-                let _ = sender.output(SettingsOutput::ShowToast(t!(
-                    "settings-toast-refresh-java",
-                    "Successfully refreshed the Java list."
-                )));
+                let runtimes_dir = self.dirs.runtimes_dir();
+                let sender_c = sender.clone();
+                relm4::tokio::task::spawn_blocking(move || {
+                    let discovered =
+                        acl_core::java::discover_java_installations(Some(&runtimes_dir));
+                    sender_c.input(SettingsInput::JavaScanned(discovered));
+                });
             }
             SettingsInput::SaveConfig => {
                 self.save_config(&sender);
@@ -553,14 +585,75 @@ impl SimpleComponent for SettingsPage {
             SettingsInput::SetAutoMemory(val) => {
                 self.update_field(val, |c| &mut c.auto_memory, &sender);
             }
+            SettingsInput::JavaScanned(discovered) => {
+                let changed = self.config.write().apply_discovered_java(discovered);
+                self.refresh_java_model();
+                if changed {
+                    self.save_config(&sender);
+                }
+                let _ = sender.output(SettingsOutput::ShowToast(t!(
+                    "settings-toast-refresh-java",
+                    "Successfully refreshed the Java list."
+                )));
+            }
+            SettingsInput::ImportJava => {
+                let dialog = gtk::FileDialog::builder()
+                    .title(t!(
+                        "settings-java-import-dialog-title",
+                        "Select Java Executable"
+                    ))
+                    .build();
+                let window = relm4::main_application().active_window();
+                let sender_c = sender.clone();
+
+                dialog.open(window.as_ref(), gtk::gio::Cancellable::NONE, move |res| {
+                    let Ok(file) = res else {
+                        return;
+                    };
+                    let Some(path) = file.path() else {
+                        return;
+                    };
+
+                    let sender_bg = sender_c.clone();
+                    relm4::tokio::task::spawn_blocking(move || {
+                        let result = acl_core::java::import_java(&path).map_err(|e| e.to_i18n());
+                        sender_bg.input(SettingsInput::JavaImported(result));
+                    });
+                });
+            }
+            SettingsInput::JavaImported(result) => match result {
+                Ok(java) => {
+                    let version = java.info.version.clone();
+                    let added = self.config.write().add_java(java);
+                    if added {
+                        self.refresh_java_model();
+                        self.save_config(&sender);
+                        let _ = sender.output(SettingsOutput::ShowToast(t!(
+                            "settings-toast-import-java-success",
+                            "Imported Java {version}.",
+                            version = version
+                        )));
+                    } else {
+                        let _ = sender.output(SettingsOutput::ShowToast(t!(
+                            "settings-toast-import-java-exists",
+                            "This Java runtime is already in the list."
+                        )));
+                    }
+                }
+                Err(err) => {
+                    let _ = sender.output(SettingsOutput::ShowToast(err));
+                }
+            },
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
-    use acl_core::java::{JavaInfo, JavaInstallation};
+    use acl_core::java::{self, JavaInfo, JavaInstallation};
 
     fn make_mock_java(path: &str, major_version: u32) -> JavaInstallation {
         JavaInstallation {
@@ -571,6 +664,7 @@ mod tests {
                 vendor: Some("MockVendor".to_string()),
                 is_64bit: true,
             },
+            source: java::JavaSource::Discovered,
         }
     }
 

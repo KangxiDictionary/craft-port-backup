@@ -50,6 +50,7 @@ impl LauncherDirs {
             &self.instances_dir(),
             &self.libraries_dir(),
             &self.versions_dir(),
+            &self.runtimes_dir(),
         ];
 
         for dir in dirs {
@@ -120,42 +121,17 @@ impl LauncherDirs {
     pub fn accounts_file(&self) -> PathBuf {
         self.config_dir.join("accounts.toml")
     }
+
+    /// Path to the directory where the launcher installs Java environments.
+    pub fn runtimes_dir(&self) -> PathBuf {
+        self.data_dir.join("runtimes")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_dirs_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &Path {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
 
     #[test]
     fn test_with_paths_and_getters() {
@@ -174,11 +150,13 @@ mod tests {
         assert_eq!(dirs.libraries_dir(), data_dir.join("libraries"));
         assert_eq!(dirs.versions_dir(), data_dir.join("versions"));
         assert_eq!(dirs.accounts_file(), config_dir.join("accounts.toml"));
+        assert_eq!(dirs.runtimes_dir(), data_dir.join("runtimes"));
     }
 
     #[test]
     fn test_ensure_dirs_exist() {
-        let temp = TempDirGuard::new("ensure_dirs");
+        let temp =
+            TempDirGuard::create_in_temp("ensure_dirs").expect("failed to create temp test dir");
         let config_dir = temp.path().join("config");
         let data_dir = temp.path().join("data");
         let cache_dir = temp.path().join("cache");
@@ -192,6 +170,7 @@ mod tests {
         assert!(!dirs.instances_dir().exists());
         assert!(!dirs.libraries_dir().exists());
         assert!(!dirs.versions_dir().exists());
+        assert!(!dirs.runtimes_dir().exists());
 
         dirs.ensure_dirs_exist()
             .expect("failed to ensure dirs exist");
@@ -202,6 +181,7 @@ mod tests {
         assert!(dirs.instances_dir().is_dir());
         assert!(dirs.libraries_dir().is_dir());
         assert!(dirs.versions_dir().is_dir());
+        assert!(dirs.runtimes_dir().is_dir());
 
         #[cfg(unix)]
         {

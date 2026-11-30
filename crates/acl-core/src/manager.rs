@@ -151,37 +151,7 @@ impl InstanceManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard {
-        path: PathBuf,
-    }
-
-    impl TempDirGuard {
-        fn new(name: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "acl_test_mgr_{}_{}_{}",
-                name,
-                std::process::id(),
-                id
-            ));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("failed to create temp test dir");
-            Self { path }
-        }
-
-        fn path(&self) -> &PathBuf {
-            &self.path
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+    use acl_common::fs::TempDirGuard;
 
     fn save_test_instance(
         id: &str,
@@ -195,9 +165,10 @@ mod tests {
 
     #[test]
     fn test_manager_config_file_path() {
-        let guard = TempDirGuard::new("config_path");
+        let guard =
+            TempDirGuard::create_in_temp("config_path").expect("failed to create temp test dir");
         let mgr = InstanceManager {
-            config_dir: guard.path().clone(),
+            config_dir: guard.path().to_path_buf(),
             ..Default::default()
         };
         assert_eq!(mgr.config_file(), guard.path().join("instances.toml"));
@@ -205,7 +176,8 @@ mod tests {
 
     #[test]
     fn test_manager_load_creates_default_when_missing() {
-        let temp = TempDirGuard::new("load_missing");
+        let temp =
+            TempDirGuard::create_in_temp("load_missing").expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -221,7 +193,8 @@ mod tests {
 
     #[test]
     fn test_manager_load_existing_config() {
-        let temp = TempDirGuard::new("load_existing");
+        let temp =
+            TempDirGuard::create_in_temp("load_existing").expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -236,7 +209,8 @@ mod tests {
 
     #[test]
     fn test_manager_refresh_auto_selects_first_instance() {
-        let temp = TempDirGuard::new("refresh_select");
+        let temp =
+            TempDirGuard::create_in_temp("refresh_select").expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -254,7 +228,8 @@ mod tests {
 
     #[test]
     fn test_manager_set_active_instance_success_and_not_found() {
-        let temp = TempDirGuard::new("set_active");
+        let temp =
+            TempDirGuard::create_in_temp("set_active").expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -277,7 +252,8 @@ mod tests {
 
     #[test]
     fn test_manager_remove_active_instance_fallback() {
-        let temp = TempDirGuard::new("remove_fallback");
+        let temp = TempDirGuard::create_in_temp("remove_fallback")
+            .expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -300,7 +276,8 @@ mod tests {
 
     #[test]
     fn test_manager_remove_last_instance_clears_active() {
-        let temp = TempDirGuard::new("remove_last");
+        let temp =
+            TempDirGuard::create_in_temp("remove_last").expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -319,7 +296,8 @@ mod tests {
 
     #[test]
     fn test_manager_remove_non_active_instance_preserves_active() {
-        let temp = TempDirGuard::new("remove_non_active");
+        let temp = TempDirGuard::create_in_temp("remove_non_active")
+            .expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -339,7 +317,8 @@ mod tests {
 
     #[test]
     fn test_manager_remove_nonexistent_instance_fails() {
-        let temp = TempDirGuard::new("remove_nonexistent");
+        let temp = TempDirGuard::create_in_temp("remove_nonexistent")
+            .expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -355,7 +334,8 @@ mod tests {
 
     #[test]
     fn test_manager_save_atomic_persists_config() {
-        let temp = TempDirGuard::new("save_atomic");
+        let temp =
+            TempDirGuard::create_in_temp("save_atomic").expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -372,7 +352,8 @@ mod tests {
 
     #[test]
     fn test_manager_active_instance_and_mut() {
-        let temp = TempDirGuard::new("active_instance");
+        let temp = TempDirGuard::create_in_temp("active_instance")
+            .expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -419,7 +400,8 @@ mod tests {
 
     #[test]
     fn test_manager_instance_and_instance_mut() {
-        let temp = TempDirGuard::new("instance_lookup");
+        let temp = TempDirGuard::create_in_temp("instance_lookup")
+            .expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();
@@ -451,7 +433,8 @@ mod tests {
 
     #[test]
     fn test_manager_load_cleans_up_installing_and_refresh_preserves() {
-        let temp = TempDirGuard::new("cleanup_installing");
+        let temp = TempDirGuard::create_in_temp("cleanup_installing")
+            .expect("failed to create temp test dir");
         let versions_dir = temp.path().join("versions");
         let config_dir = temp.path().join("config");
         fs::create_dir_all(&versions_dir).unwrap();

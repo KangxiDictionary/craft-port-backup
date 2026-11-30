@@ -9,9 +9,10 @@ use std::time::{Duration, SystemTime};
 
 use acl_auth::microsoft::MicrosoftAuth;
 use acl_auth::{Account, AccountStore, AccountType, CredentialStore, MICROSOFT_CLIENT_ID};
-use acl_core::launch::LaunchCommand;
+use acl_core::java::ManagedJavaVersion;
+use acl_core::launch::{JavaSelection, LaunchCommand};
 use acl_core::manager::InstanceManager;
-use acl_core::{LauncherConfig, LauncherDirs, launch};
+use acl_core::{CoreError, LauncherConfig, LauncherDirs, launch};
 use acl_minecraft::{AssetIndex, download};
 use adw::prelude::*;
 use gtk::prelude::*;
@@ -25,6 +26,12 @@ use uuid::Uuid;
 use crate::i18n::LocalizeError;
 use crate::t;
 
+#[derive(Default)]
+struct LaunchOptions {
+    bypass_manual: bool,
+    allow_java_fallback: bool,
+}
+
 struct LaunchContext {
     account: Account,
     instance: acl_core::Instance,
@@ -32,6 +39,7 @@ struct LaunchContext {
     dirs: LauncherDirs,
     client: reqwest::Client,
     bulk_client: reqwest::Client,
+    allow_java_fallback: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -106,6 +114,18 @@ pub enum LaunchError {
     #[error("Microsoft session for \"{username}\" has expired")]
     RefreshTokenExpired { username: String },
 
+    #[error("Java version mismatch: required {required_major}, found {found_major}")]
+    JavaFallback {
+        required_major: u32,
+        found_major: u32,
+    },
+
+    #[error("No compatible Java {required_major} runtime found")]
+    JavaMissing {
+        required_major: u32,
+        found_major: Option<u32>,
+    },
+
     #[error("{0}")]
     Other(String),
 }
@@ -126,6 +146,7 @@ pub enum HomeOutput {
         instance_id: String,
         launch_after: bool,
     },
+    OpenJavaDownload,
 }
 
 #[derive(Debug)]
@@ -137,6 +158,7 @@ pub enum HomeInput {
     SelectInstance(usize),
     SelectAccount(usize),
     LaunchBypass(String),
+    LaunchAllowJavaFallback,
 }
 
 #[derive(Debug)]
@@ -293,6 +315,7 @@ impl HomePage {
         let instance = ctx.instance;
         let dirs = ctx.dirs;
         let global_config = ctx.global_config;
+        let allow_java_fallback = ctx.allow_java_fallback;
 
         // Log in to obtain an access token.
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::Authenticating));
@@ -336,8 +359,44 @@ impl HomePage {
 
         // Validate and select a matching Java runtime.
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::CheckingJava));
-        let java = launch::select_java(&instance, &global_config, &metadata)
-            .map_err(|e| t!("launch-error-java", "Java error: {e}", e = e))?;
+
+        let raw_required = metadata
+            .java_version
+            .as_ref()
+            .map_or(8, |j| j.major_version);
+        let required_major = ManagedJavaVersion::from_required_major(raw_required)
+            .map_or(raw_required, ManagedJavaVersion::major);
+
+        let java = match launch::select_java(&instance, &global_config, &metadata) {
+            Ok(JavaSelection::Matched(j)) => j,
+            Ok(JavaSelection::Fallback { java, .. }) if allow_java_fallback => java,
+            Ok(JavaSelection::Fallback {
+                required_major,
+                java,
+            }) => {
+                return Err(LaunchError::JavaFallback {
+                    required_major,
+                    found_major: java.info.major_version,
+                });
+            }
+            Err(CoreError::JavaNotFound) => {
+                return Err(LaunchError::JavaMissing {
+                    required_major,
+                    found_major: None,
+                });
+            }
+            Err(CoreError::JavaVersionMismatch {
+                required_major,
+                found_major,
+                ..
+            }) => {
+                return Err(LaunchError::JavaMissing {
+                    required_major,
+                    found_major: Some(found_major),
+                });
+            }
+            Err(e) => return Err(LaunchError::Other(e.to_i18n())),
+        };
 
         // Validate and concurrently compare all files (client.jar, libraries, assets).
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::CheckingIntegrity));
@@ -467,7 +526,7 @@ impl HomePage {
         Ok(instance.id().to_string())
     }
 
-    fn launch(&mut self, sender: ComponentSender<Self>, bypass_manual: bool) {
+    fn launch(&mut self, sender: ComponentSender<Self>, options: LaunchOptions) {
         // Check whether an account is selected.
         let account = match self.accounts.read().active_account().cloned() {
             Some(acc) => acc,
@@ -493,7 +552,7 @@ impl HomePage {
         };
 
         // Thanks to CurseForge, add an extra startup check to ensure the modpack doesn't break
-        if !bypass_manual && acl_core::manual::exists(instance.game_dir()) {
+        if !options.bypass_manual && acl_core::manual::exists(instance.game_dir()) {
             if self.stage.is_launching() {
                 return;
             }
@@ -548,6 +607,7 @@ impl HomePage {
             dirs,
             client,
             bulk_client,
+            allow_java_fallback: options.allow_java_fallback,
         };
 
         sender.command(move |out, shutdown| {
@@ -634,6 +694,49 @@ impl HomePage {
             .and_then(|uuid| accounts.accounts().iter().position(|a| a.uuid == uuid))
             .map(|pos| pos as u32)
             .unwrap_or(gtk::INVALID_LIST_POSITION)
+    }
+
+    /// Just build it directly here; no need to save the dialog or anything like that.
+    fn present_java_dialog(
+        root: &adw::StatusPage,
+        sender: &ComponentSender<Self>,
+        heading: &str,
+        body: &str,
+        allow_launch_anyway: bool,
+    ) {
+        let dialog = adw::AlertDialog::builder()
+            .heading(heading)
+            .body(body)
+            .build();
+
+        dialog.add_response("cancel", &t!("launch-java-dialog-cancel", "Cancel"));
+        if allow_launch_anyway {
+            dialog.add_response(
+                "launch",
+                &t!("launch-java-dialog-launch-anyway", "Launch Anyway"),
+            );
+        }
+        dialog.add_response(
+            "download",
+            &t!("launch-java-dialog-download", "Go to Download"),
+        );
+
+        dialog.set_response_appearance("download", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("download"));
+        dialog.set_close_response("cancel");
+
+        let sender = sender.clone();
+        dialog.connect_response(None, move |_, response| match response {
+            "download" => {
+                let _ = sender.output(HomeOutput::OpenJavaDownload);
+            }
+            "launch" => {
+                sender.input(HomeInput::LaunchAllowJavaFallback);
+            }
+            _ => {}
+        });
+
+        dialog.present(Some(root));
     }
 }
 
@@ -887,7 +990,7 @@ impl Component for HomePage {
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>, _root: &Self::Root) {
         match msg {
             HomeInput::LaunchClicked => {
-                self.launch(sender, false);
+                self.launch(sender, LaunchOptions::default());
             }
             HomeInput::LaunchBypass(id) => {
                 if self
@@ -896,9 +999,15 @@ impl Component for HomePage {
                     .active_instance()
                     .is_some_and(|i| i.id() == id.as_str())
                 {
-                    self.launch(sender, true);
+                    self.launch(
+                        sender,
+                        LaunchOptions {
+                            bypass_manual: true,
+                            allow_java_fallback: false,
+                        },
+                    );
                 } else {
-                    self.launch(sender, false);
+                    self.launch(sender, LaunchOptions::default());
                 }
             }
             HomeInput::Refresh => {
@@ -960,6 +1069,15 @@ impl Component for HomePage {
                     error!("Failed to save accounts: {err}");
                 }
             }
+            HomeInput::LaunchAllowJavaFallback => {
+                self.launch(
+                    sender,
+                    LaunchOptions {
+                        bypass_manual: true,
+                        allow_java_fallback: true,
+                    },
+                );
+            }
         }
     }
 
@@ -967,7 +1085,7 @@ impl Component for HomePage {
         &mut self,
         msg: Self::CommandOutput,
         sender: ComponentSender<Self>,
-        _root: &Self::Root,
+        root: &Self::Root,
     ) {
         match msg {
             HomeCmdOutput::StageChanged(stage) => self.stage = stage,
@@ -977,6 +1095,41 @@ impl Component for HomePage {
                     Err(err) => match err {
                         LaunchError::RefreshTokenExpired { username } => {
                             let _ = sender.output(HomeOutput::PromptReauth(username));
+                        }
+                        LaunchError::JavaFallback {
+                            required_major,
+                            found_major,
+                        } => {
+                            let heading =
+                                t!("launch-java-mismatch-heading", "Java Version Mismatch");
+                            let body = t!(
+                                "launch-java-fallback-body",
+                                "This version requires Java {required}, but only Java {found} was found. Launching with an unmatched version may crash. Go to Download Center?",
+                                required = required_major,
+                                found = found_major
+                            );
+                            Self::present_java_dialog(root, &sender, &heading, &body, true);
+                        }
+                        LaunchError::JavaMissing {
+                            required_major,
+                            found_major,
+                        } => {
+                            let heading =
+                                t!("launch-java-missing-heading", "Compatible Java Not Found");
+                            let body = match found_major {
+                                Some(found) => t!(
+                                    "launch-java-missing-found-body",
+                                    "This version requires Java {required}, but the highest installed version is Java {found}. Go to Download Center?",
+                                    required = required_major,
+                                    found = found
+                                ),
+                                None => t!(
+                                    "launch-java-missing-none-body",
+                                    "This version requires Java {required}, but no Java runtime was found. Go to Download Center?",
+                                    required = required_major
+                                ),
+                            };
+                            Self::present_java_dialog(root, &sender, &heading, &body, false);
                         }
                         LaunchError::Other(msg) => {
                             error!("Failed to launch game: {msg}");
@@ -1104,7 +1257,13 @@ impl Component for HomePage {
             }
             HomeCmdOutput::ManualCheckPassed => {
                 self.stage = LaunchStage::Idle;
-                self.launch(sender, true);
+                self.launch(
+                    sender,
+                    LaunchOptions {
+                        bypass_manual: true,
+                        allow_java_fallback: false,
+                    },
+                );
             }
             HomeCmdOutput::ManualDownloadsRequired(id) => {
                 self.stage = LaunchStage::Idle;
@@ -1198,6 +1357,21 @@ mod tests {
             expired.to_string(),
             "Microsoft session for \"Steve\" has expired"
         );
+
+        let fallback = LaunchError::JavaFallback {
+            required_major: 17,
+            found_major: 21,
+        };
+        assert_eq!(
+            fallback.to_string(),
+            "Java version mismatch: required 17, found 21"
+        );
+
+        let missing = LaunchError::JavaMissing {
+            required_major: 21,
+            found_major: Some(17),
+        };
+        assert_eq!(missing.to_string(), "No compatible Java 21 runtime found");
 
         let other = LaunchError::Other("Network failure".to_string());
         assert_eq!(other.to_string(), "Network failure");

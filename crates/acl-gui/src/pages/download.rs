@@ -8,8 +8,11 @@ use std::sync::Arc;
 use crate::icon_cache::IconCache;
 use crate::pages::download::browser::{BrowserInit, BrowserInput, BrowserOutput, BrowserPage};
 use crate::pages::download::game::{GameInit, GameInput, GameOutput, GamePage};
+use crate::pages::download::java::{JavaInit, JavaOutput, JavaPage};
 use crate::t;
 use acl_core::LauncherConfig;
+use acl_core::java::ManagedJavaVersion;
+use acl_core::java::download::JavaProvider;
 use acl_minecraft::{AssetItemData, ProjectType, VersionEntry};
 use adw::prelude::*;
 use libadwaita::NavigationPage;
@@ -18,6 +21,7 @@ use relm4::{SharedState, SimpleComponent};
 
 pub mod browser;
 pub mod game;
+pub mod java;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NavPage {
@@ -27,6 +31,7 @@ pub enum NavPage {
     Modpack,
     ResourcePack,
     Shader,
+    Java,
 }
 
 impl NavPage {
@@ -37,6 +42,7 @@ impl NavPage {
             Self::ResourcePack => "resource-pack",
             Self::Shader => "shader",
             Self::Modpack => "modpack",
+            Self::Java => "java",
         }
     }
 
@@ -47,6 +53,7 @@ impl NavPage {
             Self::ResourcePack => t!("download-navigation-page-resource-pack", "Resource Packs"),
             Self::Shader => t!("download-navigation-page-shader", "Shaders"),
             Self::Modpack => t!("download-navigation-page-modpack", "Modpacks"),
+            Self::Java => t!("download-navigation-page-java", "Java"),
         }
     }
 }
@@ -61,6 +68,7 @@ impl FromStr for NavPage {
             "resource-pack" => Ok(Self::ResourcePack),
             "shader" => Ok(Self::Shader),
             "modpack" => Ok(Self::Modpack),
+            "java" => Ok(Self::Java),
             _ => Err(()),
         }
     }
@@ -74,6 +82,7 @@ pub struct DownloadPage {
     modpack_page: Controller<BrowserPage>,
     resource_pack_page: Controller<BrowserPage>,
     shader_page: Controller<BrowserPage>,
+    java_page: Controller<JavaPage>,
 }
 
 impl DownloadPage {
@@ -84,6 +93,7 @@ impl DownloadPage {
             NavPage::Modpack => self.modpack_page.emit(BrowserInput::EnsureLoaded),
             NavPage::ResourcePack => self.resource_pack_page.emit(BrowserInput::EnsureLoaded),
             NavPage::Shader => self.shader_page.emit(BrowserInput::EnsureLoaded),
+            NavPage::Java => {}
         }
     }
 }
@@ -92,6 +102,7 @@ pub struct DownloadInit {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub client: reqwest::Client,
     pub cache_dir: PathBuf,
+    pub runtimes_dir: PathBuf,
     pub icon_cache: Arc<IconCache>,
 }
 
@@ -102,6 +113,11 @@ pub enum DownloadInput {
     SelectGameVersion(VersionEntry),
     ShowToast(String),
     SelectAsset(AssetItemData),
+    InstallJava {
+        version: ManagedJavaVersion,
+        provider: JavaProvider,
+    },
+    OpenJava,
     Activate,
 }
 
@@ -111,6 +127,10 @@ pub enum DownloadOutput {
     Back,
     SelectGameVersion(VersionEntry),
     SelectAsset(Box<AssetItemData>),
+    InstallJava {
+        version: ManagedJavaVersion,
+        provider: JavaProvider,
+    },
 }
 
 #[relm4::component(pub)]
@@ -168,6 +188,7 @@ impl SimpleComponent for DownloadPage {
                         add_titled_with_icon: (model.mod_page.widget(), Some(NavPage::Mod.as_str()), &NavPage::Mod.title(), "application-x-addon-symbolic"),
                         add_titled_with_icon: (model.resource_pack_page.widget(), Some(NavPage::ResourcePack.as_str()), &NavPage::ResourcePack.title(), "applications-graphics-symbolic"),
                         add_titled_with_icon: (model.shader_page.widget(), Some(NavPage::Shader.as_str()), &NavPage::Shader.title(), "weather-clear-symbolic"),
+                        add_titled_with_icon: (model.java_page.widget(), Some(NavPage::Java.as_str()), &NavPage::Java.title(), "system-run-symbolic"),
 
                         #[watch]
                         set_visible_child_name: model.current_page.as_str(),
@@ -217,6 +238,17 @@ impl SimpleComponent for DownloadPage {
         let shader_page = launch_browser(ProjectType::Shader);
         let modpack_page = launch_browser(ProjectType::Modpack);
 
+        let java_page = JavaPage::builder()
+            .launch(JavaInit {
+                config: Arc::clone(&init.config),
+                runtimes_dir: init.runtimes_dir,
+            })
+            .forward(sender.input_sender(), |msg| match msg {
+                JavaOutput::InstallJava { version, provider } => {
+                    DownloadInput::InstallJava { version, provider }
+                }
+            });
+
         let model = DownloadPage {
             current_page: NavPage::Game,
             stack: adw::ViewStack::new(),
@@ -225,6 +257,7 @@ impl SimpleComponent for DownloadPage {
             modpack_page,
             resource_pack_page,
             shader_page,
+            java_page,
         };
 
         let stack = &model.stack;
@@ -265,6 +298,9 @@ impl SimpleComponent for DownloadPage {
                 self.stack
                     .page(self.shader_page.widget())
                     .set_title(Some(&NavPage::Shader.title()));
+                self.stack
+                    .page(self.java_page.widget())
+                    .set_title(Some(&NavPage::Java.title()));
             }
             DownloadInput::SelectGameVersion(version) => {
                 let _ = sender.output(DownloadOutput::SelectGameVersion(version));
@@ -280,6 +316,13 @@ impl SimpleComponent for DownloadPage {
                 self.activate_current_page();
             }
             DownloadInput::Activate => {
+                self.activate_current_page();
+            }
+            DownloadInput::InstallJava { version, provider } => {
+                let _ = sender.output(DownloadOutput::InstallJava { version, provider });
+            }
+            DownloadInput::OpenJava => {
+                self.current_page = NavPage::Java;
                 self.activate_current_page();
             }
         }
@@ -300,6 +343,7 @@ mod tests {
             (NavPage::Modpack, "modpack", "Modpacks"),
             (NavPage::ResourcePack, "resource-pack", "Resource Packs"),
             (NavPage::Shader, "shader", "Shaders"),
+            (NavPage::Java, "java", "Java"),
         ];
         for (page, expected_str, expected_title) in cases {
             assert_eq!(page.as_str(), expected_str);
@@ -317,6 +361,7 @@ mod tests {
             Ok(NavPage::ResourcePack)
         );
         assert_eq!("shader".parse::<NavPage>(), Ok(NavPage::Shader));
+        assert_eq!("java".parse::<NavPage>(), Ok(NavPage::Java));
 
         assert_eq!("".parse::<NavPage>(), Err(()));
         assert_eq!("unknown".parse::<NavPage>(), Err(()));
