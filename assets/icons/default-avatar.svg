@@ -1,0 +1,20 @@
+<!-- SPDX-FileCopyrightText: 2026 The Adwaita Craft Launcher Authors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="128" height="128" shape-rendering="crispEdges">
+    <rect x="0" y="0" width="8" height="8" fill="#8ea4bf"/>
+    <rect x="0" y="0" width="8" height="2" fill="#5e7694"/>
+    <rect x="0" y="0" width="2" height="1" fill="#6b84a3"/>
+    <rect x="3" y="0" width="2" height="1" fill="#67809e"/>
+    <rect x="6" y="1" width="2" height="1" fill="#526987"/>
+    <rect x="2" y="2" width="4" height="2" fill="#9cb1cb"/>
+    <rect x="0" y="2" width="1" height="6" fill="#8197b3"/>
+    <rect x="7" y="2" width="1" height="6" fill="#7c92ae"/>
+    <rect x="0" y="7" width="8" height="1" fill="#748aa6"/>
+
+    <rect x="1" y="4" width="1" height="1" fill="#ffffff"/>
+    <rect x="2" y="4" width="1" height="1" fill="#2c4a70"/>
+    <rect x="5" y="4" width="1" height="1" fill="#2c4a70"/>
+    <rect x="6" y="4" width="1" height="1" fill="#ffffff"/>
+
+    <rect x="3" y="6" width="2" height="1" fill="#526987"/>
+</svg>

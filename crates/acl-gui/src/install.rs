@@ -612,6 +612,7 @@ async fn resolve_modpack_metadata(
         }
     };
 
+    instance.config.version_type = Some(entry.version_type);
     instance.config.mod_loader = loader;
     instance.config.mod_loader_version = loader_ver;
 

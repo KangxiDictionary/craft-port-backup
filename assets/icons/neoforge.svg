@@ -1,0 +1,90 @@
+<!-- SPDX-FileCopyrightText: 2026 The Adwaita Craft Launcher Authors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 112 112" width="128" height="128">
+    <defs>
+    <clipPath id="nf-head-clip">
+        <path d="M 38 34 L 90 34 Q 108 34 108 52 L 106 84 Q 104 108 80 110 L 48 110 Q 24 108 22 84 L 20 52 Q 20 34 38 34 Z"/>
+    </clipPath>
+    <clipPath id="nf-snout-clip">
+        <rect x="44" y="78" width="40" height="28" rx="11"/>
+    </clipPath>
+    <linearGradient id="nf-ear-outer" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#6b5245"/>
+        <stop offset="100%" stop-color="#3e2d24"/>
+    </linearGradient>
+    <linearGradient id="nf-ear-inner" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#faf0ea"/>
+        <stop offset="100%" stop-color="#e8b4bc"/>
+    </linearGradient>
+    <linearGradient id="nf-fur" x1="20%" y1="0%" x2="80%" y2="100%">
+        <stop offset="0%" stop-color="#f78c39"/>
+        <stop offset="55%" stop-color="#dd6b26"/>
+        <stop offset="100%" stop-color="#b54b1b"/>
+    </linearGradient>
+    <linearGradient id="nf-tuft" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ffb15e"/>
+        <stop offset="100%" stop-color="#f07e2c"/>
+    </linearGradient>
+    <linearGradient id="nf-side" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#d46224"/>
+        <stop offset="100%" stop-color="#9e3d16"/>
+    </linearGradient>
+    <linearGradient id="nf-snout" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="100%" stop-color="#ece4dc"/>
+    </linearGradient>
+    <linearGradient id="nf-rim-top" x1="50%" y1="0%" x2="50%" y2="55%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.46"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="nf-rim-bottom" x1="50%" y1="65%" x2="50%" y2="100%">
+        <stop offset="0%" stop-color="#241f31" stop-opacity="0"/>
+        <stop offset="100%" stop-color="#241f31" stop-opacity="0.24"/>
+    </linearGradient>
+    </defs>
+
+    <g fill="url(#nf-side)">
+    <path d="M 24 55 L 12 58 Q 9 59.5 12 62 L 24 67 Z"/>
+    <path d="M 24 72 L 13 75 Q 10 76.5 13 79 L 26 83 Z"/>
+    <path d="M 104 55 L 116 58 Q 119 59.5 116 62 L 104 67 Z"/>
+    <path d="M 104 72 L 115 75 Q 118 76.5 115 79 L 102 83 Z"/>
+    </g>
+
+    <path d="M 23 50 L 25 24 Q 26 11 38 15 L 48 21 Q 54 25 56 38 Z" fill="url(#nf-ear-outer)"/>
+    <path d="M 105 50 L 103 24 Q 102 11 90 15 L 80 21 Q 74 25 72 38 Z" fill="url(#nf-ear-outer)"/>
+    <path d="M 32 45 L 33 27 Q 34 21 40 24 L 46 29 Q 49 32 49 43 Z" fill="url(#nf-ear-inner)"/>
+    <path d="M 96 45 L 95 27 Q 94 21 88 24 L 82 29 Q 79 32 79 43 Z" fill="url(#nf-ear-inner)"/>
+    <path d="M 28 19 Q 32 14 40 17" fill="none" stroke="#ffffff" stroke-opacity="0.32" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M 100 19 Q 96 14 88 17" fill="none" stroke="#ffffff" stroke-opacity="0.32" stroke-width="1.8" stroke-linecap="round"/>
+
+    <path d="M 38 40 L 90 40 Q 108 40 108 58 L 106 88 Q 104 112 80 114 L 48 114 Q 24 112 22 88 L 20 58 Q 20 40 38 40 Z" fill="#7d3113"/>
+
+    <g clip-path="url(#nf-head-clip)">
+    <rect x="18" y="32" width="92" height="80" fill="url(#nf-fur)"/>
+    <path d="M 20 34 L 31 34 L 33 110 L 20 110 Z" fill="#8c3614" opacity="0.24"/>
+    <path d="M 108 34 L 97 34 L 95 110 L 108 110 Z" fill="#8c3614" opacity="0.24"/>
+    <path d="M 55 34 L 73 34 L 73 48 Q 73 53 67 53 L 65 53 L 65 57 Q 65 61 60.5 61 Q 55 61 55 56 Z" fill="url(#nf-tuft)"/>
+
+    <rect x="44" y="81" width="40" height="28" rx="11" fill="#5e240d" opacity="0.22"/>
+    <g clip-path="url(#nf-snout-clip)">
+        <rect x="44" y="78" width="40" height="28" fill="url(#nf-snout)"/>
+        <rect x="44" y="96" width="40" height="10" fill="#d4c7bb" opacity="0.45"/>
+    </g>
+
+    <rect x="54" y="80" width="20" height="10.5" rx="5.2" fill="#241f31"/>
+    <ellipse cx="64" cy="83" rx="5.2" ry="1.6" fill="#ffffff" opacity="0.28"/>
+
+    <rect x="33" y="53" width="18" height="21" rx="6" fill="#241f31" opacity="0.16" transform="translate(0 1.8)"/>
+    <rect x="33" y="53" width="18" height="21" rx="6" fill="#ffffff"/>
+    <rect x="41" y="55" width="10" height="19" rx="4.5" fill="#241f31"/>
+    <circle cx="44.2" cy="59.5" r="2" fill="#ffffff" opacity="0.85"/>
+
+    <rect x="77" y="53" width="18" height="21" rx="6" fill="#241f31" opacity="0.16" transform="translate(0 1.8)"/>
+    <rect x="77" y="53" width="18" height="21" rx="6" fill="#ffffff"/>
+    <rect x="77" y="55" width="10" height="19" rx="4.5" fill="#241f31"/>
+    <circle cx="80.2" cy="59.5" r="2" fill="#ffffff" opacity="0.85"/>
+
+    <path d="M 38 34 L 90 34 Q 108 34 108 52 L 106 84 Q 104 108 80 110 L 48 110 Q 24 108 22 84 L 20 52 Q 20 34 38 34 Z" fill="none" stroke="url(#nf-rim-top)" stroke-width="2.4"/>
+    <path d="M 38 34 L 90 34 Q 108 34 108 52 L 106 84 Q 104 108 80 110 L 48 110 Q 24 108 22 84 L 20 52 Q 20 34 38 34 Z" fill="none" stroke="url(#nf-rim-bottom)" stroke-width="2.4"/>
+    </g>
+</svg>

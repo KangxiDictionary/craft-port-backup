@@ -433,7 +433,7 @@ impl SimpleComponent for InstanceSettings {
 
             adw::PreferencesGroup {
                 #[watch]
-                set_title: &t!("settings-graphics-title", "Graphics & Environment"),
+                set_title: &gtk::glib::markup_escape_text(&t!("settings-graphics-title", "Graphics & Environment")),
 
                 #[watch]
                 set_sensitive: model.is_custom_enabled(),

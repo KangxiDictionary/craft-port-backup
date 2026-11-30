@@ -1,42 +1,42 @@
-# ACL - Adwaita Craft Launcher
-
-ACL is a Minecraft launcher built with GTK4, libadwaita, and Relm4, featuring a native GNOME-style interface.
+<div align="center">
+    <img src="assets/icons/launcher.svg" width="128" height="128" alt="Adwaita Craft Launcher" />
+    <h1>ACL - Adwaita Craft Launcher</h1>
+    <p>ACL is a Minecraft launcher built with GTK4, libadwaita, and Relm4, featuring a native GNOME-style interface.</p>
+</div>
 
 > **Disclaimer**  
 > NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
-
-## Project Architecture
-
-This project uses a Cargo Workspace to strictly separate the UI from the core business logic:
-
-- `crates/acl-gui`: GUI layer built with GTK4, libadwaita, and Relm4.
-- `crates/acl-core`: Core launcher logic, including configuration, instance management, Java discovery, and game process launching.
-- `crates/acl-minecraft`: Minecraft version manifest parsing, concurrent asset downloads, and mod loader installation.
-- `crates/acl-auth`: Account authentication management, including offline accounts and Microsoft OAuth 2.0 authentication.
 
 ## Building from Source
 
 ### 1. Install System Dependencies
 
-Before building this project, make sure you have the Rust toolchain installed (supporting `edition = "2024"`; the latest stable release is recommended), along with the GTK4 and libadwaita development libraries.
+Before building this project, make sure your environment meets the following requirements:
 
-**Ubuntu / Debian:**
+- **Rust**: latest stable toolchain (supporting `edition = "2024"`)
+- **GTK 4** (`>= 4.22`) and **libadwaita** (`>= 1.9`) development libraries
+- **GLib / libxml2 tools**: `glib-compile-resources` and `xmllint` (for compiling embedded icon resources)
 
-```bash
-sudo apt-get update
-sudo apt-get install -y build-essential pkg-config libgtk-4-dev libadwaita-1-dev libssl-dev libsecret-1-dev
-```
-
-**Fedora:**
-
-```bash
-sudo dnf install -y gcc pkg-config gtk4-devel libadwaita-devel openssl-devel libsecret-devel
-```
+> **Note**  
+> Because ACL uses newer GTK 4.22 and libadwaita 1.9 APIs, older LTS distributions may not ship sufficiently recent versions in their default repositories.
 
 **Arch Linux:**
 
 ```bash
-sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita openssl libsecret
+sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita openssl libsecret libxml2
+```
+
+**Fedora (44+):**
+
+```bash
+sudo dnf install -y gcc pkg-config gtk4-devel libadwaita-devel openssl-devel libsecret-devel libxml2
+```
+
+**Ubuntu (26.04+):**
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config libgtk-4-dev libadwaita-1-dev libssl-dev libsecret-1-dev libxml2-utils
 ```
 
 ### 2. Build and Run

@@ -1,0 +1,96 @@
+<!-- SPDX-FileCopyrightText: 2026 The Adwaita Craft Launcher Authors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 11 106 106" width="128" height="128">
+    <defs>
+    <linearGradient id="ql-violet" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#b55cff"/>
+        <stop offset="100%" stop-color="#872be8"/>
+    </linearGradient>
+    <linearGradient id="ql-magenta" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#f257d5"/>
+        <stop offset="100%" stop-color="#c92ab2"/>
+    </linearGradient>
+    <linearGradient id="ql-sky" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#4dc3ff"/>
+        <stop offset="100%" stop-color="#228be6"/>
+    </linearGradient>
+    <linearGradient id="ql-cobalt" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#5c7cfa"/>
+        <stop offset="100%" stop-color="#364fc7"/>
+    </linearGradient>
+    <linearGradient id="ql-tile-rim" x1="50%" y1="0%" x2="50%" y2="60%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.5"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    </defs>
+
+    <rect x="14" y="17.5" width="28" height="28" rx="7" fill="#5b1aa8"/>
+    <rect x="48" y="17.5" width="28" height="28" rx="7" fill="#8f1b7e"/>
+    <rect x="82" y="17.5" width="28" height="28" rx="7" fill="#145da0"/>
+    <rect x="14" y="51.5" width="28" height="28" rx="7" fill="#8f1b7e"/>
+    <rect x="48" y="51.5" width="28" height="28" rx="7" fill="#145da0"/>
+    <rect x="82" y="51.5" width="28" height="28" rx="7" fill="#23338a"/>
+    <rect x="14" y="85.5" width="28" height="28" rx="7" fill="#5b1aa8"/>
+    <rect x="48" y="85.5" width="28" height="28" rx="7" fill="#23338a"/>
+    <rect x="83.5" y="87" width="25" height="25" rx="6" transform="rotate(45 96 99.5)" fill="#5b1aa8"/>
+
+    <rect x="14" y="14" width="28" height="28" rx="7" fill="url(#ql-violet)"/>
+    <rect x="48" y="14" width="28" height="28" rx="7" fill="url(#ql-magenta)"/>
+    <rect x="82" y="14" width="28" height="28" rx="7" fill="url(#ql-sky)"/>
+    <rect x="14" y="48" width="28" height="28" rx="7" fill="url(#ql-magenta)"/>
+    <rect x="48" y="48" width="28" height="28" rx="7" fill="url(#ql-sky)"/>
+    <rect x="82" y="48" width="28" height="28" rx="7" fill="url(#ql-cobalt)"/>
+    <rect x="14" y="82" width="28" height="28" rx="7" fill="url(#ql-violet)"/>
+    <rect x="48" y="82" width="28" height="28" rx="7" fill="url(#ql-cobalt)"/>
+    <rect x="83.5" y="83.5" width="25" height="25" rx="6" transform="rotate(45 96 96)" fill="url(#ql-violet)"/>
+
+    <g fill="none" stroke="url(#ql-tile-rim)" stroke-width="1.6">
+    <rect x="14.8" y="14.8" width="26.4" height="26.4" rx="6.2"/>
+    <rect x="48.8" y="14.8" width="26.4" height="26.4" rx="6.2"/>
+    <rect x="82.8" y="14.8" width="26.4" height="26.4" rx="6.2"/>
+    <rect x="14.8" y="48.8" width="26.4" height="26.4" rx="6.2"/>
+    <rect x="48.8" y="48.8" width="26.4" height="26.4" rx="6.2"/>
+    <rect x="82.8" y="48.8" width="26.4" height="26.4" rx="6.2"/>
+    <rect x="14.8" y="82.8" width="26.4" height="26.4" rx="6.2"/>
+    <rect x="48.8" y="82.8" width="26.4" height="26.4" rx="6.2"/>
+    <rect x="84.3" y="84.3" width="23.4" height="23.4" rx="5.2" transform="rotate(45 96 96)"/>
+    </g>
+
+    <g fill="#241f31" opacity="0.2" transform="translate(0 1.2)">
+    <rect x="38.5" y="22.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="38.5" y="30.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="72.5" y="22.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="72.5" y="30.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="72.5" y="56.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="72.5" y="64.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="38.5" y="90.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="38.5" y="98.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="22.4" y="38.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="30.4" y="38.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="90.4" y="38.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="98.4" y="38.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="22.4" y="72.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="30.4" y="72.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="56.4" y="72.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="64.4" y="72.5" width="3.2" height="13" rx="1.6"/>
+    </g>
+
+    <g fill="#ffffff">
+    <rect x="38.5" y="22.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="38.5" y="30.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="72.5" y="22.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="72.5" y="30.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="72.5" y="56.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="72.5" y="64.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="38.5" y="90.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="38.5" y="98.4" width="13" height="3.2" rx="1.6"/>
+    <rect x="22.4" y="38.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="30.4" y="38.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="90.4" y="38.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="98.4" y="38.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="22.4" y="72.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="30.4" y="72.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="56.4" y="72.5" width="3.2" height="13" rx="1.6"/>
+    <rect x="64.4" y="72.5" width="3.2" height="13" rx="1.6"/>
+    </g>
+</svg>

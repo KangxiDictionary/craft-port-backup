@@ -493,7 +493,7 @@ impl Component for ManualPage {
                     #[watch]
                     set_visible: !model.files.is_empty(),
                     #[watch]
-                    set_title: &t!("installer-manual-actions-title", "Import & Actions"),
+                    set_title: &gtk::glib::markup_escape_text(&t!("installer-manual-actions-title", "Import & Actions")),
                     #[watch]
                     set_description: Some(&t!(
                         "installer-manual-actions-description",

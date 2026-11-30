@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
-use acl_core::{Instance, LauncherConfig, manager::InstanceManager};
+use acl_core::{Instance, LauncherConfig, ModLoader, manager::InstanceManager};
 
+use acl_minecraft::VersionType;
 use libadwaita::prelude::*;
 use relm4::{SharedState, prelude::*};
 use tracing::error;
@@ -37,6 +38,21 @@ impl InstanceRow {
             self.instance.config.mod_loader.label()
         )
     }
+
+    fn icon(&self) -> &'static str {
+        match self.instance.config.mod_loader {
+            ModLoader::Fabric => "acl-fabric",
+            ModLoader::Forge => "acl-forge",
+            ModLoader::NeoForge => "acl-neoforge",
+            ModLoader::Quilt => "acl-quilt",
+            ModLoader::Vanilla => match self.instance.config.version_type {
+                Some(VersionType::OldAlpha)
+                | Some(VersionType::OldBeta)
+                | Some(VersionType::Snapshot) => "acl-dirt",
+                Some(VersionType::Release) | None => "acl-grass-block",
+            },
+        }
+    }
 }
 
 #[relm4::factory(pub)]
@@ -62,6 +78,12 @@ impl FactoryComponent for InstanceRow {
 
             connect_activated[sender, id = self.instance.id().to_owned()] => move |_| {
                 let _ = sender.output(InstanceRowOutput::Select(id.clone()));
+            },
+
+            add_prefix = &gtk::Image {
+                set_pixel_size: 40,
+                set_valign: gtk::Align::Center,
+                set_icon_name: Some(self.icon()),
             },
 
             #[name = "select_check"]
@@ -300,6 +322,69 @@ impl SimpleComponent for ListPage {
 
             ListInput::OpenDetail(id) => {
                 let _ = sender.output(ListOutput::OpenDetail(id));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn make_row(mod_loader: ModLoader, version_type: Option<VersionType>) -> InstanceRow {
+        let mut instance = Instance::new("test-inst", "Test", "1.21.1", Path::new("/versions"))
+            .expect("should create in-memory instance");
+        instance.config.mod_loader = mod_loader;
+        instance.config.version_type = version_type;
+
+        InstanceRow {
+            instance,
+            is_active: false,
+        }
+    }
+
+    #[test]
+    fn test_instance_row_icon_vanilla_version_types() {
+        assert_eq!(
+            make_row(ModLoader::Vanilla, Some(VersionType::Release)).icon(),
+            "acl-grass-block"
+        );
+        assert_eq!(make_row(ModLoader::Vanilla, None).icon(), "acl-grass-block");
+        assert_eq!(
+            make_row(ModLoader::Vanilla, Some(VersionType::Snapshot)).icon(),
+            "acl-dirt"
+        );
+        assert_eq!(
+            make_row(ModLoader::Vanilla, Some(VersionType::OldBeta)).icon(),
+            "acl-dirt"
+        );
+        assert_eq!(
+            make_row(ModLoader::Vanilla, Some(VersionType::OldAlpha)).icon(),
+            "acl-dirt"
+        );
+    }
+
+    #[test]
+    fn test_instance_row_icon_mod_loaders_take_precedence() {
+        let loaders = [
+            (ModLoader::Fabric, "acl-fabric"),
+            (ModLoader::Forge, "acl-forge"),
+            (ModLoader::NeoForge, "acl-neoforge"),
+            (ModLoader::Quilt, "acl-quilt"),
+        ];
+        let version_types = [
+            None,
+            Some(VersionType::Release),
+            Some(VersionType::Snapshot),
+            Some(VersionType::OldBeta),
+            Some(VersionType::OldAlpha),
+        ];
+
+        for (loader, expected_icon) in loaders {
+            for version_type in version_types {
+                assert_eq!(make_row(loader, version_type).icon(), expected_icon);
             }
         }
     }

@@ -522,6 +522,8 @@ impl Component for InstallerPage {
                     name, version_entry.id
                 );
 
+                instance.config.version_type = Some(version_entry.version_type);
+
                 self.selected_version = None;
                 self.step = InstallerStep::Configure;
                 let _ = sender.output(InstallerOutput::Created(Box::new(instance), version_entry));
