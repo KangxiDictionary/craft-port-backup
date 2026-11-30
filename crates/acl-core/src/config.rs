@@ -195,6 +195,22 @@ impl LauncherConfig {
         java::sort_java_installations(&mut self.java_list);
         true
     }
+
+    /// Removes a Java installation by path, resetting `default_java` if it matched.
+    /// Does not delete files from the local disk.
+    /// Returns `true` if the configuration changed.
+    pub fn remove_java(&mut self, path: &Path) -> bool {
+        let old_len = self.java_list.len();
+        self.java_list.retain(|j| j.path != path);
+        let mut changed = self.java_list.len() != old_len;
+
+        if self.default_java.as_ref().is_some_and(|j| j.path == path) {
+            self.default_java = None;
+            changed = true;
+        }
+
+        changed
+    }
 }
 
 #[cfg(test)]
@@ -533,5 +549,55 @@ mod tests {
         // Duplicate path must return false and not be inserted again.
         assert!(!config.add_java(java17.clone()));
         assert_eq!(config.java_list, vec![java21, java17, java8]);
+    }
+
+    #[test]
+    fn test_remove_java_updates_list_and_default_java() {
+        let java17 = mock_java_entry(
+            PathBuf::from("/jvm/java17/bin/java"),
+            17,
+            "17.0.12",
+            java::JavaSource::Imported,
+        );
+        let java21 = mock_java_entry(
+            PathBuf::from("/jvm/java21/bin/java"),
+            21,
+            "21.0.5",
+            java::JavaSource::Managed,
+        );
+        let orphan_default = mock_java_entry(
+            PathBuf::from("/jvm/orphan/bin/java"),
+            8,
+            "1.8.0_402",
+            java::JavaSource::Imported,
+        );
+
+        let mut config = LauncherConfig {
+            java_list: vec![java21.clone(), java17.clone()],
+            default_java: Some(java21.clone()),
+            ..Default::default()
+        };
+
+        // Removing a non-default entry preserves default_java and remaining list entries.
+        assert!(config.remove_java(&java17.path));
+        assert_eq!(config.java_list, vec![java21.clone()]);
+        assert_eq!(config.default_java, Some(java21.clone()));
+
+        // Removing the current default_java removes it from java_list and resets default_java.
+        assert!(config.remove_java(&java21.path));
+        assert!(config.java_list.is_empty());
+        assert_eq!(config.default_java, None);
+
+        // Removing a path that only exists in default_java still reports a change and clears it.
+        config.default_java = Some(orphan_default.clone());
+        assert!(config.remove_java(&orphan_default.path));
+        assert_eq!(config.default_java, None);
+
+        // Removing an absent path returns false and leaves state untouched.
+        config.java_list = vec![java17.clone()];
+        config.default_java = Some(java17.clone());
+        assert!(!config.remove_java(Path::new("/jvm/nonexistent/bin/java")));
+        assert_eq!(config.java_list, vec![java17.clone()]);
+        assert_eq!(config.default_java, Some(java17));
     }
 }

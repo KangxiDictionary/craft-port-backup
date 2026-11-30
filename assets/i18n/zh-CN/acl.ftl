@@ -725,12 +725,30 @@ settings-java-auto-detect = 自动检测（推荐）
 settings-java-auto-memory-subtitle = 根据可用内存自动分配最大内存
 # Source: Auto Memory
 settings-java-auto-memory-title = 自动分配内存
+# Source: Are you sure you want to permanently delete "{ $name }" and its files?
+settings-java-delete-dialog-body = 确定要永久删除“{ $name }”及其文件吗？
+# Source: Delete
+settings-java-delete-dialog-confirm = 删除
+# Source: Delete Java Runtime?
+settings-java-delete-dialog-heading = 删除 Java 运行时？
+# Source: Delete managed Java runtime
+settings-java-delete-tooltip = 删除启动器安装的 Java 运行时
 # Source: Import Java runtime
 settings-java-import = 导入 Java 运行时
 # Source: Select Java Executable
 settings-java-import-dialog-title = 选择 Java 可执行文件
 # Source: Max Memory
 settings-java-max-memory-title = 最大内存
+# Source: "{ $name }" will only be removed from the launcher list. Its files on disk will not be deleted.
+settings-java-remove-dialog-body = “{ $name }”只会从启动器列表中移除，不会删除磁盘上的文件。
+# Source: Cancel
+settings-java-remove-dialog-cancel = 取消
+# Source: Remove
+settings-java-remove-dialog-confirm = 移除
+# Source: Remove Java Runtime?
+settings-java-remove-dialog-heading = 移除 Java 运行时？
+# Source: Remove from list
+settings-java-remove-tooltip = 从列表中移除
 # Source: Rescan for installed Java runtimes
 settings-java-rescan = 重新扫描已安装的 Java 运行时
 # Source: Automatically match based on game version
@@ -747,12 +765,16 @@ settings-launcher-language-subtitle = 设置显示语言
 settings-launcher-language-title = 语言
 # Source: Launcher
 settings-launcher-title = 启动器
+# Source: Deleted Java runtime.
+settings-toast-delete-java-success = 已删除 Java 运行时。
 # Source: This Java runtime is already in the list.
 settings-toast-import-java-exists = 该 Java 运行时已在列表中。
 # Source: Imported Java { $version }.
 settings-toast-import-java-success = 已导入 Java { $version }。
 # Source: Successfully refreshed the Java list.
 settings-toast-refresh-java = 成功刷新 Java 列表。
+# Source: Removed Java from the list.
+settings-toast-remove-java-success = 已从列表中移除 Java。
 # Source: Cancel
 tasks-action-cancel = 取消
 # Source: Copy error

@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The Adwaita Craft Launcher Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use acl_common::string::{format_env_vars, format_shell_args, parse_env_vars, parse_shell_args};
+use acl_core::java::JavaInstallation;
 use acl_core::manager::InstanceManager;
 use acl_core::{InstanceConfig, LauncherConfig};
-use gtk::gio::prelude::ListModelExt;
 
 use libadwaita::prelude::*;
 use relm4::{ComponentParts, SimpleComponent};
@@ -14,6 +15,9 @@ use relm4::{SharedState, prelude::*};
 use tracing::error;
 
 use crate::t;
+use crate::widgets::java_selector::{
+    JavaSelectorInit, JavaSelectorInput, JavaSelectorOutput, JavaSelectorRow,
+};
 use acl_core::system::memory_info;
 
 #[derive(Debug)]
@@ -28,7 +32,7 @@ pub enum InstanceSettingsInput {
     SaveConfig,
     SetName(String),
     SetMaxMemory(u32),
-    SelectDefaultJava(usize),
+    SelectDefaultJava(Option<PathBuf>),
     CommitMaxMemory,
     SetExtraJvmArgs(String),
     SetForceWayland(bool),
@@ -49,7 +53,7 @@ pub struct InstanceSettings {
     config: Arc<SharedState<LauncherConfig>>,
     instances: Arc<SharedState<InstanceManager>>,
     current: Option<String>,
-    java_model: gtk::StringList,
+    java_selector: Controller<JavaSelectorRow>,
     max_memory_dirty: bool,
 }
 
@@ -76,71 +80,27 @@ impl InstanceSettings {
         }
     }
 
-    fn refresh_java_model(&mut self) {
-        let cfg = self.config.read();
-
-        let mut java_names: Vec<String> = Vec::with_capacity(cfg.java_list.len() + 1);
-        java_names.push(t!("settings-java-auto-detect", "Auto-detect (Recommended)"));
-        java_names.extend(cfg.java_list.iter().map(|j| {
-            let vendor = j.info.vendor.as_deref().unwrap_or("Java");
-            format!("{} {}", vendor, j.info.version)
-        }));
-
-        let name_refs: Vec<&str> = java_names.iter().map(|s| s.as_str()).collect();
-
-        self.java_model
-            .splice(0, self.java_model.n_items(), &name_refs);
-    }
-
-    /// Calculate the selected index in "java_model" for the current instance.
-    fn current_java_index(&self) -> u32 {
-        let cfg = self.config.read();
+    fn effective_java(&self) -> Option<JavaInstallation> {
         let instance_java = self.current.as_deref().and_then(|id| {
-            self.instances
-                .read()
-                .instance(id)
-                .and_then(|ins| ins.config.java.clone())
+            let instances = self.instances.read();
+            let ins = instances.instance(id)?;
+            ins.config.custom_settings.then(|| ins.config.java.clone())
         });
 
-        let target_java = if self.is_custom_enabled() {
-            instance_java.as_ref()
-        } else {
-            cfg.default_java.as_ref()
-        };
-
-        match target_java {
-            None => 0,
-            Some(def) => cfg
-                .java_list
-                .iter()
-                .position(|j| j.path == def.path)
-                .map(|pos| (pos + 1) as u32)
-                .unwrap_or(0),
+        match instance_java {
+            Some(custom_java) => custom_java,
+            None => self.config.read().default_java.clone(),
         }
     }
 
-    fn current_java_name(&self) -> String {
+    fn sync_java_selector(&self) {
+        let selected = self.effective_java();
         let cfg = self.config.read();
-        let instance_java = self.current.as_deref().and_then(|id| {
-            self.instances
-                .read()
-                .instance(id)
-                .and_then(|ins| ins.config.java.clone())
+        self.java_selector.emit(JavaSelectorInput::Sync {
+            java_list: cfg.java_list.clone(),
+            selected,
+            language: cfg.language,
         });
-
-        let target_java = if self.is_custom_enabled() {
-            instance_java.as_ref()
-        } else {
-            cfg.default_java.as_ref()
-        };
-
-        match target_java {
-            None => t!(
-                "settings-java-runtime-subtitle",
-                "Automatically match based on game version"
-            ),
-            Some(def) => def.path.display().to_string(),
-        }
     }
 
     fn current_game_version(&self) -> String {
@@ -445,22 +405,7 @@ impl SimpleComponent for InstanceSettings {
                     },
 
                 },
-                add = &adw::ComboRow {
-                    #[watch]
-                    set_title: &t!("settings-java-runtime-title","Java Runtime"),
-                    #[watch]
-                    set_subtitle: &model.current_java_name(),
-                    set_model: Some(&java_model),
-                    #[watch]
-                    set_selected: model.current_java_index(),
-                    connect_selected_notify[sender] => move |row| {
-                        let idx = row.selected();
-                        if idx != gtk::INVALID_LIST_POSITION {
-                            sender.input(InstanceSettingsInput::SelectDefaultJava(idx as usize));
-                            sender.input(InstanceSettingsInput::SaveConfig);
-                        }
-                    }
-                },
+                add = model.java_selector.widget(),
                 add = &adw::EntryRow {
                     add_css_class: "monospace",
                     #[watch]
@@ -558,20 +503,25 @@ impl SimpleComponent for InstanceSettings {
         root: Self::Root,
         sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
-        let java_model = gtk::StringList::new(&[]);
-
         init.config
             .subscribe(sender.input_sender(), |_| InstanceSettingsInput::Refresh);
-
-        let mut model = Self {
+        let java_selector = JavaSelectorRow::builder()
+            .launch(JavaSelectorInit {
+                allow_remove: false,
+            })
+            .forward(sender.input_sender(), |msg| match msg {
+                JavaSelectorOutput::Select(path) => InstanceSettingsInput::SelectDefaultJava(path),
+                JavaSelectorOutput::RequestRemove(_) => InstanceSettingsInput::Refresh,
+            });
+        let model = Self {
             config: init.config,
             instances: init.instances,
             current: None,
-            java_model: java_model.clone(),
+            java_selector,
             max_memory_dirty: false,
         };
 
-        model.refresh_java_model();
+        model.sync_java_selector();
 
         let widgets = view_output!();
 
@@ -582,6 +532,9 @@ impl SimpleComponent for InstanceSettings {
         match msg {
             InstanceSettingsInput::SetCurrentInstance(id) => {
                 self.current = Some(id);
+                self.java_selector
+                    .emit(JavaSelectorInput::SetExpanded(false));
+                self.sync_java_selector();
             }
             InstanceSettingsInput::SetMaxMemory(val) => {
                 if !self.is_custom_enabled() {
@@ -601,20 +554,44 @@ impl SimpleComponent for InstanceSettings {
                     self.save_config(&sender);
                 }
             }
-            InstanceSettingsInput::SelectDefaultJava(index) => {
+            InstanceSettingsInput::SelectDefaultJava(path) => {
                 if !self.is_custom_enabled() {
                     return;
                 }
                 let Some(current) = self.current.as_deref() else {
                     return;
                 };
-                let java = if index == 0 {
-                    None
-                } else {
-                    self.config.read().java_list.get(index - 1).cloned()
+                let selected = match path {
+                    None => None,
+                    Some(ref p) => match self
+                        .config
+                        .read()
+                        .java_list
+                        .iter()
+                        .find(|j| j.path == *p)
+                        .cloned()
+                    {
+                        Some(java) => Some(java),
+                        None => return,
+                    },
                 };
-                if let Some(ins) = self.instances.write().instance_mut(current) {
-                    ins.config.java = java;
+                let changed = {
+                    let mut instances = self.instances.write();
+                    if let Some(ins) = instances.instance_mut(current) {
+                        if ins.config.java == selected {
+                            false
+                        } else {
+                            ins.config.java = selected.clone();
+                            true
+                        }
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    self.java_selector
+                        .emit(JavaSelectorInput::UpdateSelected(selected));
+                    self.save_config(&sender);
                 }
             }
             InstanceSettingsInput::SetName(name) => {
@@ -661,9 +638,14 @@ impl SimpleComponent for InstanceSettings {
                 if changed {
                     self.save_config(&sender);
                 }
+                if !enabled {
+                    self.java_selector
+                        .emit(JavaSelectorInput::SetExpanded(false));
+                }
+                self.sync_java_selector();
             }
             InstanceSettingsInput::Refresh => {
-                self.refresh_java_model();
+                self.sync_java_selector();
             }
             InstanceSettingsInput::SetExtraJvmArgs(raw) => {
                 let Some(current) = self.current.as_deref() else {

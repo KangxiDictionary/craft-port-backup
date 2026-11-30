@@ -43,7 +43,7 @@ use acl_core::{
     manager::InstanceManager,
     task::TaskManager,
 };
-use tracing::error;
+use tracing::{error, warn};
 
 const USER_AGENT: &str = concat!(
     "Mozilla/5.0 (X11; Linux x86_64) AdwaitaCraftLauncher/",
@@ -205,6 +205,7 @@ pub enum AppMsg {
     OpenJavaDownload,
     LaunchBypass(String),
     JavaScanFinished(Vec<JavaInstallation>),
+    JavaRemoved(PathBuf),
     Refresh,
     Quit,
 }
@@ -535,6 +536,7 @@ impl SimpleComponent for AppModel {
             })
             .forward(sender.input_sender(), |msg| match msg {
                 SettingsOutput::ShowToast(message) => AppMsg::ShowToast(message),
+                SettingsOutput::JavaRemoved(path) => AppMsg::JavaRemoved(path),
             });
 
         let tasks_page = TasksPage::builder()
@@ -830,6 +832,21 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenJavaDownload => {
                 self.download_page.emit(DownloadInput::OpenJava);
                 self.current_view = AppView::Download;
+            }
+            AppMsg::JavaRemoved(path) => {
+                self.instances.write().instances.iter_mut().for_each(|ins| {
+                    if ins.config.java.as_ref().is_some_and(|j| j.path == path) {
+                        ins.config.java = None;
+                        if let Err(err) = ins.save_config() {
+                            warn!(
+                                "Failed to remove Java {} in instance {}: {}",
+                                path.display(),
+                                ins.id(),
+                                err
+                            );
+                        }
+                    }
+                });
             }
         }
     }

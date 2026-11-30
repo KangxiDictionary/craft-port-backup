@@ -353,6 +353,56 @@ pub fn import_java(input_path: &Path) -> Result<JavaInstallation> {
     probe_java_with_source(&normal, JavaSource::Imported)
 }
 
+/// Resolves the managed runtime root (`<runtimes_dir>/<provider>/<dir>`)
+/// from a `.../bin/java` executable path, rejecting anything outside `runtimes_dir`.
+pub fn managed_java_root_dir(java_path: &Path, runtimes_dir: &Path) -> Option<PathBuf> {
+    let base = fs::canonicalize(runtimes_dir).unwrap_or_else(|_| runtimes_dir.to_path_buf());
+    let candidate = fs::canonicalize(java_path).unwrap_or_else(|_| java_path.to_path_buf());
+
+    let rel = candidate.strip_prefix(&base).ok()?;
+    let mut comps = rel.components();
+
+    let provider = comps.next()?.as_os_str().to_str()?;
+    let version_dir = comps.next()?;
+    let bin = comps.next()?;
+    let exe = comps.next()?;
+    if comps.next().is_some() {
+        return None;
+    }
+
+    let valid_provider = JavaProvider::ALL.iter().any(|p| p.as_str() == provider);
+    if !valid_provider
+        || !matches!(version_dir, std::path::Component::Normal(_))
+        || bin.as_os_str() != "bin"
+        || exe.as_os_str() != "java"
+    {
+        return None;
+    }
+
+    Some(base.join(provider).join(version_dir))
+}
+
+/// Deletes the directory of a launcher-managed Java runtime from disk.
+pub fn remove_managed_java_dir(java_path: &Path, runtimes_dir: &Path) -> Result<()> {
+    let root_dir = managed_java_root_dir(java_path, runtimes_dir).ok_or_else(|| CoreError::Io {
+        path: java_path.to_path_buf(),
+        source: std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Java path is not inside managed runtimes directory",
+        ),
+    })?;
+
+    match fs::remove_dir_all(&root_dir) {
+        Ok(()) => Ok(()),
+        // Directory already gone: treat as removed so config can still be cleaned up.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(CoreError::Io {
+            path: root_dir,
+            source,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,5 +727,155 @@ Property settings:
             }
             other => panic!("Unexpected error variant: {other:?}"),
         }
+    }
+
+    #[test]
+    fn test_managed_java_root_dir_valid_and_invalid_paths() {
+        use acl_common::fs::TempDirGuard;
+        use std::os::unix::fs::symlink;
+
+        let temp = TempDirGuard::create_in_temp("managed_java_root").expect("create temp dir");
+        let runtimes_dir = temp.path().join("runtimes");
+        let canonical_base = {
+            fs::create_dir_all(&runtimes_dir).expect("create runtimes dir");
+            fs::canonicalize(&runtimes_dir).expect("canonicalize runtimes dir")
+        };
+
+        // Valid existing Temurin runtime path.
+        let temurin_root = runtimes_dir.join("temurin").join("21");
+        let temurin_bin = temurin_root.join("bin").join("java");
+        fs::create_dir_all(temurin_root.join("bin")).expect("create temurin bin dir");
+        fs::write(&temurin_bin, b"").expect("create temurin java file");
+        assert_eq!(
+            managed_java_root_dir(&temurin_bin, &runtimes_dir),
+            Some(canonical_base.join("temurin").join("21"))
+        );
+
+        // Valid missing (already-deleted) Zulu runtime path under canonicalized runtimes_dir.
+        let missing_zulu_bin = canonical_base
+            .join("zulu")
+            .join("17")
+            .join("bin")
+            .join("java");
+        assert_eq!(
+            managed_java_root_dir(&missing_zulu_bin, &runtimes_dir),
+            Some(canonical_base.join("zulu").join("17"))
+        );
+
+        // Unknown provider must be rejected.
+        let unknown_provider = canonical_base
+            .join("corretto")
+            .join("21")
+            .join("bin")
+            .join("java");
+        assert_eq!(
+            managed_java_root_dir(&unknown_provider, &runtimes_dir),
+            None
+        );
+
+        // Path outside runtimes_dir must be rejected.
+        assert_eq!(
+            managed_java_root_dir(Path::new("/usr/lib/jvm/java-21/bin/java"), &runtimes_dir),
+            None
+        );
+        let outside_dir = temp.path().join("outside").join("temurin").join("21");
+        let outside_bin = outside_dir.join("bin").join("java");
+        fs::create_dir_all(outside_dir.join("bin")).expect("create outside bin dir");
+        fs::write(&outside_bin, b"").expect("create outside java file");
+        assert_eq!(managed_java_root_dir(&outside_bin, &runtimes_dir), None);
+
+        // Symlink inside runtimes_dir pointing outside must be rejected.
+        let symlink_root = runtimes_dir.join("temurin").join("escaped");
+        fs::create_dir_all(symlink_root.join("bin")).expect("create symlink bin dir");
+        let symlink_java = symlink_root.join("bin").join("java");
+        symlink(&outside_bin, &symlink_java).expect("create symlink to outside java");
+        assert_eq!(managed_java_root_dir(&symlink_java, &runtimes_dir), None);
+
+        // Invalid structure, executable name, depth, or parent traversal must be rejected.
+        let invalid_paths = [
+            canonical_base
+                .join("temurin")
+                .join("21")
+                .join("jre")
+                .join("bin")
+                .join("java"),
+            canonical_base.join("temurin").join("21").join("bin"),
+            canonical_base
+                .join("temurin")
+                .join("21")
+                .join("bin")
+                .join("javac"),
+            canonical_base
+                .join("temurin")
+                .join("21")
+                .join("lib")
+                .join("java"),
+            canonical_base
+                .join("temurin")
+                .join("..")
+                .join("bin")
+                .join("java"),
+        ];
+        for path in invalid_paths {
+            assert_eq!(
+                managed_java_root_dir(&path, &runtimes_dir),
+                None,
+                "expected rejection for {}",
+                path.display()
+            );
+        }
+    }
+
+    #[test]
+    fn test_remove_managed_java_dir_deletes_and_guards_outside_paths() {
+        use acl_common::fs::TempDirGuard;
+
+        let temp = TempDirGuard::create_in_temp("remove_managed_java").expect("create temp dir");
+        let runtimes_dir = temp.path().join("runtimes");
+        fs::create_dir_all(&runtimes_dir).expect("create runtimes dir");
+        let canonical_base = fs::canonicalize(&runtimes_dir).expect("canonicalize runtimes dir");
+
+        // Create two managed runtimes; deleting one must not affect the sibling runtime.
+        let target_root = runtimes_dir.join("temurin").join("21");
+        let target_bin = target_root.join("bin").join("java");
+        fs::create_dir_all(target_root.join("bin")).expect("create target bin dir");
+        fs::write(&target_bin, b"java21").expect("create target java");
+        fs::write(target_root.join("release"), b"21").expect("create target release file");
+
+        let sibling_root = runtimes_dir.join("temurin").join("17");
+        let sibling_bin = sibling_root.join("bin").join("java");
+        fs::create_dir_all(sibling_root.join("bin")).expect("create sibling bin dir");
+        fs::write(&sibling_bin, b"java17").expect("create sibling java");
+
+        remove_managed_java_dir(&target_bin, &runtimes_dir)
+            .expect("deleting managed runtime should succeed");
+        assert!(!target_root.exists());
+        assert!(sibling_bin.is_file());
+
+        // Already-missing managed directory should succeed so config cleanup can proceed.
+        let missing_bin = canonical_base
+            .join("zulu")
+            .join("21")
+            .join("bin")
+            .join("java");
+        remove_managed_java_dir(&missing_bin, &runtimes_dir)
+            .expect("already-missing managed runtime should return Ok");
+
+        // Path outside runtimes_dir must fail with InvalidInput and leave disk untouched.
+        let outside_root = temp.path().join("external_jdk");
+        let outside_bin = outside_root.join("bin").join("java");
+        fs::create_dir_all(outside_root.join("bin")).expect("create outside bin dir");
+        fs::write(&outside_bin, b"keep").expect("create outside java");
+
+        let err = remove_managed_java_dir(&outside_bin, &runtimes_dir)
+            .expect_err("path outside runtimes_dir must be rejected");
+        match err {
+            CoreError::Io { path, source } => {
+                assert_eq!(path, outside_bin);
+                assert_eq!(source.kind(), std::io::ErrorKind::InvalidInput);
+            }
+            other => panic!("Unexpected error variant: {other:?}"),
+        }
+        assert!(outside_bin.is_file());
     }
 }
