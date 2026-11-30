@@ -1587,6 +1587,31 @@ mod tests {
     fn test_home_page_model_methods_if_gtk_available() {
         use std::path::PathBuf;
 
+        // Isolate GTK initialization in a single-test subprocess so it does not
+        // collide with other tests calling `gtk::init()` on different libtest threads.
+        if std::env::var_os("ACL_HOME_GTK_TEST_CHILD").is_none() {
+            let exe = std::env::current_exe().expect("failed to resolve current test executable");
+            let output = std::process::Command::new(exe)
+                .env("ACL_HOME_GTK_TEST_CHILD", "1")
+                .args([
+                    "--exact",
+                    "pages::home::tests::test_home_page_model_methods_if_gtk_available",
+                    "--test-threads=1",
+                    "--nocapture",
+                ])
+                .output()
+                .expect("failed to spawn isolated GTK test subprocess");
+
+            assert!(
+                output.status.success(),
+                "isolated GTK test subprocess failed (status: {:?}):\nstdout:\n{}\nstderr:\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+            return;
+        }
+
         if gtk::init().is_err() {
             return;
         }

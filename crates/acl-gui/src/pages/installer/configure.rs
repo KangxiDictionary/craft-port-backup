@@ -285,6 +285,31 @@ mod tests {
 
     #[test]
     fn test_configure_page_logic() {
+        // Isolate GTK initialization in a single-test subprocess so it does not
+        // collide with other tests calling `gtk::init()` on different libtest threads.
+        if std::env::var_os("ACL_CONFIGURE_GTK_TEST_CHILD").is_none() {
+            let exe = std::env::current_exe().expect("failed to resolve current test executable");
+            let output = std::process::Command::new(exe)
+                .env("ACL_CONFIGURE_GTK_TEST_CHILD", "1")
+                .args([
+                    "--exact",
+                    "pages::installer::configure::tests::test_configure_page_logic",
+                    "--test-threads=1",
+                    "--nocapture",
+                ])
+                .output()
+                .expect("failed to spawn isolated GTK test subprocess");
+
+            assert!(
+                output.status.success(),
+                "isolated GTK test subprocess failed (status: {:?}):\nstdout:\n{}\nstderr:\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+            return;
+        }
+
         if gtk::init().is_err() {
             return;
         }
