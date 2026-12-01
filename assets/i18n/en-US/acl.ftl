@@ -1,6 +1,14 @@
 # SPDX-FileCopyrightText: 2026 The Adwaita Craft Launcher Authors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+about-ack-frameworks = Built With
+about-ack-services = Services & Mirrors
+about-comments = A native GNOME-style Minecraft launcher built with GTK4, libadwaita, and Relm4.
+about-dev-borrow-checker = rustc Borrow Checker (Strict Code Reviewer)
+about-dev-cargo-clippy = Cargo & Clippy (Unpaid Interns)
+about-dev-hairline = My Hairline (Left the chat)
+about-disclaimer-body = NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+about-disclaimer-title = Disclaimer
 account-type-microsoft = Microsoft
 account-type-offline = Offline
 accounts-delete-dialog-body = Are you sure you want to delete account "{ $username }"?
@@ -26,10 +34,14 @@ add-offline-dialog-body = Enter a Minecraft username (3-16 characters, letters, 
 add-offline-dialog-cancel = Cancel
 add-offline-dialog-heading = Add Offline Account
 app-drop-unsupported-modpack = Unsupported file format. Please drop a .mrpack or .zip file.
+app-error-open-logs = Failed to open logs folder: { $err }
 app-init-error-load-accounts = Failed to load accounts, using defaults: { $err }
 app-init-error-load-config = Failed to load config, using defaults: { $err }
 app-init-error-load-instances = Failed to load instances, using defaults: { $err }
 app-manual-downloads-required-toast = Some modpack files require manual download before launching
+app-menu-about = About
+app-menu-open-logs = Open Logs Folder
+app-menu-tooltip = Main Menu
 auth-error-account-not-found = The account with UUID '{ $uuid }' does not exist
 auth-error-empty-username = Username cannot be empty
 auth-error-http = Network request failed: { $arg0 }

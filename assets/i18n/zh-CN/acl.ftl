@@ -1,6 +1,22 @@
 # SPDX-FileCopyrightText: 2026 The Adwaita Craft Launcher Authors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# Source: Built With
+about-ack-frameworks = 基于以下项目构建
+# Source: Services & Mirrors
+about-ack-services = 服务与镜像源
+# Source: A native GNOME-style Minecraft launcher built with GTK4, libadwaita, and Relm4.
+about-comments = 基于 GTK4、libadwaita 和 Relm4 构建的原生 GNOME 风格 Minecraft 启动器。
+# Source: rustc Borrow Checker (Strict Code Reviewer)
+about-dev-borrow-checker = rustc 借用检查器（铁面代码审查员）
+# Source: Cargo & Clippy (Unpaid Interns)
+about-dev-cargo-clippy = Cargo & Clippy（无薪实习生）
+# Source: My Hairline (Left the chat)
+about-dev-hairline = 我的发际线（已退出群聊）
+# Source: NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+about-disclaimer-body = 非官方 Minecraft 产品。未经 Mojang 或 Microsoft 批准，亦与之无任何关联。
+# Source: Disclaimer
+about-disclaimer-title = 免责声明
 # Source: Microsoft
 account-type-microsoft = 微软账号
 # Source: Offline
@@ -51,6 +67,8 @@ add-offline-dialog-cancel = 取消
 add-offline-dialog-heading = 添加离线账户
 # Source: Unsupported file format. Please drop a .mrpack or .zip file.
 app-drop-unsupported-modpack = 不支持的文件格式，请拖入 .mrpack 或者 .zip 文件
+# Source: Failed to open logs folder: { $err }
+app-error-open-logs = 打开日志文件夹失败：{ $err }
 # Source: Failed to load accounts, using defaults: { $err }
 app-init-error-load-accounts = 加载账户失败，使用默认配置：{ $err }
 # Source: Failed to load config, using defaults: { $err }
@@ -59,6 +77,12 @@ app-init-error-load-config = 加载配置失败，使用默认配置：{ $err }
 app-init-error-load-instances = 加载实例失败，使用默认配置：{ $err }
 # Source: Some modpack files require manual download before launching
 app-manual-downloads-required-toast = 部分整合包文件需要在启动前手动下载
+# Source: About
+app-menu-about = 关于
+# Source: Open Logs Folder
+app-menu-open-logs = 打开日志文件夹
+# Source: Main Menu
+app-menu-tooltip = 主菜单
 # Source: The account with UUID '{ $uuid }' does not exist
 auth-error-account-not-found = UUID 为 '{ $uuid }' 的账户不存在
 # Source: Username cannot be empty
