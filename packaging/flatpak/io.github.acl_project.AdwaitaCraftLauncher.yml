@@ -14,8 +14,6 @@ finish-args:
   - --socket=pulseaudio
   - --device=input
   - --share=network
-  # Needed for `keyring` (zbus Secret Service) to store Microsoft OAuth tokens.
-  - --talk-name=org.freedesktop.secrets
 
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin

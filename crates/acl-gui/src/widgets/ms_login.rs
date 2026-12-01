@@ -3,9 +3,9 @@
 
 use std::{path::PathBuf, sync::Arc};
 
+use acl_auth::microsoft::MicrosoftAuth;
 use acl_auth::microsoft::session::MicrosoftLoginSession;
-use acl_auth::microsoft::{MicrosoftAuth, MicrosoftLoginResult};
-use acl_auth::{AccountStore, CredentialStore, MICROSOFT_CLIENT_ID};
+use acl_auth::{Account, AccountStore, CredentialStore, MICROSOFT_CLIENT_ID};
 use gtk::prelude::*;
 use libadwaita::prelude::*;
 use relm4::ComponentParts;
@@ -13,6 +13,7 @@ use relm4::tokio::task::AbortHandle;
 use relm4::{SharedState, prelude::*};
 use tracing::{error, info};
 
+use crate::i18n::LocalizeError;
 use crate::t;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -73,7 +74,7 @@ pub enum MsLoginInput {
 #[derive(Debug)]
 pub enum MsLoginCmdOutput {
     OpenBrowser(String),
-    LoginFinished(Result<MicrosoftLoginResult, String>),
+    LoginFinished(Result<Account, String>),
 }
 
 #[derive(Debug)]
@@ -112,7 +113,7 @@ impl MsLoginDialog {
         let out = sender.command_sender().clone();
 
         let join_handle = relm4::spawn(async move {
-            let res: Result<MicrosoftLoginResult, String> = async {
+            let res: Result<Account, String> = async {
                 let session = MicrosoftLoginSession::start(&client_id)
                     .await
                     .map_err(|err| {
@@ -125,9 +126,15 @@ impl MsLoginDialog {
 
                 let _ = out.send(MsLoginCmdOutput::OpenBrowser(session.auth_url.to_string()));
 
-                MicrosoftAuth::login(session, &client)
+                let login_res = MicrosoftAuth::login(session, &client)
                     .await
-                    .map_err(|e| t!("ms-login-error-auth", "Authentication failed: {e}", e = e))
+                    .map_err(|e| t!("ms-login-error-auth", "Authentication failed: {e}", e = e))?;
+
+                CredentialStore::set(login_res.account.uuid, &login_res.tokens)
+                    .await
+                    .map_err(|err| err.to_i18n())?;
+
+                Ok(login_res.account)
             }
             .await;
 
@@ -339,24 +346,16 @@ impl Component for MsLoginDialog {
             MsLoginCmdOutput::LoginFinished(res) => {
                 self.login_abort = None;
                 match res {
-                    Ok(login_res) => {
-                        if let Err(err) =
-                            CredentialStore::set(login_res.account.uuid, &login_res.tokens)
-                        {
-                            // Failed to save credentials; unable to create the account.
-                            error!("{err}");
-                            self.login_state = MsLoginState::Failed(err.to_string());
-                        } else {
-                            self.login_state = MsLoginState::Idle;
-                            root.force_close();
+                    Ok(account) => {
+                        self.login_state = MsLoginState::Idle;
+                        root.force_close();
 
-                            self.accounts.write().add_account(login_res.account);
-                            self.save_accounts(&sender);
-                            let _ = sender.output(MsLoginOutput::ShowToast(t!(
-                                "ms-login-toast-add-account",
-                                "Microsoft account added successfully"
-                            )));
-                        }
+                        self.accounts.write().add_account(account);
+                        self.save_accounts(&sender);
+                        let _ = sender.output(MsLoginOutput::ShowToast(t!(
+                            "ms-login-toast-add-account",
+                            "Microsoft account added successfully"
+                        )));
                     }
                     Err(err) => {
                         error!("{err}");

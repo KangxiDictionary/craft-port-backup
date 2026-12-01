@@ -43,6 +43,7 @@ app-menu-about = About
 app-menu-open-logs = Open Logs Folder
 app-menu-tooltip = Main Menu
 auth-error-account-not-found = The account with UUID '{ $uuid }' does not exist
+auth-error-credential-not-found = Failed to find credential
 auth-error-empty-username = Username cannot be empty
 auth-error-http = Network request failed: { $arg0 }
 auth-error-invalid-callback-request = Invalid OAuth callback request: { $reason }

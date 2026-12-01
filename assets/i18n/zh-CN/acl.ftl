@@ -85,6 +85,8 @@ app-menu-open-logs = 打开日志文件夹
 app-menu-tooltip = 主菜单
 # Source: The account with UUID '{ $uuid }' does not exist
 auth-error-account-not-found = UUID 为 '{ $uuid }' 的账户不存在
+# Source: Failed to find credential
+auth-error-credential-not-found = 未找到凭据
 # Source: Username cannot be empty
 auth-error-empty-username = 用户名不能为空
 # Source: Network request failed: { $arg0 }

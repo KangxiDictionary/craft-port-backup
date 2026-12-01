@@ -264,7 +264,9 @@ impl HomePage {
         match account.account_type {
             AccountType::Offline => Ok("0".to_string()),
             AccountType::Microsoft => {
-                let tokens = CredentialStore::get(account.uuid).map_err(|err| err.to_i18n())?;
+                let tokens = CredentialStore::get(account.uuid)
+                    .await
+                    .map_err(|err| err.to_i18n())?;
                 // Return directly if the token has not expired
                 if !tokens.is_expired() {
                     return Ok(tokens.access_token);
@@ -289,7 +291,9 @@ impl HomePage {
                     return Err(t!("launch-error-uuid-mismatch", "UUIDs do not match").into());
                 }
 
-                CredentialStore::set(account.uuid, &res.tokens).map_err(|err| err.to_i18n())?;
+                CredentialStore::set(account.uuid, &res.tokens)
+                    .await
+                    .map_err(|err| err.to_i18n())?;
 
                 // Update username
                 if account.username != res.username {
@@ -807,6 +811,7 @@ impl Component for HomePage {
                                 connect_clicked => HomeInput::OpenInstanceSettings,
                             },
 
+                            #[name = "instance_dropdown"]
                             add_suffix = &gtk::DropDown {
                                 add_css_class: "flat",
                                 add_css_class: "home-selector",
@@ -838,6 +843,7 @@ impl Component for HomePage {
                                 set_icon_name: Some("avatar-default-symbolic"),
                             },
 
+                            #[name = "account_dropdown"]
                             add_suffix = &gtk::DropDown {
                                 add_css_class: "flat",
                                 add_css_class: "home-selector",
@@ -984,6 +990,15 @@ impl Component for HomePage {
         model.refresh_models();
 
         let widgets = view_output!();
+
+        // Libadwaita < 1.10 does not support `.flat` directly on `GtkDropDown`;
+        // apply `.flat` to its internal toggle button for compatibility.
+        for dropdown in [&widgets.instance_dropdown, &widgets.account_dropdown] {
+            if let Some(button) = dropdown.first_child() {
+                button.add_css_class("flat");
+            }
+        }
+
         ComponentParts { model, widgets }
     }
 

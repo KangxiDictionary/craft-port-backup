@@ -197,6 +197,10 @@ impl LocalizeError for acl_auth::AuthError {
             Self::Keyring(arg0) => {
                 crate::t!("auth-error-keyring", "Keyring error: {arg0}", arg0 = arg0)
             }
+            Self::CredentialNotFound => crate::t!(
+                "auth-error-credential-not-found",
+                "Failed to find credential"
+            ),
         }
     }
 }

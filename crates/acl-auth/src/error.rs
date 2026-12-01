@@ -64,7 +64,10 @@ pub enum AuthError {
     RefreshTokenExpired,
 
     #[error("Keyring error: {0}")]
-    Keyring(#[from] keyring::Error),
+    Keyring(#[from] oo7::Error),
+
+    #[error("Failed to find credential")]
+    CredentialNotFound,
 }
 
 pub type Result<T> = std::result::Result<T, AuthError>;
@@ -150,12 +153,15 @@ mod tests {
     }
 
     #[test]
-    fn test_auth_error_keyring_display() {
-        let keyring_err = keyring::Error::NoEntry;
-        let auth_err = AuthError::from(keyring_err);
+    fn test_auth_error_credential_and_keyring_display() {
         assert_eq!(
-            auth_err.to_string(),
-            format!("Keyring error: {}", keyring::Error::NoEntry)
+            AuthError::CredentialNotFound.to_string(),
+            "Failed to find credential"
         );
+
+        let keyring_err = oo7::Error::from(oo7::dbus::Error::NotFound("item".to_string()));
+        let expected_msg = format!("Keyring error: {keyring_err}");
+        let auth_err = AuthError::from(keyring_err);
+        assert_eq!(auth_err.to_string(), expected_msg);
     }
 }
