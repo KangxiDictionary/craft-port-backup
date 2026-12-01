@@ -79,6 +79,14 @@ jobs:
           install -Dm644 assets/icons/launcher.svg \
             /usr/share/icons/hicolor/scalable/apps/io.github.acl_project.AdwaitaCraftLauncher.svg
 
+      - name: Install debloated packages for AppImage
+        run: |
+          curl -fsSL \
+            https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/get-debloated-pkgs.sh \
+            -o ./get-debloated-pkgs.sh
+          chmod +x ./get-debloated-pkgs.sh
+          ./get-debloated-pkgs.sh --add-common --prefer-nano
+
       - name: Bundle AppImage with quick-sharun
         env:
           VERSION: ${{ steps.ver.outputs.version }}
