@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+    <id>io.github.acl_project.AdwaitaCraftLauncher</id>
+    <metadata_license>CC0-1.0</metadata_license>
+    <project_license>GPL-3.0-or-later</project_license>
+
+    <name>Adwaita Craft Launcher</name>
+    <summary>Native GNOME-style Minecraft launcher</summary>
+    <summary xml:lang="zh-CN">原生 GNOME 风格的 Minecraft 启动器</summary>
+
+    <developer id="io.github.acl_project">
+        <name>The Adwaita Craft Launcher Authors</name>
+    </developer>
+
+    <launchable type="desktop-id">io.github.acl_project.AdwaitaCraftLauncher.desktop</launchable>
+
+    <provides>
+        <binary>adwaita-craft-launcher</binary>
+    </provides>
+
+    <description>
+        <p>
+            Adwaita Craft Launcher (ACL) is a native GNOME-style Minecraft launcher built with GTK 4, libadwaita, and Relm4.
+        </p>
+        <ul>
+            <li>100% non-blocking downloads and installations managed in the built-in Tasks view</li>
+            <li>Strict single-window interface with restrained in-app dialogs and no detached popup windows</li>
+            <li>First-class Wayland and tiling window manager support</li>
+            <li>Secure Microsoft OAuth credential storage via the system keyring, never written to disk in plaintext</li>
+            <li>Full support for Vanilla, Fabric, Quilt, Forge, and NeoForge, plus .mrpack and .cfpack modpacks</li>
+            <li>Integrated Modrinth and CurseForge download center with built-in Adoptium and Azul Zulu Java management</li>
+            <li>Isolated per-instance directories with customizable JVM, environment, and discrete GPU settings</li>
+        </ul>
+        <p>
+            NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+        </p>
+    </description>
+
+    <url type="homepage">https://github.com/acl-project/acl</url>
+    <url type="bugtracker">https://github.com/acl-project/acl/issues</url>
+    <url type="vcs-browser">https://github.com/acl-project/acl</url>
+
+    <screenshots>
+        <screenshot type="default">
+            <caption>Home page in light mode</caption>
+            <image width="2512" height="1523">https://raw.githubusercontent.com/acl-project/acl/main/docs/screenshots/home-light.png</image>
+        </screenshot>
+        <screenshot environment="gnome:dark">
+            <caption>Home page in dark mode</caption>
+            <image width="2512" height="1523">https://raw.githubusercontent.com/acl-project/acl/main/docs/screenshots/home-dark.png</image>
+        </screenshot>
+        <screenshot>
+            <caption>Download Center browsing Modrinth and CurseForge</caption>
+            <image width="2512" height="1523">https://raw.githubusercontent.com/acl-project/acl/main/docs/screenshots/download.png</image>
+        </screenshot>
+        <screenshot>
+            <caption>Isolated instance management</caption>
+            <image width="2512" height="1523">https://raw.githubusercontent.com/acl-project/acl/main/docs/screenshots/instances.png</image>
+        </screenshot>
+    </screenshots>
+
+    <supports>
+        <control>pointing</control>
+        <control>keyboard</control>
+    </supports>
+
+    <requires>
+        <display_length compare="ge">768</display_length>
+    </requires>
+
+    <categories>
+        <category>Game</category>
+    </categories>
+
+    <keywords>
+        <keyword>Minecraft</keyword>
+        <keyword>Launcher</keyword>
+        <keyword>Modrinth</keyword>
+        <keyword>CurseForge</keyword>
+        <keyword>Fabric</keyword>
+        <keyword>Forge</keyword>
+        <keyword>NeoForge</keyword>
+        <keyword>Quilt</keyword>
+    </keywords>
+
+    <content_rating type="oars-1.1" />
+
+    <releases>
+        <release version="0.1.0" date="2026-12-01">
+            <description>
+                <p>Initial preview release of Adwaita Craft Launcher.</p>
+            </description>
+        </release>
+    </releases>
+</component>

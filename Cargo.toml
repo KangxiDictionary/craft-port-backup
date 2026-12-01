@@ -14,7 +14,10 @@ default-members = ["crates/acl-gui"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "GPL-3.0"
+license = "GPL-3.0-or-later"
+authors = ["The Adwaita Craft Launcher Authors"]
+homepage = "https://github.com/acl-project/acl"
+repository = "https://github.com/acl-project/acl"
 
 [workspace.dependencies]
 
@@ -78,3 +81,7 @@ lru = "0.19"
 parking_lot = "0.12"
 flate2 = "1"
 tar = "0.4"
+
+[profile.release]
+lto = "thin"
+strip = true

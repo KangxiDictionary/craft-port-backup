@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override (SemVer without leading 'v', or 'dev')"
+        required: false
+        default: "dev"
+        type: string
+      package:
+        description: "Build installable packages and upload artifacts"
+        required: false
+        default: true
+        type: boolean
+
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+    paths-ignore:
+      - "README*.md"
+      - "docs/**"
+      - "LICENSE"
+
+permissions:
+  contents: read
+
+jobs:
+  get-version:
+    name: Resolve Version
+    runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      package: ${{ steps.version.outputs.package }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve and validate version
+        id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_PACKAGE: ${{ github.event.inputs.package }}
+        run: bash .github/scripts/resolve-version.sh
+
+  build-flatpak:
+    needs: get-version
+    uses: ./.github/workflows/build-flatpak.yaml
+    secrets: inherit
+    with:
+      version: ${{ needs.get-version.outputs.version }}
+      package: ${{ needs.get-version.outputs.package == 'true' }}
+
+  build-arch:
+    needs: get-version
+    uses: ./.github/workflows/build-arch.yaml
+    secrets: inherit
+    with:
+      version: ${{ needs.get-version.outputs.version }}
+      package: ${{ needs.get-version.outputs.package == 'true' }}
+
+  build-appimage:
+    needs: [get-version, build-arch]
+    if: needs.get-version.outputs.package == 'true'
+    uses: ./.github/workflows/build-appimage.yaml
+    secrets: inherit
+    with:
+      version: ${{ needs.get-version.outputs.version }}
+      arch_artifact: pkg-arch
+
+  build-deb:
+    needs: get-version
+    uses: ./.github/workflows/build-deb.yaml
+    secrets: inherit
+    with:
+      version: ${{ needs.get-version.outputs.version }}
+      package: ${{ needs.get-version.outputs.package == 'true' }}
+
+  build-rpm:
+    needs: get-version
+    uses: ./.github/workflows/build-rpm.yaml
+    secrets: inherit
+    with:
+      version: ${{ needs.get-version.outputs.version }}
+      package: ${{ needs.get-version.outputs.package == 'true' }}
+
+  release:
+    name: Publish GitHub Release
+    needs: [get-version, build-flatpak, build-arch, build-appimage, build-deb, build-rpm]
+    if: needs.get-version.outputs.package == 'true'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd release-assets
+          LC_ALL=C find . -maxdepth 1 -type f -printf '%f\n' | sort | xargs -r sha256sum > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt ./SHA256SUMS.txt
+          ls -lh
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ needs.get-version.outputs.prerelease == 'true' }}

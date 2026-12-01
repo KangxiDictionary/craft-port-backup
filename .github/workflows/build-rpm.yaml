@@ -1,0 +1,121 @@
+name: Build Fedora RPM
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      package:
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (defaults to Cargo.toml version + -dev)"
+        required: false
+        default: ""
+        type: string
+      package:
+        description: "Build .rpm and upload artifact"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-rpm:
+    name: Fedora 44 (x86_64)
+    runs-on: ubuntu-26.04
+    container:
+      image: fedora:44
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VER="${{ inputs.version }}"
+          if [[ -z "${VER}" ]]; then
+            BASE="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+            VER="${BASE}-dev"
+          fi
+          # RPM uses '~' for prereleases so 0.1.0~rc.1 < 0.1.0, and forbids '-' in Version
+          RPMVER="${VER/-/\~}"
+          RPMVER="${RPMVER//-/.}"
+          echo "rpmver=${RPMVER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Verify required secrets
+        if: inputs.package
+        env:
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          test -n "${CLIENT_ID:-}" || { echo "Missing CLIENT_ID secret" >&2; exit 1; }
+          test -n "${CURSEFORGE_API_KEY:-}" || { echo "Missing CURSEFORGE_API_KEY secret" >&2; exit 1; }
+
+      - name: Install build dependencies
+        run: |
+          dnf install -y \
+            rpm-build rpmdevtools cargo rust gcc pkgconf-pkg-config \
+            gtk4-devel libadwaita-devel glib2-devel libxml2 \
+            desktop-file-utils appstream tar gzip
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci-cache/cargo-home/registry/index
+            .ci-cache/cargo-home/registry/cache
+            .ci-cache/cargo-home/git/db
+            .ci-cache/target
+          key: fedora44-cargo-x86_64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            fedora44-cargo-x86_64-
+
+      - name: Warm release build cache
+        if: ${{ !inputs.package }}
+        env:
+          CARGO_HOME: ${{ github.workspace }}/.ci-cache/cargo-home
+          CARGO_TARGET_DIR: ${{ github.workspace }}/.ci-cache/target
+        run: |
+          mkdir -p "${CARGO_HOME}" "${CARGO_TARGET_DIR}"
+          cargo build --release --locked -p acl-gui
+
+      # Pull a fast one on rpmbuild by faking an upstream tarball
+      - name: Build .rpm
+        if: inputs.package
+        env:
+          CARGO_HOME: ${{ github.workspace }}/.ci-cache/cargo-home
+          CARGO_TARGET_DIR: ${{ github.workspace }}/.ci-cache/target
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          set -euo pipefail
+          RPMVER="${{ steps.ver.outputs.rpmver }}"
+          mkdir -p "${CARGO_HOME}" "${CARGO_TARGET_DIR}" dist
+          rpmdev-setuptree
+
+          tar --exclude=.git --exclude=target --exclude=.cargo --exclude=.ci-cache \
+            --transform="s,^\.,acl-${RPMVER}," \
+            -czf "${HOME}/rpmbuild/SOURCES/acl-${RPMVER}.tar.gz" .
+
+          cp packaging/rpm/adwaita-craft-launcher.spec "${HOME}/rpmbuild/SPECS/"
+          sed -i "s/^Version:.*/Version:        ${RPMVER}/" \
+            "${HOME}/rpmbuild/SPECS/adwaita-craft-launcher.spec"
+          sed -i "s|target/release/%{name}|${CARGO_TARGET_DIR}/release/%{name}|" \
+            "${HOME}/rpmbuild/SPECS/adwaita-craft-launcher.spec"
+
+          rpmbuild -bb "${HOME}/rpmbuild/SPECS/adwaita-craft-launcher.spec"
+          cp "${HOME}"/rpmbuild/RPMS/*/*.rpm dist/
+
+      - name: Upload rpm artifact
+        if: inputs.package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-rpm
+          path: dist/*.rpm

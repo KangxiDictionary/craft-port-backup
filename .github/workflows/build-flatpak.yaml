@@ -1,0 +1,109 @@
+name: Build Flatpak
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      package:
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (defaults to Cargo.toml version + -dev)"
+        required: false
+        default: ""
+        type: string
+      package:
+        description: "Export .flatpak bundle and upload artifact"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-flatpak:
+    name: Flatpak (x86_64)
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VER="${{ inputs.version }}"
+          if [[ -z "${VER}" ]]; then
+            BASE="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+            VER="${BASE}-dev"
+          fi
+          echo "version=${VER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Verify required secrets
+        if: inputs.package
+        env:
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          test -n "${CLIENT_ID:-}" || { echo "Missing CLIENT_ID secret" >&2; exit 1; }
+          test -n "${CURSEFORGE_API_KEY:-}" || { echo "Missing CURSEFORGE_API_KEY secret" >&2; exit 1; }
+
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder python3-pip
+
+      - name: Cache Flatpak builder state
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/flatpak-state/downloads
+          key: flatpak-x86_64-${{ hashFiles('Cargo.lock', 'packaging/flatpak/io.github.acl_project.AdwaitaCraftLauncher.yml') }}
+          restore-keys: |
+            flatpak-x86_64-
+
+      - name: Generate offline Cargo sources
+        run: |
+          python3 -m pip install --break-system-packages aiohttp tomlkit pyyaml
+          curl -fsSL \
+            https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/9d86d336a39b9af38b86f114b6ce5820fe260f91/cargo/flatpak-cargo-generator.py \
+            -o "${RUNNER_TEMP}/flatpak-cargo-generator.py"
+          python3 "${RUNNER_TEMP}/flatpak-cargo-generator.py" Cargo.lock \
+            -o "${RUNNER_TEMP}/cargo-sources.json"
+
+      - name: Prepare temporary manifest
+        env:
+          CLIENT_ID: ${{ inputs.package && secrets.CLIENT_ID || '' }}
+          CURSEFORGE_API_KEY: ${{ inputs.package && secrets.CURSEFORGE_API_KEY || '' }}
+        run: python3 .github/scripts/prepare-flatpak-manifest.py
+
+      - name: Build Flatpak
+        run: |
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --force-clean --install-deps-from=flathub \
+            --state-dir="${RUNNER_TEMP}/flatpak-state" \
+            --repo="${RUNNER_TEMP}/flatpak-repo" \
+            "${RUNNER_TEMP}/flatpak-build" \
+            "${RUNNER_TEMP}/acl-flatpak-manifest.json"
+
+      - name: Export .flatpak bundle
+        if: inputs.package
+        run: |
+          mkdir -p dist
+          flatpak build-bundle "${RUNNER_TEMP}/flatpak-repo" \
+            "dist/adwaita-craft-launcher-${{ steps.ver.outputs.version }}-x86_64.flatpak" \
+            io.github.acl_project.AdwaitaCraftLauncher \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Upload Flatpak artifact
+        if: inputs.package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-flatpak
+          path: dist/*.flatpak

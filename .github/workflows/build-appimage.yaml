@@ -1,0 +1,93 @@
+name: Build AppImage
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      arch_artifact:
+        required: false
+        type: string
+        default: "pkg-arch"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "AppImage version (defaults to Cargo.toml version + -dev)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-appimage:
+    name: AppImage (x86_64)
+    runs-on: ubuntu-26.04
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VER="${{ inputs.version }}"
+          if [[ -z "${VER}" ]]; then
+            BASE="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+            VER="${BASE}-dev"
+          fi
+          echo "version=${VER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Download Arch package artifact
+        if: inputs.arch_artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.arch_artifact }}
+          path: arch-pkg
+    
+      - name: Install AppImage tooling
+        run: |
+          pacman -Syu --noconfirm \
+            curl file binutils patchelf desktop-file-utils \
+            vulkan-icd-loader mesa gnome-keyring zsync
+      
+      # Download the prebuilt Arch package from upstream to save build time
+      - name: Install from Arch package
+        if: inputs.arch_artifact != ''
+        run: |
+          pacman -U --noconfirm arch-pkg/*.pkg.tar.zst
+
+      - name: Build and install locally (standalone workflow_dispatch)
+        if: inputs.arch_artifact == ''
+        env:
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${CLIENT_ID:-}" || { echo "Missing CLIENT_ID secret" >&2; exit 1; }
+          test -n "${CURSEFORGE_API_KEY:-}" || { echo "Missing CURSEFORGE_API_KEY secret" >&2; exit 1; }
+          pacman -S --noconfirm base-devel rust cargo pkgconf gtk4 libadwaita glib2-devel libxml2 hicolor-icon-theme
+          cargo build --release --locked -p acl-gui
+          install -Dm755 target/release/adwaita-craft-launcher /usr/bin/adwaita-craft-launcher
+          install -Dm644 data/io.github.acl_project.AdwaitaCraftLauncher.desktop \
+            /usr/share/applications/io.github.acl_project.AdwaitaCraftLauncher.desktop
+          install -Dm644 data/io.github.acl_project.AdwaitaCraftLauncher.metainfo.xml \
+            /usr/share/metainfo/io.github.acl_project.AdwaitaCraftLauncher.metainfo.xml
+          install -Dm644 assets/icons/launcher.svg \
+            /usr/share/icons/hicolor/scalable/apps/io.github.acl_project.AdwaitaCraftLauncher.svg
+
+      - name: Bundle AppImage with quick-sharun
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          OUTPATH: ./dist
+        run: |
+          bash packaging/appimage/build.sh
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-appimage
+          path: dist/*.AppImage

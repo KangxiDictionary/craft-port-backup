@@ -1,0 +1,122 @@
+name: Build Arch Package
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      package:
+        required: false
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (defaults to Cargo.toml version + -dev)"
+        required: false
+        default: ""
+        type: string
+      package:
+        description: "Build .pkg.tar.zst and upload artifact"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-arch:
+    name: Arch Linux (x86_64)
+    runs-on: ubuntu-26.04
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          VER="${{ inputs.version }}"
+          if [[ -z "${VER}" ]]; then
+            BASE="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+            VER="${BASE}-dev"
+          fi
+          # Arch pkgver cannot contain '-'
+          PKGVER="${VER//-/.}"
+          echo "pkgver=${PKGVER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Verify required secrets
+        if: inputs.package
+        env:
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          test -n "${CLIENT_ID:-}" || { echo "Missing CLIENT_ID secret" >&2; exit 1; }
+          test -n "${CURSEFORGE_API_KEY:-}" || { echo "Missing CURSEFORGE_API_KEY secret" >&2; exit 1; }
+
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm \
+            base-devel rust cargo pkgconf gtk4 libadwaita \
+            glib2-devel libxml2 hicolor-icon-theme gnome-keyring tar
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci-cache/cargo-home/registry/index
+            .ci-cache/cargo-home/registry/cache
+            .ci-cache/cargo-home/git/db
+            .ci-cache/target
+          key: arch-cargo-x86_64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            arch-cargo-x86_64-
+
+      - name: Warm release build cache
+        if: ${{ !inputs.package }}
+        env:
+          CARGO_HOME: ${{ github.workspace }}/.ci-cache/cargo-home
+          CARGO_TARGET_DIR: ${{ github.workspace }}/.ci-cache/target
+        run: |
+          mkdir -p "${CARGO_HOME}" "${CARGO_TARGET_DIR}"
+          cargo build --release --locked -p acl-gui
+
+      # Pull a fast one on makepkg by faking an upstream tarball
+      - name: Build .pkg.tar.zst
+        if: inputs.package
+        env:
+          CARGO_HOME: ${{ github.workspace }}/.ci-cache/cargo-home
+          CARGO_TARGET_DIR: ${{ github.workspace }}/.ci-cache/target
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          set -euo pipefail
+          PKGVER="${{ steps.ver.outputs.pkgver }}"
+          useradd -m builder
+          mkdir -p /tmp/archbuild dist "${CARGO_HOME}" "${CARGO_TARGET_DIR}"
+
+          tar --exclude=.git --exclude=target --exclude=.cargo --exclude=.ci-cache \
+            --transform="s,^\.,acl-${PKGVER}," \
+            -czf "/tmp/archbuild/acl-${PKGVER}.tar.gz" .
+
+          cp packaging/arch/PKGBUILD /tmp/archbuild/PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=${PKGVER}/" /tmp/archbuild/PKGBUILD
+          sed -i "s|^source=.*|source=(\"acl-\${pkgver}.tar.gz\")|" /tmp/archbuild/PKGBUILD
+          sed -i 's|export CARGO_TARGET_DIR=target|export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"|' /tmp/archbuild/PKGBUILD
+          sed -i 's|"target/release/\$pkgname"|"${CARGO_TARGET_DIR:-target}/release/$pkgname"|' /tmp/archbuild/PKGBUILD
+
+          chown -R builder:builder /tmp/archbuild "${GITHUB_WORKSPACE}/.ci-cache"
+
+          su --whitelist-environment=CLIENT_ID,CURSEFORGE_API_KEY,CARGO_HOME,CARGO_TARGET_DIR \
+            - builder -c 'cd /tmp/archbuild && makepkg --noconfirm'
+          cp /tmp/archbuild/*.pkg.tar.zst dist/
+
+      - name: Upload Arch package artifact
+        if: inputs.package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-arch
+          path: dist/*.pkg.tar.zst
