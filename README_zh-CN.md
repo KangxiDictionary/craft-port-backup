@@ -60,7 +60,7 @@
 > **注意**  
 > ACL 使用了较新的 GTK 4（`>= 4.22`）和 libadwaita（`>= 1.9`）API。如果你使用的是较旧的 LTS 发行版，请优先选择 **Flatpak** 或 **AppImage**。
 
-### Flatpak（推荐）
+### Flatpak
 
 适用于绝大多数已安装 Flatpak 的 Linux 发行版：
 
@@ -92,9 +92,18 @@ sudo pacman -U adwaita-craft-launcher-*.pkg.tar.zst
 sudo apt install ./adwaita-craft-launcher_*.deb
 ```
 
-### Fedora（`.rpm`）
+### Fedora（Copr / `.rpm`）
 
-需要 Fedora 44+（GTK `>= 4.22`，libadwaita `>= 1.9`）：
+需要 Fedora 44+（GTK `>= 4.22`，libadwaita `>= 1.9`）。
+
+通过 [Fedora Copr](https://copr.fedorainfracloud.org/coprs/zhenyan121/adwaita-craft-launcher/) 安装（推荐）：
+
+```bash
+sudo dnf copr enable zhenyan121/adwaita-craft-launcher
+sudo dnf install adwaita-craft-launcher
+```
+
+或从 GitHub Releases 手动下载 `.rpm` 安装：
 
 ```bash
 sudo dnf install ./adwaita-craft-launcher-*.rpm
