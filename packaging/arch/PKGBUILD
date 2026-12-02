@@ -1,6 +1,6 @@
 # Maintainer: zhenyan121 <104683324+zhenyan121@users.noreply.github.com>
 pkgname=adwaita-craft-launcher
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Native GNOME-style Minecraft launcher built with GTK 4, libadwaita, and Relm4'
 arch=('x86_64' 'aarch64')

@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           adwaita-craft-launcher
-Version:        0.1.0
+Version:        0.1.1
 Release:        1%{?dist}
 Summary:        Native GNOME-style Minecraft launcher
 
@@ -58,5 +58,7 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/io.github.acl_pr
 %{_datadir}/icons/hicolor/scalable/apps/io.github.acl_project.AdwaitaCraftLauncher.svg
 
 %changelog
+* Wed Dec 02 2026 zhenyan121 <104683324+zhenyan121@users.noreply.github.com> - 0.1.1-1
+- Add support for custom CurseForge API keys
 * Tue Dec 01 2026 zhenyan121 <104683324+zhenyan121@users.noreply.github.com> - 0.1.0-1
 - Initial preview release

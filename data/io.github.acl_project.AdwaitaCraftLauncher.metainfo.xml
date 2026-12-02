@@ -86,6 +86,11 @@
     <content_rating type="oars-1.1" />
 
     <releases>
+        <release version="0.1.1" date="2026-12-02">
+            <description>
+                <p>Added support for custom CurseForge API keys.</p>
+            </description>
+        </release>
         <release version="0.1.0" date="2026-12-01">
             <description>
                 <p>Initial preview release of Adwaita Craft Launcher.</p>

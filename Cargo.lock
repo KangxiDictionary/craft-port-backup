@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acl-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "acl-common",
  "base64 0.22.1",
@@ -23,7 +23,7 @@ dependencies = [
 
 [[package]]
 name = "acl-common"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hex",
  "iana-time-zone",
@@ -42,7 +42,7 @@ dependencies = [
 
 [[package]]
 name = "acl-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "acl-auth",
  "acl-common",
@@ -67,7 +67,7 @@ dependencies = [
 
 [[package]]
 name = "acl-gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "acl-auth",
  "acl-common",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "acl-minecraft"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "acl-common",
  "hex",
@@ -3943,7 +3943,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
