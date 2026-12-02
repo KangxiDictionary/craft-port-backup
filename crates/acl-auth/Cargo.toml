@@ -18,4 +18,3 @@ url = { workspace = true }
 sha2 = { workspace = true }
 base64 = { workspace = true }
 rand = { workspace = true }
-oo7 = { workspace = true }

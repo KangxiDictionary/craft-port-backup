@@ -35,6 +35,8 @@ pub struct SettingsPage {
     language_model: gtk::StringList,
     /// Set when max memory changes; cleared after it has been persisted.
     max_memory_dirty: bool,
+    cf_api_key: String,
+    cf_api_key_busy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +74,9 @@ pub enum SettingsInput {
         path: PathBuf,
         result: Result<(), String>,
     },
+    CurseForgeKeyLoaded(Option<String>),
+    SetCurseForgeKey(String),
+    CurseForgeKeySaved(Result<String, String>),
     Refresh,
 }
 
@@ -326,7 +331,6 @@ impl SimpleComponent for SettingsPage {
                 },
 
                 add = &adw::EntryRow {
-                    add_css_class: "monospace",
                     #[watch]
                     set_title: &t!("settings-graphics-env-vars-title", "Environment Variables"),
                     #[watch]
@@ -393,7 +397,56 @@ impl SimpleComponent for SettingsPage {
                         sender.input(SettingsInput::SetMaxConcurrentDownloads(row.value() as usize));
                     },
 
-                }
+                },
+
+                add = &adw::PasswordEntryRow {
+                    #[watch]
+                    set_title: &t!(
+                        "settings-downloads-cf-api-key-title",
+                        "CurseForge API Key"
+                    ),
+                    #[watch]
+                    set_text: &model.cf_api_key,
+
+                    #[watch]
+                    set_sensitive: !model.cf_api_key_busy,
+
+                    connect_entry_activated[sender] => move |entry| {
+                        sender.input(SettingsInput::SetCurseForgeKey(
+                            entry.text().trim().to_string(),
+                        ));
+                    },
+
+                    add_controller = gtk::EventControllerFocus {
+                        connect_leave[sender] => move |controller| {
+                            if let Some(entry) = controller.widget()
+                                .and_then(|w| w.downcast::<adw::PasswordEntryRow>().ok())
+                                {
+                                    sender.input(SettingsInput::SetCurseForgeKey(
+                                        entry.text().trim().to_string(),
+                                    ));
+                                }
+                        }
+                    },
+
+                    add_suffix = &gtk::Button {
+                        set_icon_name: "edit-clear-symbolic",
+                        add_css_class: "flat",
+                        set_valign: gtk::Align::Center,
+                        #[watch]
+                        set_visible: !model.cf_api_key.is_empty(),
+                        #[watch]
+                        set_tooltip_text: Some(&t!(
+                            "settings-downloads-cf-api-key-clear",
+                            "Clear custom API key and restore default"
+                        )),
+
+                        connect_clicked[sender] => move |_| {
+                            sender.input(SettingsInput::SetCurseForgeKey(String::new()));
+                        },
+                    },
+
+                },
             },
 
             adw::PreferencesGroup {
@@ -454,12 +507,26 @@ impl SimpleComponent for SettingsPage {
                 JavaSelectorOutput::RequestRemove(java) => SettingsInput::RequestRemoveJava(java),
             });
 
+        // Load keyring to memory
+        let sender_bg = sender.clone();
+        relm4::tokio::task::spawn(async move {
+            match acl_minecraft::curseforge::load_custom_api_key().await {
+                Ok(key) => sender_bg.input(SettingsInput::CurseForgeKeyLoaded(key)),
+                Err(err) => {
+                    tracing::warn!("Failed to load custom CurseForge API key from keyring: {err}");
+                    sender_bg.input(SettingsInput::CurseForgeKeyLoaded(None));
+                }
+            }
+        });
+
         let mut model = SettingsPage {
             config: init.config,
             dirs: init.dirs,
             java_selector,
             language_model: language_model.clone(),
             max_memory_dirty: false,
+            cf_api_key: String::new(),
+            cf_api_key_busy: true,
         };
 
         model.sync_java_selector();
@@ -728,6 +795,55 @@ impl SimpleComponent for SettingsPage {
                     let _ = sender.output(SettingsOutput::ShowToast(err));
                 }
             },
+            SettingsInput::CurseForgeKeyLoaded(key) => {
+                self.cf_api_key_busy = false;
+                self.cf_api_key = key.unwrap_or_default();
+            }
+            SettingsInput::CurseForgeKeySaved(result) => {
+                self.cf_api_key_busy = false;
+                match result {
+                    Ok(saved) => {
+                        self.cf_api_key = saved;
+                        let msg = if self.cf_api_key.is_empty() {
+                            t!(
+                                "settings-toast-cf-api-key-cleared",
+                                "Custom CurseForge API key cleared."
+                            )
+                        } else {
+                            t!(
+                                "settings-toast-cf-api-key-saved",
+                                "CurseForge API key saved."
+                            )
+                        };
+                        let _ = sender.output(SettingsOutput::ShowToast(msg));
+                    }
+                    Err(err) => {
+                        let _ = sender.output(SettingsOutput::ShowToast(err));
+                    }
+                }
+            }
+            SettingsInput::SetCurseForgeKey(raw) => {
+                if self.cf_api_key_busy {
+                    return;
+                }
+
+                let trimmed = raw.trim().to_string();
+
+                if trimmed == self.cf_api_key {
+                    return;
+                }
+
+                self.cf_api_key_busy = true;
+
+                let sender_bg = sender.clone();
+                relm4::tokio::spawn(async move {
+                    let result = acl_minecraft::curseforge::save_api_key(&raw)
+                        .await
+                        .map(|()| trimmed)
+                        .map_err(|e| e.to_i18n());
+                    sender_bg.input(SettingsInput::CurseForgeKeySaved(result));
+                });
+            }
         }
     }
 }

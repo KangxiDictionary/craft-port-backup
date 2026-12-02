@@ -583,7 +583,7 @@ impl Component for BrowserPage {
                     #[watch]
                     set_title: &t!("download-browser-error-title", "Failed to Load Projects"),
                     #[watch]
-                    set_description: Some(model.error_message()),
+                    set_description: Some(&gtk::glib::markup_escape_text(model.error_message())),
 
                     #[wrap(Some)]
                     set_child = &gtk::Button {

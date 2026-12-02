@@ -3,9 +3,9 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use acl_auth::microsoft::MicrosoftAuth;
 use acl_auth::microsoft::session::MicrosoftLoginSession;
-use acl_auth::{Account, AccountStore, CredentialStore, MICROSOFT_CLIENT_ID};
+use acl_auth::microsoft::{MicrosoftAuth, microsoft_client_id};
+use acl_auth::{Account, AccountStore, CredentialStore};
 use gtk::prelude::*;
 use libadwaita::prelude::*;
 use relm4::ComponentParts;
@@ -280,7 +280,7 @@ impl Component for MsLoginDialog {
                 self.reauth_dialog.present(Some(&self.parent));
             }
             MsLoginInput::Start => {
-                let Some(client_id) = MICROSOFT_CLIENT_ID else {
+                let Some(client_id) = microsoft_client_id() else {
                     let _ = sender.output(MsLoginOutput::ShowToast(t!(
                         "ms-login-error-client-id-empty",
                         "Microsoft Client ID is not configured"
@@ -296,7 +296,7 @@ impl Component for MsLoginDialog {
                 self.login_state = MsLoginState::Starting;
                 root.present(Some(&self.parent));
 
-                self.start_ms_login(client_id, &sender);
+                self.start_ms_login(&client_id, &sender);
             }
             MsLoginInput::Cancel => {
                 if let Some(handle) = self.login_abort.take() {

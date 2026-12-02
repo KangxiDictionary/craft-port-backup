@@ -341,6 +341,11 @@ impl LocalizeError for acl_minecraft::MinecraftError {
                 "CurseForge project ID {id} is invalid",
                 id = id
             ),
+            Self::Keyring(arg0) => crate::t!(
+                "minecraft-error-keyring",
+                "Keyring error: {arg0}",
+                arg0 = arg0
+            ),
         }
     }
 }

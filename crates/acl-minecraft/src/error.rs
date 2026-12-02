@@ -96,6 +96,9 @@ pub enum MinecraftError {
 
     #[error("CurseForge project ID {id} is invalid")]
     CurseForgeInvalidId { id: String },
+
+    #[error("Keyring error: {0}")]
+    Keyring(#[from] acl_common::keyring::KeyringError),
 }
 
 pub type Result<T> = std::result::Result<T, MinecraftError>;

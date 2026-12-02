@@ -627,6 +627,8 @@ minecraft-error-invalid-maven-coordinate = 无效的 Maven 坐标：'{ $coordina
 minecraft-error-io = 路径 '{ $path }' 处发生 I/O 错误：{ $source }
 # Source: Failed to parse JSON: { $arg0 }
 minecraft-error-json = 解析 JSON 失败：{ $arg0 }
+# Source: Keyring error: { $arg0 }
+minecraft-error-keyring = 密钥环错误：{ $arg0 }
 # Source: Main-Class attribute not found in manifest of jar '{ $jar_path }'
 minecraft-error-missing-main-class = 在 jar '{ $jar_path }' 的清单中未找到 Main-Class 属性
 # Source: Modpack dependency '{ $dependency }' has an empty version
@@ -713,6 +715,10 @@ reauth-dialog-cancel = 取消
 reauth-dialog-heading = 会话已过期
 # Source: Sign In
 reauth-dialog-sign-in = 登录
+# Source: Clear custom API key and restore default
+settings-downloads-cf-api-key-clear = 清除自定义 API 密钥并恢复默认
+# Source: CurseForge API Key
+settings-downloads-cf-api-key-title = CurseForge API 密钥
 # Source: How many files can be downloaded at the same time
 settings-downloads-concurrent-subtitle = 允许同时下载的最大文件数
 # Source: Max Concurrent Downloads
@@ -791,6 +797,10 @@ settings-launcher-language-subtitle = 设置显示语言
 settings-launcher-language-title = 语言
 # Source: Launcher
 settings-launcher-title = 启动器
+# Source: Custom CurseForge API key cleared.
+settings-toast-cf-api-key-cleared = 已清除自定义 CurseForge API 密钥。
+# Source: CurseForge API key saved.
+settings-toast-cf-api-key-saved = 已保存 CurseForge API 密钥。
 # Source: Deleted Java runtime.
 settings-toast-delete-java-success = 已删除 Java 运行时。
 # Source: This Java runtime is already in the list.

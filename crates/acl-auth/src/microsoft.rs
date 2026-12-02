@@ -8,9 +8,7 @@ pub mod types;
 
 pub use types::{MicrosoftLoginResult, MicrosoftRefreshResult};
 
-/// Client ID obtained from environment variables, used for Microsoft login
-/// It is unavailable if the Microsoft login method is not available.
-pub const MICROSOFT_CLIENT_ID: Option<&'static str> = option_env!("CLIENT_ID");
+const CLIENT_ID: Option<&'static str> = option_env!("CLIENT_ID");
 
 use crate::{
     Account, AuthError, Result,
@@ -23,6 +21,22 @@ use crate::{
         types::*,
     },
 };
+
+/// Client ID obtained from environment variables, used for Microsoft login
+/// It is unavailable if the Microsoft login method is not available.
+pub fn microsoft_client_id() -> Option<String> {
+    std::env::var("CLIENT_ID")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .or_else(|| {
+            CLIENT_ID
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+                .map(str::to_string)
+        })
+}
+
 pub struct MicrosoftAuth;
 
 impl MicrosoftAuth {
@@ -149,5 +163,77 @@ impl MicrosoftAuth {
             uuid: profile.id,
             skin_url,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct EnvGuard {
+        key: &'static str,
+        original: Option<String>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, val: &str) -> Self {
+            let original = std::env::var(key).ok();
+            // SAFETY: Tests serialize access via ENV_LOCK to avoid concurrent env modification.
+            unsafe {
+                std::env::set_var(key, val);
+            }
+            Self { key, original }
+        }
+
+        fn remove(key: &'static str) -> Self {
+            let original = std::env::var(key).ok();
+            // SAFETY: Tests serialize access via ENV_LOCK to avoid concurrent env modification.
+            unsafe {
+                std::env::remove_var(key);
+            }
+            Self { key, original }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            // SAFETY: Tests serialize access via ENV_LOCK to avoid concurrent env modification.
+            unsafe {
+                match &self.original {
+                    Some(val) => std::env::set_var(self.key, val),
+                    None => std::env::remove_var(self.key),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_microsoft_client_id_resolution() {
+        let _lock = ENV_LOCK.lock().expect("lock CLIENT_ID env mutex");
+
+        {
+            let _guard = EnvGuard::set("CLIENT_ID", "  custom-client-id \n");
+            assert_eq!(microsoft_client_id().as_deref(), Some("custom-client-id"));
+        }
+
+        let compile_time_fallback = CLIENT_ID
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .map(str::to_string);
+        assert!(compile_time_fallback.is_some());
+
+        {
+            let _guard = EnvGuard::set("CLIENT_ID", "   \t\n ");
+            assert_eq!(microsoft_client_id(), compile_time_fallback);
+        }
+
+        {
+            let _guard = EnvGuard::remove("CLIENT_ID");
+            assert_eq!(microsoft_client_id(), compile_time_fallback);
+        }
     }
 }

@@ -246,7 +246,6 @@ impl SimpleComponent for InstanceSettings {
                 set_title: &t!("instance-settings-base-title","Base"),
 
                 add = &adw::EntryRow {
-                    add_css_class: "monospace",
                     #[watch]
                     set_title: &t!("instance-settings-name-title","Instance Name"),
                     #[watch]
@@ -407,7 +406,6 @@ impl SimpleComponent for InstanceSettings {
                 },
                 add = model.java_selector.widget(),
                 add = &adw::EntryRow {
-                    add_css_class: "monospace",
                     #[watch]
                     set_title: &t!("instance-settings-extra-jvm-args-title", "Extra JVM Arguments"),
                     #[watch]
@@ -471,7 +469,6 @@ impl SimpleComponent for InstanceSettings {
                 },
 
                 add = &adw::EntryRow {
-                    add_css_class: "monospace",
                     #[watch]
                     set_title: &t!("settings-graphics-env-vars-title", "Environment Variables"),
                     #[watch]

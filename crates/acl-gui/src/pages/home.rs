@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use acl_auth::microsoft::MicrosoftAuth;
-use acl_auth::{Account, AccountStore, AccountType, CredentialStore, MICROSOFT_CLIENT_ID};
+use acl_auth::microsoft::{MicrosoftAuth, microsoft_client_id};
+use acl_auth::{Account, AccountStore, AccountType, CredentialStore};
 use acl_core::java::ManagedJavaVersion;
 use acl_core::launch::{JavaSelection, LaunchCommand};
 use acl_core::manager::InstanceManager;
@@ -325,7 +325,8 @@ impl HomePage {
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::Authenticating));
         let old_username = account.username.clone();
         let old_skin_url = account.skin_url.clone();
-        let access_token = Self::access_token(&mut account, &client, MICROSOFT_CLIENT_ID).await?;
+        let access_token =
+            Self::access_token(&mut account, &client, microsoft_client_id().as_deref()).await?;
 
         if old_username != account.username || old_skin_url != account.skin_url {
             let _ = out.send(HomeCmdOutput::UpdateProfile {

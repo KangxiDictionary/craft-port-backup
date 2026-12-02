@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use acl_auth::{Account, AccountStore, AccountType, CredentialStore, MICROSOFT_CLIENT_ID};
+use acl_auth::microsoft::microsoft_client_id;
+use acl_auth::{Account, AccountStore, AccountType, CredentialStore};
 use acl_core::LauncherConfig;
 use gtk::{gdk, prelude::*};
 use libadwaita::prelude::*;
@@ -286,7 +287,7 @@ impl Component for AccountsPage {
                         set_tooltip_text: Some(&t!("accounts-group-tooltip-sign-in-microsoft","Sign in with a Microsoft account")),
 
                         #[watch]
-                        set_sensitive: MICROSOFT_CLIENT_ID.is_some(),
+                        set_sensitive: microsoft_client_id().is_some(),
                         connect_clicked => AccountsInput::StartMicrosoftLogin,
 
                         adw::ButtonContent {

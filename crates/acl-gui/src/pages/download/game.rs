@@ -327,7 +327,7 @@ impl Component for GamePage {
                     #[watch]
                     set_title: &t!("download-game-error-title", "Failed to Load Versions"),
                     #[watch]
-                    set_description: Some(model.error_message()),
+                    set_description: Some(&gtk::glib::markup_escape_text(model.error_message())),
 
                     #[wrap(Some)]
                     set_child = &gtk::Button {

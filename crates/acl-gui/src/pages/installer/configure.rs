@@ -135,7 +135,6 @@ impl SimpleComponent for ConfigurePage {
 
                     #[local_ref]
                     name_entry -> adw::EntryRow {
-                        add_css_class: "monospace",
                         #[watch]
                         set_title: &t!("instances-create-settings-instance-name", "Instance Name"),
                         connect_changed[sender] => move |entry| {

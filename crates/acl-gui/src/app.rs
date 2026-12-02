@@ -685,10 +685,10 @@ impl SimpleComponent for AppModel {
 
         // Start the async task for Java scanning
         let runtimes_dir = model.dirs.runtimes_dir();
-        let sender = sender.input_sender().clone();
+        let sender_bg = sender.input_sender().clone();
         relm4::tokio::task::spawn_blocking(move || {
             let discovered = acl_core::java::discover_java_installations(Some(&runtimes_dir));
-            let _ = sender.send(AppMsg::JavaScanFinished(discovered));
+            let _ = sender_bg.send(AppMsg::JavaScanFinished(discovered));
         });
 
         ComponentParts { model, widgets }
@@ -700,7 +700,11 @@ impl SimpleComponent for AppModel {
                 self.current_page = page;
             }
             AppMsg::ShowToast(msg) => {
-                let toast = adw::Toast::builder().title(msg).timeout(3).build();
+                let toast = adw::Toast::builder()
+                    .title(msg)
+                    .use_markup(false)
+                    .timeout(3)
+                    .build();
                 self.toast_overlay.add_toast(toast);
             }
             AppMsg::Quit => {

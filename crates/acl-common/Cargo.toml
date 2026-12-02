@@ -16,3 +16,4 @@ sha1 = { workspace = true }
 reqwest = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+oo7 = { workspace = true }

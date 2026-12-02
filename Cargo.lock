@@ -9,7 +9,6 @@ dependencies = [
  "acl-common",
  "base64 0.22.1",
  "md-5 0.10.6",
- "oo7",
  "rand 0.8.8",
  "reqwest",
  "serde",
@@ -28,6 +27,7 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "iana-time-zone",
+ "oo7",
  "reqwest",
  "semver",
  "serde",
@@ -99,6 +99,7 @@ version = "0.1.0"
 dependencies = [
  "acl-common",
  "hex",
+ "parking_lot",
  "reqwest",
  "serde",
  "serde_json",
@@ -1627,9 +1628,9 @@ dependencies = [
 
 [[package]]
 name = "inout"
-version = "0.2.5"
+version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b5cf4372d022092674a83b8febf5865f7a573cc0c5baec5e49c879b6a20978f"
+checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "block-padding",
  "hybrid-array",
@@ -3980,9 +3981,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "6.3.0"
+version = "6.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6b4aae740b23927ceabed962431abab2cdefb9f7f885e5bbab062da09bf580e4"
+checksum = "1e0ea2f1a9da0558d47969ca08a4bb5397aa0a2d1e700e599c72f2064b2c0abe"
 dependencies = [
  "async-trait",
  "bitflags",
@@ -4034,9 +4035,9 @@ dependencies = [
 
 [[package]]
 name = "zcheapstr"
-version = "1.2.0"
+version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "939f186d9ecebe044315a5cb6d6f78568bbc21152adc954d5a0c2f58bdbc9920"
+checksum = "2da34e7164b75d803c3197b86e6cf61b874106fbd472c5082575a8bc5fbd0907"
 dependencies = [
  "serde",
 ]
