@@ -208,7 +208,7 @@ pub enum AppMsg {
         name: String,
         source: ModpackInstallSource,
     },
-    ModpackDropped(PathBuf),
+    ImportLocalModpack(PathBuf),
     LocalModpackParsed {
         path: PathBuf,
         result: Result<Box<ModpackManifest>, String>,
@@ -266,7 +266,7 @@ impl SimpleComponent for AppModel {
                     };
 
                     if let Some(path) = path {
-                        sender.input(AppMsg::ModpackDropped(path));
+                        sender.input(AppMsg::ImportLocalModpack(path));
                         true
                     } else {
                         false
@@ -591,6 +591,7 @@ impl SimpleComponent for AppModel {
                 DownloadOutput::InstallJava { version, provider } => {
                     AppMsg::InstallJava { version, provider }
                 }
+                DownloadOutput::ImportModpack(path) => AppMsg::ImportLocalModpack(path),
             });
 
         let installer_page = InstallerPage::builder()
@@ -791,7 +792,7 @@ impl SimpleComponent for AppModel {
                 self.current_page = NavPage::Tasks;
                 self.current_view = AppView::Main;
             }
-            AppMsg::ModpackDropped(path) => {
+            AppMsg::ImportLocalModpack(path) => {
                 let is_modpack = path
                     .extension()
                     .and_then(|ext| ext.to_str())
@@ -801,8 +802,8 @@ impl SimpleComponent for AppModel {
 
                 if !is_modpack {
                     sender.input(AppMsg::ShowToast(t!(
-                        "app-drop-unsupported-modpack",
-                        "Unsupported file format. Please drop a .mrpack or .zip file."
+                        "app-import-unsupported-modpack",
+                        "Unsupported file format. Please select a .mrpack or .zip file."
                     )));
                     return;
                 }

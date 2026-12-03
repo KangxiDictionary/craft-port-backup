@@ -65,10 +65,10 @@ add-offline-dialog-body = 请输入 Minecraft 用户名（3 到 16 个字符，�
 add-offline-dialog-cancel = 取消
 # Source: Add Offline Account
 add-offline-dialog-heading = 添加离线账户
-# Source: Unsupported file format. Please drop a .mrpack or .zip file.
-app-drop-unsupported-modpack = 不支持的文件格式，请拖入 .mrpack 或者 .zip 文件
 # Source: Failed to open logs folder: { $err }
 app-error-open-logs = 打开日志文件夹失败：{ $err }
+# Source: Unsupported file format. Please select a .mrpack or .zip file.
+app-import-unsupported-modpack = 不支持的文件格式。请选择 .mrpack 或 .zip 文件。
 # Source: Failed to load accounts, using defaults: { $err }
 app-init-error-load-accounts = 加载账户失败，使用默认配置：{ $err }
 # Source: Failed to load config, using defaults: { $err }
@@ -235,6 +235,14 @@ download-java-subtitle-21 = Minecraft 1.20.5 – 1.21.x
 download-java-subtitle-25 = Minecraft 26.1+
 # Source: Minecraft 1.16.5 and earlier
 download-java-subtitle-8 = Minecraft 1.16.5 及更早版本
+# Source: Import
+download-modpack-import = 导入
+# Source: Import Modpack
+download-modpack-import-dialog-title = 导入整合包
+# Source: Modpack Files (*.mrpack, *.zip)
+download-modpack-import-filter = 整合包文件 (*.mrpack, *.zip)
+# Source: Import local modpack (.mrpack, .zip)
+download-modpack-import-tooltip = 导入本地整合包（.mrpack、.zip）
 # Source: Game
 download-navigation-page-game = 游戏
 # Source: Java
