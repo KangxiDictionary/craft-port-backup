@@ -357,7 +357,7 @@ async fn install_game_core(
 
     // Don't put it in spawn_blocking, otherwise InstallGuard::drop and prepare_runtime will race.
     inst_c
-        .prepare_runtime(&metadata_c, &asset_index, &dirs_c)
+        .prepare_runtime(&metadata_c, Some(&asset_index), &dirs_c)
         .map_err(|e| e.to_i18n())?;
 
     // handle.abort() will only take effect in the next .await

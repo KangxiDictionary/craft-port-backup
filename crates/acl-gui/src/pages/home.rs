@@ -338,17 +338,28 @@ impl HomePage {
 
         // Load version metadata, updating the local copy if Mojang's version has changed
         // Falls back to local cache when offline
+        // Skip refreshing metadata if `skip_integrity_check` is enabled.
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::LoadingMetadata));
-        let metadata = instance
-            .refresh_and_load_metadata(&client, &dirs, global_config.download_source)
-            .await
-            .map_err(|e| {
+        let metadata = if instance.config.skip_integrity_check {
+            instance.load_metadata().map_err(|e| {
                 t!(
                     "launch-error-metadata",
                     "Failed to load version metadata: {e}",
                     e = e
                 )
-            })?;
+            })?
+        } else {
+            instance
+                .refresh_and_load_metadata(&client, &dirs, global_config.download_source)
+                .await
+                .map_err(|e| {
+                    t!(
+                        "launch-error-metadata",
+                        "Failed to load version metadata: {e}",
+                        e = e
+                    )
+                })?
+        };
 
         // Check whether this version is vulnerable to Minecraft2Shell
         if let Some(version) = metadata.vulnerable_freetype_version() {
@@ -404,40 +415,55 @@ impl HomePage {
         };
 
         // Validate and concurrently compare all files (client.jar, libraries, assets).
-        let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::CheckingIntegrity));
-        let asset_index = AssetIndex::fetch_and_verify(
-            &client,
-            &metadata.asset_index,
-            &dirs.assets_dir(),
-            global_config.download_source,
-        )
-        .await
-        .map_err(|e| {
-            t!(
-                "launch-error-asset-index",
-                "Failed to verify asset index: {e}",
-                e = e
-            )
-        })?;
+        // Skip this stage if `skip_integrity_check` is enabled.
 
-        let tasks = instance.download_tasks(&metadata, &asset_index, &dirs);
-        let tasks = instance.check_integrity(tasks);
-        download::download_all(
-            &client,
-            &bulk_client,
-            tasks,
-            global_config.download_source,
-            global_config.max_concurrent_downloads,
-            None,
-        )
-        .await
-        .map_err(|e| {
-            t!(
-                "launch-error-resources",
-                "Failed to verify resources: {e}",
-                e = e
+        let asset_index: Option<AssetIndex> = if instance.config.skip_integrity_check {
+            match AssetIndex::load_local(&metadata.asset_index.id, &dirs.assets_dir()) {
+                Ok(asset_index) => Some(asset_index),
+                Err(err) => {
+                    warn!("Failed to load local asset index: {err}");
+                    None
+                }
+            }
+        } else {
+            let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::CheckingIntegrity));
+
+            let asset_index = AssetIndex::fetch_and_verify(
+                &client,
+                &metadata.asset_index,
+                &dirs.assets_dir(),
+                global_config.download_source,
             )
-        })?;
+            .await
+            .map_err(|e| {
+                t!(
+                    "launch-error-asset-index",
+                    "Failed to verify asset index: {e}",
+                    e = e
+                )
+            })?;
+
+            let tasks = instance.download_tasks(&metadata, &asset_index, &dirs);
+            let tasks = instance.check_integrity(tasks);
+            download::download_all(
+                &client,
+                &bulk_client,
+                tasks,
+                global_config.download_source,
+                global_config.max_concurrent_downloads,
+                None,
+            )
+            .await
+            .map_err(|e| {
+                t!(
+                    "launch-error-resources",
+                    "Failed to verify resources: {e}",
+                    e = e
+                )
+            })?;
+
+            Some(asset_index)
+        };
 
         // Extract native libraries and prepare legacy asset mappings.
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::PreparingRuntime));
@@ -456,9 +482,9 @@ impl HomePage {
         };
 
         tokio::task::spawn_blocking(move || -> acl_core::Result<()> {
-            inst_clone.prepare_runtime(&metadata_clone, &asset_index, &dirs_clone)?;
-            if auto_lang {
-                inst_clone.ensure_language(language, &asset_index);
+            inst_clone.prepare_runtime(&metadata_clone, asset_index.as_ref(), &dirs_clone)?;
+            if auto_lang && let Some(asset_index) = asset_index.as_ref() {
+                inst_clone.ensure_language(language, asset_index);
             }
             Ok(())
         })

@@ -440,8 +440,10 @@ pub fn select_java(
         global_config.default_java.as_ref()
     };
 
+    let skip_java_check = instance.config.skip_java_compatibility_check;
+
     if let Some(java) = preferred_java
-        && java.info.major_version >= required_major
+        && (skip_java_check || java.info.major_version >= required_major)
     {
         info!(
             "Selected preferred Java runtime {} at {}",
@@ -487,6 +489,10 @@ pub fn select_java(
             compatible.path.display()
         );
 
+        if skip_java_check {
+            return Ok(JavaSelection::Matched(compatible.clone()));
+        }
+
         return Ok(JavaSelection::Fallback {
             required_major,
             java: compatible.clone(),
@@ -498,12 +504,22 @@ pub fn select_java(
         required_major
     );
 
-    // No suitable Java found; find the highest version to return an error.
+    // No suitable Java found; find the highest version.
+    // If skip_java_check is enabled, use this version directly.
     let best_incompatible = global_config
         .java_list
         .iter()
         .max_by_key(|j| j.info.major_version)
         .ok_or(CoreError::JavaNotFound)?;
+
+    if skip_java_check {
+        warn!(
+            "Skipping Java compatibility check; using Java {} at {}",
+            best_incompatible.info.major_version,
+            best_incompatible.path.display()
+        );
+        return Ok(JavaSelection::Matched(best_incompatible.clone()));
+    }
 
     Err(CoreError::JavaVersionMismatch {
         required_major,
@@ -1219,6 +1235,101 @@ mod tests {
         let selected = select_java(&instance, &global_config, &metadata)
             .expect("should default to Java 8 requirement");
         assert_eq!(selected, JavaSelection::Matched(java8));
+    }
+
+    #[test]
+    fn test_select_java_skip_compatibility_preferred() {
+        let metadata = mock_version_metadata("1.21", false, Some(21));
+
+        // 1. custom_settings = true: incompatible instance Java is accepted directly
+        let mut custom_instance = mock_instance("inst_custom");
+        custom_instance.config.custom_settings = true;
+        custom_instance.config.skip_java_compatibility_check = true;
+        let inst_java8 = mock_java("/mock/instance/java8", 8);
+        custom_instance.config.java = Some(inst_java8.clone());
+
+        let global_config = LauncherConfig {
+            default_java: Some(mock_java("/mock/default/java21", 21)),
+            java_list: vec![mock_java("/mock/discovered/java21", 21)],
+            ..Default::default()
+        };
+
+        let selected = select_java(&custom_instance, &global_config, &metadata)
+            .expect("should accept incompatible preferred instance Java when check is skipped");
+        assert_eq!(selected, JavaSelection::Matched(inst_java8));
+
+        // 2. custom_settings = false: incompatible global default Java is accepted directly
+        let mut global_instance = mock_instance("inst_global");
+        global_instance.config.custom_settings = false;
+        global_instance.config.skip_java_compatibility_check = true;
+        let default_java11 = mock_java("/mock/default/java11", 11);
+        let global_with_old_default = LauncherConfig {
+            default_java: Some(default_java11.clone()),
+            java_list: vec![mock_java("/mock/discovered/java21", 21)],
+            ..Default::default()
+        };
+
+        let selected = select_java(&global_instance, &global_with_old_default, &metadata)
+            .expect("should accept incompatible global default Java when check is skipped");
+        assert_eq!(selected, JavaSelection::Matched(default_java11));
+    }
+
+    #[test]
+    fn test_select_java_skip_compatibility_higher_returns_matched() {
+        let mut instance = mock_instance("inst");
+        instance.config.skip_java_compatibility_check = true;
+
+        let java21 = mock_java("/mock/discovered/java21", 21);
+        let java22 = mock_java("/mock/discovered/java22", 22);
+        let global_config = LauncherConfig {
+            java_list: vec![
+                mock_java("/mock/discovered/java8", 8),
+                java22,
+                java21.clone(),
+            ],
+            ..Default::default()
+        };
+
+        let metadata = mock_version_metadata("1.20", false, Some(17));
+
+        let selected = select_java(&instance, &global_config, &metadata)
+            .expect("should return Matched instead of Fallback when check is skipped");
+        assert_eq!(selected, JavaSelection::Matched(java21));
+    }
+
+    #[test]
+    fn test_select_java_skip_compatibility_incompatible_returns_highest() {
+        let mut instance = mock_instance("inst");
+        instance.config.skip_java_compatibility_check = true;
+
+        let java17 = mock_java("/mock/discovered/java17", 17);
+        let global_config = LauncherConfig {
+            java_list: vec![
+                mock_java("/mock/discovered/java8", 8),
+                java17.clone(),
+                mock_java("/mock/discovered/java11", 11),
+            ],
+            ..Default::default()
+        };
+
+        let metadata = mock_version_metadata("1.21", false, Some(21));
+
+        let selected = select_java(&instance, &global_config, &metadata)
+            .expect("should select highest incompatible Java when check is skipped");
+        assert_eq!(selected, JavaSelection::Matched(java17));
+    }
+
+    #[test]
+    fn test_select_java_skip_compatibility_empty_list_still_not_found() {
+        let mut instance = mock_instance("inst");
+        instance.config.skip_java_compatibility_check = true;
+
+        let global_config = LauncherConfig::default();
+        let metadata = mock_version_metadata("1.21", false, Some(21));
+
+        let err = select_java(&instance, &global_config, &metadata)
+            .expect_err("should still fail with JavaNotFound when no Java exists");
+        assert!(matches!(err, CoreError::JavaNotFound));
     }
 
     #[test]

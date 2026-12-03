@@ -479,6 +479,8 @@ instance-list-error-remove-instance = 移除实例失败：{ $err }
 instance-list-error-select-instance = 选择实例失败：{ $err }
 # Source: Settings
 instance-navigation-page-settings = 设置
+# Source: Advanced
+instance-settings-advanced-title = 高级
 # Source: Base
 instance-settings-base-title = 基础
 # Source: Instance-Specific Settings
@@ -491,6 +493,14 @@ instance-settings-extra-jvm-args-title = 额外 JVM 参数
 instance-settings-name-title = 实例名称
 # Source: None
 instance-settings-none = 无
+# Source: Skip checking and redownloading game files before launch
+instance-settings-skip-integrity-subtitle = 启动前跳过检查并重新下载游戏文件
+# Source: Skip Integrity Check
+instance-settings-skip-integrity-title = 跳过资源完整性检查
+# Source: Allow launching with a Java version that does not match the game requirement
+instance-settings-skip-java-compat-subtitle = 允许使用与游戏要求不匹配的 Java 版本启动
+# Source: Skip Java Compatibility Check
+instance-settings-skip-java-compat-title = 跳过 Java 兼容性检查
 # Source: Game Version
 instance-settings-version-title = 游戏版本
 # Source: Back

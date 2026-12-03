@@ -82,6 +82,19 @@ impl AssetIndex {
         .await
     }
 
+    /// Load from local only, without network access or SHA1 verification.
+    pub fn load_local(index_id: &str, assets_dir: &Path) -> Result<Self> {
+        let path = assets_dir
+            .join("indexes")
+            .join(format!("{}.json", index_id));
+
+        let bytes = fs::read(&path).map_err(|source| MinecraftError::Io { path, source })?;
+
+        let assets = serde_json::from_slice::<Self>(&bytes)?;
+
+        Ok(assets)
+    }
+
     /// Reconstruct virtual or resource-mapped assets for legacy Minecraft versions using links.
     pub fn reconstruct_legacy_assets(
         &self,
@@ -291,6 +304,52 @@ mod tests {
 
         let index = result.expect("fetch_and_verify should read from cached file");
         assert!(index.objects.is_empty());
+    }
+
+    #[test]
+    fn test_asset_index_load_local_success_and_errors() {
+        let temp = TempDirGuard::create_in_temp("asset_index_load_local")
+            .expect("failed to create temp test dir");
+        let indexes_dir = temp.path().join("indexes");
+        std::fs::create_dir_all(&indexes_dir).expect("failed to create indexes dir");
+
+        // 1. Valid local index JSON loads successfully
+        let valid_json = r#"{
+            "objects": {
+                "icons/icon_16x16.png": {
+                    "hash": "bdf48ef6b5d0d23ebb4f8a6179d4a1bfab1a9598",
+                    "size": 3665
+                }
+            },
+            "map_to_resources": true,
+            "virtual": true
+        }"#;
+        std::fs::write(indexes_dir.join("1.21.json"), valid_json)
+            .expect("failed to write valid index json");
+
+        let loaded = AssetIndex::load_local("1.21", temp.path())
+            .expect("load_local should read valid cached asset index");
+        assert!(loaded.map_to_resources);
+        assert!(loaded.is_virtual);
+        assert_eq!(loaded.objects.len(), 1);
+        let icon = loaded
+            .objects
+            .get("icons/icon_16x16.png")
+            .expect("icon object should exist");
+        assert_eq!(icon.hash, "bdf48ef6b5d0d23ebb4f8a6179d4a1bfab1a9598");
+        assert_eq!(icon.size, 3665);
+
+        // 2. Missing index file returns MinecraftError::Io
+        let missing_err = AssetIndex::load_local("missing", temp.path())
+            .expect_err("missing index file should fail");
+        assert!(matches!(missing_err, MinecraftError::Io { .. }));
+
+        // 3. Corrupted index JSON returns MinecraftError::Json
+        std::fs::write(indexes_dir.join("corrupt.json"), "{ invalid json")
+            .expect("failed to write corrupt index json");
+        let parse_err = AssetIndex::load_local("corrupt", temp.path())
+            .expect_err("corrupt index json should fail");
+        assert!(matches!(parse_err, MinecraftError::Json(_)));
     }
 
     #[test]

@@ -41,6 +41,8 @@ pub enum InstanceSettingsInput {
     SetFullscreen(bool),
     SetAutoGameLanguage(bool),
     SetAutoMemory(bool),
+    SetSkipJavaCompatCheck(bool),
+    SetSkipIntegrityCheck(bool),
     Refresh,
 }
 
@@ -227,6 +229,46 @@ impl InstanceSettings {
                 true
             }
         };
+        if changed {
+            self.save_config(sender);
+        }
+    }
+
+    fn get_instance_setting<T: Default>(&self, field: impl FnOnce(&InstanceConfig) -> T) -> T {
+        let Some(current) = self.current.as_deref() else {
+            return T::default();
+        };
+        self.instances
+            .read()
+            .instance(current)
+            .map(|ins| field(&ins.config))
+            .unwrap_or_default()
+    }
+
+    fn set_instance_setting<T: PartialEq>(
+        &self,
+        val: T,
+        field: impl FnOnce(&mut InstanceConfig) -> &mut T,
+        sender: &ComponentSender<Self>,
+    ) {
+        let Some(current) = self.current.as_deref() else {
+            return;
+        };
+
+        let changed = {
+            let mut instances = self.instances.write();
+            let Some(ins) = instances.instance_mut(current) else {
+                return;
+            };
+            let slot = field(&mut ins.config);
+            if *slot == val {
+                false
+            } else {
+                *slot = val;
+                true
+            }
+        };
+
         if changed {
             self.save_config(sender);
         }
@@ -492,6 +534,57 @@ impl SimpleComponent for InstanceSettings {
                     },
                 },
             },
+
+            adw::PreferencesGroup {
+                #[watch]
+                set_title: &t!("instance-settings-advanced-title", "Advanced"),
+
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!(
+                        "instance-settings-skip-integrity-title",
+                        "Skip Integrity Check"
+                    ),
+
+                    #[watch]
+                    set_subtitle: &t!(
+                        "instance-settings-skip-integrity-subtitle",
+                        "Skip checking and redownloading game files before launch"
+                    ),
+
+                    #[watch]
+                    set_active: model.get_instance_setting(|i| i.skip_integrity_check),
+
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(InstanceSettingsInput::SetSkipIntegrityCheck(row.is_active()));
+                    },
+
+                },
+
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!(
+                        "instance-settings-skip-java-compat-title",
+                        "Skip Java Compatibility Check"
+                    ),
+
+                    #[watch]
+                    set_subtitle: &t!(
+                        "instance-settings-skip-java-compat-subtitle",
+                        "Allow launching with a Java version that does not match the game requirement"
+                    ),
+
+                    #[watch]
+                    set_active: model.get_instance_setting(|i| i.skip_java_compatibility_check),
+
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(InstanceSettingsInput::SetSkipJavaCompatCheck(row.is_active()));
+                    },
+
+                },
+
+            },
+
         }
     }
 
@@ -702,6 +795,16 @@ impl SimpleComponent for InstanceSettings {
             }
             InstanceSettingsInput::SetAutoMemory(val) => {
                 self.set_override(val, |g| g.auto_memory, |i| &mut i.auto_memory, &sender);
+            }
+            InstanceSettingsInput::SetSkipIntegrityCheck(val) => {
+                self.set_instance_setting(val, |ins| &mut ins.skip_integrity_check, &sender);
+            }
+            InstanceSettingsInput::SetSkipJavaCompatCheck(val) => {
+                self.set_instance_setting(
+                    val,
+                    |ins| &mut ins.skip_java_compatibility_check,
+                    &sender,
+                );
             }
         }
     }
