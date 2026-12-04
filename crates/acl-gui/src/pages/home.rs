@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use acl_auth::microsoft::{MicrosoftAuth, microsoft_client_id};
 use acl_auth::{Account, AccountStore, AccountType, CredentialStore};
+use acl_core::crash::{CrashContext, ExitReason};
 use acl_core::java::ManagedJavaVersion;
 use acl_core::launch::{JavaSelection, LaunchCommand};
 use acl_core::manager::InstanceManager;
@@ -147,6 +148,7 @@ pub enum HomeOutput {
         launch_after: bool,
     },
     OpenJavaDownload,
+    GameCrashed(Box<CrashContext>),
 }
 
 #[derive(Debug)]
@@ -170,14 +172,15 @@ pub enum HomeCmdOutput {
     },
     StageChanged(LaunchStage),
     LaunchFinished(Result<String, LaunchError>),
-    GameExited {
+    GameWaitFailed {
         id: String,
         name: String,
-        status: std::io::Result<std::process::ExitStatus>,
+        error: String,
     },
     ManualDownloadsRequired(String),
     ShowToast(String),
     ManualCheckPassed,
+    GameCrashed(Box<CrashContext>),
 }
 
 pub struct HomePage {
@@ -534,20 +537,53 @@ impl HomePage {
         })?;
 
         // A background standalone task monitors the process exit.
+        let pid = process.id;
         let inst_name = instance.config.name.clone();
         let inst_id = instance.id().to_owned();
         let out_bg = out.clone();
+        let game_version = instance.config.game_version.clone();
+        let mod_loader = instance.config.mod_loader;
+        let mod_loader_version = instance.config.mod_loader_version.clone();
+        let game_dir = instance.game_dir().to_path_buf();
+        let launcher_logs_dir = dirs.logs_dir();
+        let java_version = java.info.version.clone();
+        let max_memory_mb = cmd.max_memory_mb;
 
         let (exit_tx, exit_rx) = tokio::sync::oneshot::channel::<()>();
 
         tokio::spawn(async move {
             let status = process.wait().await;
             let _ = exit_tx.send(());
-            let _ = out_bg.send(HomeCmdOutput::GameExited {
-                id: inst_id,
-                name: inst_name,
-                status,
-            });
+
+            match status {
+                Err(err) => {
+                    let _ = out_bg.send(HomeCmdOutput::GameWaitFailed {
+                        id: inst_id,
+                        name: inst_name,
+                        error: err.to_string(),
+                    });
+                }
+                Ok(status) => {
+                    if let Some(exit_reason) = ExitReason::from_status(status) {
+                        let ctx = CrashContext {
+                            instance_id: inst_id,
+                            instance_name: inst_name,
+                            game_version,
+                            mod_loader,
+                            mod_loader_version,
+                            game_dir,
+                            launcher_logs_dir,
+                            spawn_time,
+                            pid,
+                            java_version,
+                            max_memory_mb,
+                            exit_reason,
+                        };
+
+                        let _ = out_bg.send(HomeCmdOutput::GameCrashed(Box::new(ctx)));
+                    }
+                }
+            }
         });
 
         // Wait for the game window to appear.
@@ -1219,50 +1255,26 @@ impl Component for HomePage {
                     }
                 }
             }
-            HomeCmdOutput::GameExited { id, name, status } => match status {
-                Ok(s) => {
-                    if !s.success() {
-                        if let Some(ins) = self
-                            .mgr
-                            .write()
-                            .instances
-                            .iter_mut()
-                            .find(|ins| ins.id() == id.as_str())
-                        {
-                            ins.mark_game_abnormal();
-                        }
-                        error!("Instance \"{name}\" exited with code {:?}", s.code());
-                        let msg = t!(
-                            "launch-error-instance-exit-abnormal",
-                            "Instance \"{name}\" exited with code {code}",
-                            name = name,
-                            code = s.code().unwrap_or_default()
-                        );
-
-                        let _ = sender.output(HomeOutput::ShowToast(msg));
-                    }
+            HomeCmdOutput::GameWaitFailed { id, name, error } => {
+                if let Some(ins) = self
+                    .mgr
+                    .write()
+                    .instances
+                    .iter_mut()
+                    .find(|ins| ins.id() == id.as_str())
+                {
+                    ins.mark_game_abnormal();
                 }
-                Err(err) => {
-                    if let Some(ins) = self
-                        .mgr
-                        .write()
-                        .instances
-                        .iter_mut()
-                        .find(|ins| ins.id() == id.as_str())
-                    {
-                        ins.mark_game_abnormal();
-                    }
 
-                    error!("Error waiting for instance \"{name}\": {err}");
-                    let msg = t!(
-                        "launch-error-wait-instance",
-                        "Error waiting for instance \"{name}\": {err}",
-                        name = name,
-                        err = err
-                    );
-                    let _ = sender.output(HomeOutput::ShowToast(msg));
-                }
-            },
+                error!("Error waiting for instance \"{name}\": {error}");
+                let msg = t!(
+                    "launch-error-wait-instance",
+                    "Error waiting for instance \"{name}\": {err}",
+                    name = name,
+                    err = error
+                );
+                let _ = sender.output(HomeOutput::ShowToast(msg));
+            }
             HomeCmdOutput::UpdateProfile {
                 uuid,
                 username,
@@ -1316,6 +1328,17 @@ impl Component for HomePage {
             }
             HomeCmdOutput::ShowToast(m) => {
                 let _ = sender.output(HomeOutput::ShowToast(m));
+            }
+            HomeCmdOutput::GameCrashed(ctx) => {
+                if let Some(ins) = self.mgr.write().instance_mut(&ctx.instance_id) {
+                    ins.mark_game_abnormal();
+                }
+                error!(
+                    "Instance \"{}\" exited abnormally: {}",
+                    ctx.instance_name, ctx.exit_reason
+                );
+
+                let _ = sender.output(HomeOutput::GameCrashed(ctx));
             }
         }
     }
@@ -1489,6 +1512,38 @@ mod tests {
         assert_eq!(
             format!("{manual:?}"),
             "OpenManualDownloads { instance_id: \"inst_1\", launch_after: true }"
+        );
+
+        let crash_ctx = CrashContext {
+            instance_id: "inst_1".to_string(),
+            instance_name: "Test Instance".to_string(),
+            game_version: "1.21.1".to_string(),
+            mod_loader: acl_core::ModLoader::Vanilla,
+            mod_loader_version: None,
+            game_dir: std::path::PathBuf::from("/mock/game"),
+            launcher_logs_dir: std::path::PathBuf::from("/mock/logs"),
+            spawn_time: std::time::UNIX_EPOCH,
+            pid: Some(42),
+            java_version: "21.0.1".to_string(),
+            max_memory_mb: 4096,
+            exit_reason: ExitReason::Code(1),
+        };
+        let crashed = HomeOutput::GameCrashed(Box::new(crash_ctx.clone()));
+        let crashed_dbg = format!("{crashed:?}");
+        assert!(crashed_dbg.starts_with("GameCrashed("));
+        assert!(crashed_dbg.contains("inst_1"));
+
+        let cmd_crashed = HomeCmdOutput::GameCrashed(Box::new(crash_ctx));
+        assert!(format!("{cmd_crashed:?}").starts_with("GameCrashed("));
+
+        let wait_failed = HomeCmdOutput::GameWaitFailed {
+            id: "inst_1".to_string(),
+            name: "Test Instance".to_string(),
+            error: "waitpid failed".to_string(),
+        };
+        assert_eq!(
+            format!("{wait_failed:?}"),
+            "GameWaitFailed { id: \"inst_1\", name: \"Test Instance\", error: \"waitpid failed\" }"
         );
     }
 

@@ -88,6 +88,13 @@ pub enum CoreError {
 
     #[error("Failed to find mod {name}")]
     ModNotFound { name: String },
+
+    #[error("Zip archive error at path '{path}': {source}")]
+    Zip {
+        path: PathBuf,
+        #[source]
+        source: zip::result::ZipError,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
@@ -265,5 +272,17 @@ mod tests {
             name: "missing.jar".to_string(),
         };
         assert_eq!(not_found.to_string(), "Failed to find mod missing.jar");
+    }
+
+    #[test]
+    fn test_zip_error_display() {
+        let zip_err = CoreError::Zip {
+            path: PathBuf::from("/tmp/crash.zip"),
+            source: zip::result::ZipError::FileNotFound,
+        };
+        assert_eq!(
+            zip_err.to_string(),
+            "Zip archive error at path '/tmp/crash.zip': specified file not found in archive"
+        );
     }
 }

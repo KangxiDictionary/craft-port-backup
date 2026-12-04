@@ -24,3 +24,4 @@ hex = { workspace = true }
 parking_lot = { workspace = true }
 flate2 = { workspace = true }
 tar = { workspace = true }
+zip = { workspace = true }

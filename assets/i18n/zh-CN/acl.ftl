@@ -165,6 +165,40 @@ core-error-project-dirs-unavailable = 无法确定标准应用目录
 core-error-system-time = 系统时钟错误：{ $arg0 }
 # Source: Unsupported CPU architecture: { $arch }
 core-error-unsupported-architecture = 不支持的 CPU 架构：{ $arch }
+# Source: Zip archive error at path '{ $path }': { $source }
+core-error-zip = 路径 '{ $path }' 处的 Zip 归档错误：{ $source }
+# Source: Close
+crash-dialog-button-close = 关闭
+# Source: Export Logs…
+crash-dialog-button-export-logs = 导出日志…
+# Source: Open Log
+crash-dialog-button-open-log = 打开日志
+# Source: Failed to open log: { $err }
+crash-dialog-error-open-log = 打开日志失败：{ $err }
+# Source: Failed to export crash logs: { $err }
+crash-dialog-export-failed = 导出崩溃日志失败：{ $err }
+# Source: ZIP Archives (*.zip)
+crash-dialog-export-filter = ZIP 压缩包 (*.zip)
+# Source: Crash logs exported successfully.
+crash-dialog-export-success = 崩溃日志已导出。
+# Source: Export Crash Logs
+crash-dialog-export-title = 导出崩溃日志
+# Source: Game Exited Abnormally
+crash-dialog-heading = 游戏异常退出
+# Source: If you need help from others, please export and send the logs instead of sending a screenshot of this window.
+crash-dialog-help-notice = 如果你要向他人求助，请导出并发送日志，而不是发送此窗口的截图。
+# Source: The process may have been killed by the system due to running out of memory.
+crash-dialog-sigkill-hint = 进程可能因内存不足而被系统强制终止。
+# Source: Game Crashed
+crash-dialog-window-title = 游戏异常退出
+# Source: Exit code { $code }
+crash-exit-code = 退出码 { $code }
+# Source: Terminated by signal { $signal }
+crash-exit-signal = 被信号 { $signal } 终止
+# Source: Terminated by signal { $signal } ({ $name })
+crash-exit-signal-named = 被信号 { $signal } ({ $name }) 终止
+# Source: Unknown exit status
+crash-exit-unknown = 未知退出状态
 # Source: Are you sure you want to delete instance "{ $name }"?
 delete-dialog-body = 确定要删除实例“{ $name }”吗？
 # Source: Cancel
@@ -665,8 +699,6 @@ launch-error-asset-index = 验证资源索引失败：{ $e }
 launch-error-build-command = 构建启动命令失败：{ $e }
 # Source: Client ID not set
 launch-error-client-id-empty = 未设置 Client ID
-# Source: Instance "{ $name }" exited with code { $code }
-launch-error-instance-exit-abnormal = 实例“{ $name }”异常退出，退出码：{ $code }
 # Source: Please select an instance first
 launch-error-instance-not-select = 请先选择一个实例
 # Source: Failed to load version metadata: { $e }

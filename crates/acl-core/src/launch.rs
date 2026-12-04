@@ -3,8 +3,9 @@
 
 use std::{
     collections::BTreeMap,
-    fs, io,
-    path::PathBuf,
+    fs::{self},
+    io,
+    path::{Path, PathBuf},
     process::{self, Stdio},
 };
 
@@ -57,6 +58,7 @@ pub struct LaunchCommand {
     pub main_class: String,
     pub game_args: Vec<String>,
     pub env_vars: BTreeMap<String, String>,
+    pub max_memory_mb: u32,
 }
 
 impl std::fmt::Debug for LaunchCommand {
@@ -83,6 +85,7 @@ impl std::fmt::Debug for LaunchCommand {
             .field("main_class", &self.main_class)
             .field("game_args", &sanitized_game_args)
             .field("env_vars", &self.env_vars.keys().collect::<Vec<_>>())
+            .field("max_memory_mb", &self.max_memory_mb)
             .finish()
     }
 }
@@ -355,7 +358,34 @@ impl LaunchCommand {
             main_class: metadata.main_class.clone(),
             game_args,
             env_vars,
+            max_memory_mb: max_mem,
         })
+    }
+
+    fn open_game_output_stdio(game_dir: &Path) -> (Stdio, Stdio) {
+        let logs_dir = game_dir.join("logs");
+        let output_path = logs_dir.join("game-output.log");
+
+        let result = fs::create_dir_all(&logs_dir).and_then(|()| {
+            let stdout_file = fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&output_path)?;
+            let stderr_file = stdout_file.try_clone()?;
+            Ok((Stdio::from(stdout_file), Stdio::from(stderr_file)))
+        });
+
+        match result {
+            Ok(stdio) => stdio,
+            Err(err) => {
+                warn!(
+                    "Failed to open game output log '{}', falling back to null stdio: {err}",
+                    output_path.display()
+                );
+                (Stdio::null(), Stdio::null())
+            }
+        }
     }
 
     pub async fn spawn(&self) -> Result<GameProcess> {
@@ -368,9 +398,13 @@ impl LaunchCommand {
             "Spawning Minecraft process using Java: {}",
             self.java_path.display()
         );
+
         debug!("Working directory: {}", self.game_dir.display());
         debug!("JVM arguments: {:?}", self.jvm_args);
         debug!("Main class: {}", self.main_class);
+
+        let (stdout, stderr) = Self::open_game_output_stdio(&self.game_dir);
+
         // don't print sensitive game arguments
         let child = tokio::process::Command::new(&self.java_path)
             .current_dir(&self.game_dir)
@@ -379,8 +413,8 @@ impl LaunchCommand {
             .arg(&self.main_class)
             .args(&self.game_args)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(stdout)
+            .stderr(stderr)
             .spawn()
             .map_err(|source| CoreError::ProcessSpawn {
                 java_path: self.java_path.clone(),
@@ -1352,6 +1386,7 @@ mod tests {
                 "SECRET_ENV_KEY".to_string(),
                 "super_secret_env_value".to_string(),
             )]),
+            max_memory_mb: 8096,
         };
 
         let debug_str = format!("{cmd:?}");
@@ -1675,6 +1710,101 @@ mod tests {
                 .filter(|arg| arg.as_str() == "--fullscreen")
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn test_launch_command_max_memory_mb_and_debug() {
+        let mut instance = mock_instance("mem_inst");
+        let global_config = LauncherConfig {
+            auto_memory: false,
+            min_memory_mb: 512,
+            max_memory_mb: 4096,
+            ..Default::default()
+        };
+        let dirs = LauncherDirs::with_paths(
+            PathBuf::from("/mock/config"),
+            PathBuf::from("/mock/data"),
+            PathBuf::from("/mock/cache"),
+        );
+        let metadata = mock_version_metadata("1.21.1", false, Some(21));
+        let account = Account::new_offline("Steve").expect("failed to create account");
+        let java = mock_java("/mock/java/bin/java", 21);
+
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global_config,
+            &dirs,
+            &metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert_eq!(cmd.max_memory_mb, 4096);
+        assert!(format!("{cmd:?}").contains("max_memory_mb: 4096"));
+
+        instance.config.custom_settings = true;
+        instance.config.max_memory_mb = Some(6144);
+        let cmd_custom = LaunchCommand::build(
+            &instance,
+            &global_config,
+            &dirs,
+            &metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build with custom memory should succeed");
+        assert_eq!(cmd_custom.max_memory_mb, 6144);
+        assert!(format!("{cmd_custom:?}").contains("max_memory_mb: 6144"));
+    }
+
+    #[test]
+    fn test_open_game_output_stdio_creates_truncates_and_falls_back() {
+        use acl_common::fs::TempDirGuard;
+
+        // 1. Creates logs/game-output.log when missing
+        let temp =
+            TempDirGuard::create_in_temp("acl-launch-output-stdio").expect("create temp dir");
+        let game_dir = temp.path().join("game");
+        fs::create_dir_all(&game_dir).expect("create game dir");
+
+        let output_path = game_dir.join("logs").join("game-output.log");
+        assert!(!output_path.exists());
+
+        let (stdout, stderr) = LaunchCommand::open_game_output_stdio(&game_dir);
+        drop((stdout, stderr));
+        assert!(output_path.is_file());
+        assert_eq!(
+            fs::metadata(&output_path).expect("metadata").len(),
+            0,
+            "newly created game-output.log should be empty"
+        );
+
+        // 2. Truncates existing content on subsequent launch
+        fs::write(&output_path, b"stale log from previous run").expect("write stale content");
+        assert!(fs::metadata(&output_path).expect("metadata").len() > 0);
+
+        let (stdout, stderr) = LaunchCommand::open_game_output_stdio(&game_dir);
+        drop((stdout, stderr));
+        assert_eq!(
+            fs::metadata(&output_path).expect("metadata").len(),
+            0,
+            "existing game-output.log should be truncated"
+        );
+
+        // 3. Falls back gracefully when `logs` is occupied by a regular file
+        let blocked_game_dir = temp.path().join("blocked");
+        fs::create_dir_all(&blocked_game_dir).expect("create blocked game dir");
+        let blocking_file = blocked_game_dir.join("logs");
+        fs::write(&blocking_file, b"not a directory").expect("create blocking file");
+
+        let (stdout, stderr) = LaunchCommand::open_game_output_stdio(&blocked_game_dir);
+        drop((stdout, stderr));
+        assert_eq!(
+            fs::read(&blocking_file).expect("read blocking file"),
+            b"not a directory"
         );
     }
 }

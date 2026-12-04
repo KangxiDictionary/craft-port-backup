@@ -28,7 +28,7 @@ use crate::{
     skin::SkinCache,
     t,
     widgets::{
-        about,
+        about, crash_dialog,
         ms_login::{MsLoginDialog, MsLoginInit, MsLoginInput, MsLoginOutput},
     },
 };
@@ -42,6 +42,7 @@ use relm4::{SharedState, prelude::*};
 use acl_auth::AccountStore;
 use acl_core::{
     Instance, LauncherConfig, LauncherDirs,
+    crash::CrashContext,
     java::{JavaInstallation, ManagedJavaVersion, download::JavaProvider},
     manager::InstanceManager,
     task::TaskManager,
@@ -227,6 +228,7 @@ pub enum AppMsg {
     JavaRemoved(PathBuf),
     OpenLogsFolder,
     ShowAbout,
+    GameCrashed(Box<CrashContext>),
     Refresh,
     Quit,
 }
@@ -534,6 +536,7 @@ impl SimpleComponent for AppModel {
                     launch_after,
                 },
                 HomeOutput::OpenJavaDownload => AppMsg::OpenJavaDownload,
+                HomeOutput::GameCrashed(ctx) => AppMsg::GameCrashed(ctx),
             });
         let instances_page = InstancesPage::builder()
             .launch(InstancesInit {
@@ -931,6 +934,9 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ShowAbout => {
                 about::show_about_dialog(&self.toast_overlay, &self.dirs);
+            }
+            AppMsg::GameCrashed(ctx) => {
+                crash_dialog::show_crash_dialog(&self.toast_overlay, *ctx);
             }
         }
     }

@@ -133,6 +133,12 @@ impl LocalizeError for acl_core::CoreError {
                 "Failed to find mod {name}",
                 name = name
             ),
+            Self::Zip { path, source } => crate::t!(
+                "core-error-zip",
+                "Zip archive error at path '{path}': {source}",
+                path = path,
+                source = source
+            ),
         }
     }
 }
