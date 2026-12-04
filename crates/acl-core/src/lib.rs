@@ -10,6 +10,7 @@ pub mod java;
 pub mod launch;
 pub mod manager;
 pub mod manual;
+pub mod mods;
 pub mod system;
 pub mod task;
 

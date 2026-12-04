@@ -2,21 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::path::Path;
+use std::str::FromStr;
 use std::sync::Arc;
 
-use acl_core::LauncherConfig;
 use acl_core::manager::InstanceManager;
+use acl_core::{LauncherConfig, ModLoader};
 use adw::prelude::*;
 use libadwaita::NavigationPage;
 use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent};
 use tracing::error;
 
+use crate::pages::instance_detail::mods::{ModsInit, ModsInput, ModsOutput, ModsPage};
 use crate::pages::instance_detail::settings::{
     InstanceSettings, InstanceSettingsInit, InstanceSettingsInput, InstanceSettingsOutput,
 };
 use crate::t;
 
+pub mod mods;
 pub mod settings;
 
 #[derive(Debug, Clone, Copy)]
@@ -35,18 +38,33 @@ pub enum FolderKind {
 pub enum NavPage {
     #[default]
     Settings,
+    Mods,
 }
 
 impl NavPage {
     fn as_str(self) -> &'static str {
         match self {
             Self::Settings => "settings",
+            Self::Mods => "mods",
         }
     }
 
     fn title(self) -> String {
         match self {
             Self::Settings => t!("instance-navigation-page-settings", "Settings"),
+            Self::Mods => t!("instance-navigation-page-mods", "Mods"),
+        }
+    }
+}
+
+impl FromStr for NavPage {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "settings" => Ok(Self::Settings),
+            "mods" => Ok(Self::Mods),
+            _ => Err(()),
         }
     }
 }
@@ -57,6 +75,7 @@ pub struct InstanceDetail {
     stack: adw::ViewStack,
     instances: Arc<SharedState<InstanceManager>>,
     settings: Controller<InstanceSettings>,
+    mods: Controller<ModsPage>,
 }
 
 impl InstanceDetail {
@@ -95,6 +114,19 @@ impl InstanceDetail {
 
         Ok(())
     }
+
+    fn show_import_mods(&self) -> bool {
+        if self.current_page != NavPage::Mods {
+            return false;
+        }
+        let Some(id) = self.current.as_deref() else {
+            return false;
+        };
+        self.instances
+            .read()
+            .instance(id)
+            .is_some_and(|ins| ins.config.mod_loader != ModLoader::Vanilla)
+    }
 }
 
 #[derive(Debug)]
@@ -102,6 +134,8 @@ pub enum InstanceDetailInput {
     ShowToast(String),
     SetCurrentInstance(String),
     OpenFolder(FolderKind),
+    Navigate(NavPage),
+    ImportMods,
     Refresh,
 }
 
@@ -165,13 +199,32 @@ impl SimpleComponent for InstanceDetail {
                 #[wrap(Some)]
                 set_child = &adw::ToolbarView {
 
-                    add_top_bar = &adw::HeaderBar {},
+                    add_top_bar = &adw::HeaderBar {
+                        pack_end = &gtk::Button {
+                            #[watch]
+                            set_visible: model.show_import_mods(),
+                            #[watch]
+                            set_tooltip_text: Some(&t!(
+                                "instance-mods-import-tooltip",
+                                "Import local mods (.jar, .jar.disabled)"
+                            )),
+                            connect_clicked => InstanceDetailInput::ImportMods,
+
+                            adw::ButtonContent {
+                                set_icon_name: "document-open-symbolic",
+                                #[watch]
+                                set_label: &t!("instance-mods-import", "Import"),
+                            },
+
+                        },
+                    },
 
                     #[wrap(Some)]
                     #[local_ref]
                     set_content = stack ->adw::ViewStack {
 
                         add_titled_with_icon: (model.settings.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), "emblem-system-symbolic"),
+                        add_titled_with_icon: (model.mods.widget(), Some(NavPage::Mods.as_str()), &NavPage::Mods.title(), "application-x-addon-symbolic"),
 
                         #[watch]
                         set_visible_child_name: model.current_page.as_str(),
@@ -313,7 +366,7 @@ impl SimpleComponent for InstanceDetail {
 
         let settings = InstanceSettings::builder()
             .launch(InstanceSettingsInit {
-                config: init.config,
+                config: Arc::clone(&init.config),
                 instances: Arc::clone(&init.instances),
             })
             .forward(sender.input_sender(), |msg| match msg {
@@ -322,17 +375,40 @@ impl SimpleComponent for InstanceDetail {
                 }
             });
 
+        let mods = ModsPage::builder()
+            .launch(ModsInit {
+                config: init.config,
+                instances: Arc::clone(&init.instances),
+            })
+            .forward(sender.input_sender(), |msg| match msg {
+                ModsOutput::ShowToast(message) => InstanceDetailInput::ShowToast(message),
+            });
+
         let model = Self {
             current_page: NavPage::Settings,
             current: None,
             stack: adw::ViewStack::new(),
             instances: init.instances,
             settings,
+            mods,
         };
 
         let stack = &model.stack;
 
         let widgets = view_output!();
+
+        model.stack.connect_visible_child_name_notify({
+            let sender = sender.clone();
+            let split_view = root.clone();
+            move |stack| {
+                if let Some(name) = stack.visible_child_name()
+                    && let Ok(page) = name.parse::<NavPage>()
+                {
+                    sender.input(InstanceDetailInput::Navigate(page));
+                }
+                split_view.set_show_content(true);
+            }
+        });
 
         ComponentParts { model, widgets }
     }
@@ -344,8 +420,10 @@ impl SimpleComponent for InstanceDetail {
             }
             InstanceDetailInput::SetCurrentInstance(id) => {
                 self.current = Some(id.clone());
+                self.current_page = NavPage::Settings;
                 self.settings
-                    .emit(InstanceSettingsInput::SetCurrentInstance(id));
+                    .emit(InstanceSettingsInput::SetCurrentInstance(id.clone()));
+                self.mods.emit(ModsInput::SetCurrentInstance(id));
             }
             InstanceDetailInput::OpenFolder(kind) => {
                 let Some(id) = self.current.as_deref() else {
@@ -375,7 +453,37 @@ impl SimpleComponent for InstanceDetail {
                 self.stack
                     .page(self.settings.widget())
                     .set_title(Some(&NavPage::Settings.title()));
+                self.stack
+                    .page(self.mods.widget())
+                    .set_title(Some(&NavPage::Mods.title()));
+            }
+            InstanceDetailInput::Navigate(page) => {
+                self.current_page = page;
+                if page == NavPage::Mods {
+                    self.mods.emit(ModsInput::Reload);
+                }
+            }
+            InstanceDetailInput::ImportMods => {
+                self.mods.emit(ModsInput::OpenImportDialog);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_nav_page_from_str_and_as_str() {
+        assert_eq!(NavPage::default(), NavPage::Settings);
+        assert_eq!(NavPage::Settings.as_str(), "settings");
+        assert_eq!(NavPage::Mods.as_str(), "mods");
+
+        assert_eq!("settings".parse::<NavPage>(), Ok(NavPage::Settings));
+        assert_eq!("mods".parse::<NavPage>(), Ok(NavPage::Mods));
+        assert_eq!("unknown".parse::<NavPage>(), Err(()));
+        assert_eq!("Mods".parse::<NavPage>(), Err(()));
+        assert_eq!("".parse::<NavPage>(), Err(()));
     }
 }

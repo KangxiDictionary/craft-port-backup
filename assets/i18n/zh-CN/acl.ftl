@@ -127,6 +127,8 @@ core-error-config-serialize = 序列化配置失败：{ $arg0 }
 core-error-instance-already-exists = 实例 '{ $id }' 已存在
 # Source: Instance '{ $id }' not found
 core-error-instance-not-found = 未找到实例 '{ $id }'
+# Source: Invalid filename: { $name }
+core-error-invalid-file-name = 无效的文件名：{ $name }
 # Source: Invalid instance id '{ $id }': { $reason }
 core-error-invalid-instance-id = 无效的实例 ID '{ $id }'：{ $reason }
 # Source: Invalid memory configuration: min { $min_mb } MB cannot exceed max { $max_mb } MB
@@ -151,6 +153,10 @@ core-error-join-paths = 拼接 classpath 条目失败：{ $arg0 }
 core-error-json = 解析 JSON 失败：{ $arg0 }
 # Source: Minecraft error: { $arg0 }
 core-error-minecraft = Minecraft 错误：{ $arg0 }
+# Source: Mod already exists in { $path }
+core-error-mod-already-exists = 模组已存在于 { $path }
+# Source: Failed to find mod { $name }
+core-error-mod-not-found = 未找到模组 { $name }
 # Source: Failed to spawn game process with Java '{ $java_path }': { $source }
 core-error-process-spawn = 使用 Java '{ $java_path }' 启动游戏进程失败：{ $source }
 # Source: Failed to determine standard application directories
@@ -485,6 +491,98 @@ instance-folder-shaderpacks = 光影包文件夹
 instance-list-error-remove-instance = 移除实例失败：{ $err }
 # Source: Failed to select instance: { $err }
 instance-list-error-select-instance = 选择实例失败：{ $err }
+# Source: Delete
+instance-mods-action-delete = 删除
+# Source: Deselect All
+instance-mods-action-deselect-all = 取消全选
+# Source: Disable
+instance-mods-action-disable = 禁用
+# Source: Enable
+instance-mods-action-enable = 启用
+# Source: Select All
+instance-mods-action-select-all = 全选
+# Source: Import Mods
+instance-mods-button-import = 导入模组
+# Source: Retry
+instance-mods-button-retry = 重试
+# Source: Are you sure you want to delete { $count } selected mods?
+instance-mods-delete-dialog-body-multiple = 确定要删除已选中的 { $count } 个模组吗？
+# Source: Are you sure you want to delete "{ $name }"?
+instance-mods-delete-dialog-body-single = 确定要删除“{ $name }”吗？
+# Source: Cancel
+instance-mods-delete-dialog-cancel = 取消
+# Source: Delete
+instance-mods-delete-dialog-confirm = 删除
+# Source: Delete Mods
+instance-mods-delete-dialog-heading = 删除模组
+# Source: Import .jar files or drag and drop them here to install mods
+instance-mods-empty-description = 导入 .jar 文件或拖拽到此处以安装模组
+# Source: No Mods Installed
+instance-mods-empty-title = 尚未安装模组
+# Source: Failed to Load Mods
+instance-mods-error-title = 加载模组失败
+# Source: All
+instance-mods-filter-all = 全部
+# Source: Disabled
+instance-mods-filter-disabled = 已禁用
+# Source: Enabled
+instance-mods-filter-enabled = 已启用
+# Source: Import
+instance-mods-import = 导入
+# Source: Import Mods
+instance-mods-import-dialog-title = 导入模组
+# Source: Mod Files (*.jar, *.jar.disabled)
+instance-mods-import-filter = 模组文件 (*.jar, *.jar.disabled)
+# Source: Import local mods (.jar, .jar.disabled)
+instance-mods-import-tooltip = 导入本地模组（.jar、.jar.disabled）
+# Source: Loading mods...
+instance-mods-loading = 正在加载模组...
+# Source: Try adjusting your search or filter
+instance-mods-no-match-description = 请尝试调整搜索词或筛选条件
+# Source: No Matching Mods
+instance-mods-no-match-title = 未找到匹配的模组
+# Source: Refresh mod list
+instance-mods-refresh-tooltip = 刷新模组列表
+# Source: Search mods...
+instance-mods-search-placeholder = 搜索模组...
+# Source: Select mods
+instance-mods-select-tooltip = 选择模组
+# Source: { $count } selected
+instance-mods-selected-count = 已选 { $count } 项
+# Source: Selected mods are already disabled
+instance-mods-toast-already-disabled = 所选模组均已处于禁用状态
+# Source: Selected mods are already enabled
+instance-mods-toast-already-enabled = 所选模组均已处于启用状态
+# Source: Failed to delete mods
+instance-mods-toast-delete-failed = 删除模组失败
+# Source: Deleted { $count } mods
+instance-mods-toast-deleted-count = 已删除 { $count } 个模组
+# Source: Deleted { $succeeded } mods, { $failed } failed
+instance-mods-toast-deleted-partial = 已删除 { $succeeded } 个模组，{ $failed } 个失败
+# Source: Disabled { $count } mods
+instance-mods-toast-disabled-count = 已禁用 { $count } 个模组
+# Source: Disabled { $succeeded } mods, { $failed } failed
+instance-mods-toast-disabled-partial = 已禁用 { $succeeded } 个模组，{ $failed } 个失败
+# Source: Enabled { $count } mods
+instance-mods-toast-enabled-count = 已启用 { $count } 个模组
+# Source: Enabled { $succeeded } mods, { $failed } failed
+instance-mods-toast-enabled-partial = 已启用 { $succeeded } 个模组，{ $failed } 个失败
+# Source: Failed to import mods
+instance-mods-toast-import-failed = 导入模组失败
+# Source: Skipped { $count } mods already in this instance
+instance-mods-toast-import-skipped = 已跳过 { $count } 个当前实例中已存在的模组
+# Source: Imported { $count } mods
+instance-mods-toast-imported-count = 已导入 { $count } 个模组
+# Source: Imported { $succeeded } mods, { $failed } failed
+instance-mods-toast-imported-partial = 已导入 { $succeeded } 个模组，{ $failed } 个失败
+# Source: Delete mod
+instance-mods-tooltip-delete = 删除模组
+# Source: Vanilla instances do not support mods. Use Fabric, Quilt, Forge, or NeoForge instead.
+instance-mods-unsupported-description = 原版实例不支持模组，请改用 Fabric、Quilt、Forge 或 NeoForge。
+# Source: Mods Not Supported
+instance-mods-unsupported-title = 不支持模组
+# Source: Mods
+instance-navigation-page-mods = 模组
 # Source: Settings
 instance-navigation-page-settings = 设置
 # Source: Advanced

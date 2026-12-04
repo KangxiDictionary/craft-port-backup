@@ -79,6 +79,15 @@ pub enum CoreError {
 
     #[error("Failed to extract Java archive: {reason}")]
     JavaExtractFailed { reason: String },
+
+    #[error("Invalid filename: {name}")]
+    InvalidFileName { name: String },
+
+    #[error("Mod already exists in {path}")]
+    ModAlreadyExists { path: PathBuf },
+
+    #[error("Failed to find mod {name}")]
+    ModNotFound { name: String },
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
@@ -238,5 +247,23 @@ mod tests {
                 .to_string()
                 .starts_with("Failed to parse JSON:")
         );
+    }
+
+    #[test]
+    fn test_mod_error_display() {
+        let invalid = CoreError::InvalidFileName {
+            name: "../bad.jar".to_string(),
+        };
+        assert_eq!(invalid.to_string(), "Invalid filename: ../bad.jar");
+
+        let exists = CoreError::ModAlreadyExists {
+            path: PathBuf::from("/mods/sodium.jar"),
+        };
+        assert_eq!(exists.to_string(), "Mod already exists in /mods/sodium.jar");
+
+        let not_found = CoreError::ModNotFound {
+            name: "missing.jar".to_string(),
+        };
+        assert_eq!(not_found.to_string(), "Failed to find mod missing.jar");
     }
 }

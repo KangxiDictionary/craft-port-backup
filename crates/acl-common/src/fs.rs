@@ -134,6 +134,25 @@ pub fn is_safe_link_target(entry_path: &Path, target: &Path, is_hard_link: bool)
     true
 }
 
+/// Validates that `name` is a safe single-component file name without path separators,
+/// traversal segments, or control characters.
+pub fn is_safe_filename(name: &str) -> bool {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        return false;
+    }
+
+    let mut components = Path::new(name).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +360,43 @@ mod tests {
             assert!(
                 !is_safe_link_target(Path::new(entry), Path::new(target), true),
                 "expected hardlink '{entry}' -> '{target}' to be unsafe"
+            );
+        }
+    }
+
+    #[test]
+    fn test_is_safe_filename() {
+        for valid in [
+            "sodium.jar",
+            "mod-1.0.0+mc1.21.jar.disabled",
+            "mod with spaces.jar",
+            ".hidden",
+            "模组.jar",
+        ] {
+            assert!(
+                is_safe_filename(valid),
+                "expected filename '{valid}' to be safe"
+            );
+        }
+
+        for invalid in [
+            "",
+            ".",
+            "..",
+            "a/b.jar",
+            r"a\b.jar",
+            "/etc/passwd",
+            "../escape.jar",
+            "bad\0name.jar",
+            "bad\nname.jar",
+            "bad\rname.jar",
+            "bad\tname.jar",
+            "bad\x1fname.jar",
+            "bad\x7fname.jar",
+        ] {
+            assert!(
+                !is_safe_filename(invalid),
+                "expected filename '{invalid:?}' to be unsafe"
             );
         }
     }

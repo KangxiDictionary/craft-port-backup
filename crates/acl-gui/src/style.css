@@ -23,3 +23,12 @@ image.project-icon {
 image.account-avatar {
     border-radius: 0px;
 }
+ /* Keep ModRow click targets covering the entire list row highlight area. */
+listview.mod-list > row {
+    padding: 0;
+}
+
+box.mod-row {
+    padding: 8px 12px;
+}
+

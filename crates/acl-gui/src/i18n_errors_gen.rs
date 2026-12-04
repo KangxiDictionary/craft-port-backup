@@ -118,6 +118,21 @@ impl LocalizeError for acl_core::CoreError {
                 "Failed to extract Java archive: {reason}",
                 reason = reason
             ),
+            Self::InvalidFileName { name } => crate::t!(
+                "core-error-invalid-file-name",
+                "Invalid filename: {name}",
+                name = name
+            ),
+            Self::ModAlreadyExists { path } => crate::t!(
+                "core-error-mod-already-exists",
+                "Mod already exists in {path}",
+                path = path
+            ),
+            Self::ModNotFound { name } => crate::t!(
+                "core-error-mod-not-found",
+                "Failed to find mod {name}",
+                name = name
+            ),
         }
     }
 }
