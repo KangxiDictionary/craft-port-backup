@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           craft-port
-Version:        0.1.1
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Native GNOME Minecraft launcher
 
@@ -59,6 +59,8 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/io.github.craftp
 %{_datadir}/icons/hicolor/scalable/apps/io.github.craftportapp.CraftPort.svg
 
 %changelog
+* Sat Dec 05 2026 zhenyan121 <104683324+zhenyan121@users.noreply.github.com> - 0.2.0-1
+- See release notes: https://github.com/craftportapp/craft-port/releases/tag/v0.2.0
 * Wed Dec 02 2026 zhenyan121 <104683324+zhenyan121@users.noreply.github.com> - 0.1.1-1
 - Add support for custom CurseForge API keys
 * Tue Dec 01 2026 zhenyan121 <104683324+zhenyan121@users.noreply.github.com> - 0.1.0-1

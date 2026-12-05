@@ -433,7 +433,7 @@ dependencies = [
 
 [[package]]
 name = "craftport-auth"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "craftport-common",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "craftport-common"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "hex",
  "iana-time-zone",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "craftport-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "craftport-auth",
  "craftport-common",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "craftport-gui"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "craftport-auth",
  "craftport-common",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "craftport-minecraft"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "craftport-common",
  "hex",
@@ -3956,7 +3956,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",

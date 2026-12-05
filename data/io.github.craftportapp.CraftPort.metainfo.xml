@@ -43,19 +43,19 @@
     <screenshots>
         <screenshot type="default">
             <caption>Home page in light mode</caption>
-            <image width="2512" height="1523">https://raw.githubusercontent.com/craftportapp/craft-port/main/docs/screenshots/home-light.png</image>
+            <image width="2520" height="1525">https://raw.githubusercontent.com/craftportapp/craft-port/main/docs/screenshots/home-light.png</image>
         </screenshot>
         <screenshot environment="gnome:dark">
             <caption>Home page in dark mode</caption>
-            <image width="2512" height="1523">https://raw.githubusercontent.com/craftportapp/craft-port/main/docs/screenshots/home-dark.png</image>
+            <image width="2520" height="1525">https://raw.githubusercontent.com/craftportapp/craft-port/main/docs/screenshots/home-dark.png</image>
         </screenshot>
         <screenshot>
             <caption>Download Center browsing Modrinth and CurseForge</caption>
-            <image width="2512" height="1523">https://raw.githubusercontent.com/craftportapp/craft-port/main/docs/screenshots/download.png</image>
+            <image width="2520" height="1525">https://raw.githubusercontent.com/craftportapp/craft-port/main/docs/screenshots/download.png</image>
         </screenshot>
         <screenshot>
             <caption>Isolated instance management</caption>
-            <image width="2512" height="1523">https://raw.githubusercontent.com/craftportapp/craft-port/main/docs/screenshots/instances.png</image>
+            <image width="2520" height="1525">https://raw.githubusercontent.com/craftportapp/craft-port/main/docs/screenshots/instances.png</image>
         </screenshot>
     </screenshots>
 
@@ -86,6 +86,12 @@
     <content_rating type="oars-1.1" />
 
     <releases>
+        <release version="0.2.0" date="2026-12-05">
+            <url type="details">https://github.com/craftportapp/craft-port/releases/tag/v0.2.0</url>
+            <description>
+                <p>Renamed to Craft Port with mod management, crash reporting, local modpack import, and system runtime options.</p>
+            </description>
+        </release>
         <release version="0.1.1" date="2026-12-02">
             <description>
                 <p>Added support for custom CurseForge API keys.</p>
