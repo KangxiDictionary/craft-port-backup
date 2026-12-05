@@ -117,6 +117,7 @@ Before building this project, make sure your environment meets the following req
 - **Rust**: latest stable toolchain (supporting `edition = "2024"`)
 - **GTK 4** (`>= 4.22`) and **libadwaita** (`>= 1.9`) development libraries
 - **GLib / libxml2 tools**: `glib-compile-resources` and `xmllint` (for compiling embedded icon resources)
+- **OpenSSL**: development libraries (for HTTPS/TLS)
 
 > **Note**  
 > Because ACL uses newer GTK 4.22 and libadwaita 1.9 APIs, older LTS distributions may not ship sufficiently recent versions in their default repositories.
@@ -124,20 +125,20 @@ Before building this project, make sure your environment meets the following req
 **Arch Linux:**
 
 ```bash
-sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita glib2-devel libxml2
+sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita glib2-devel openssl libxml2
 ```
 
 **Fedora (44+):**
 
 ```bash
-sudo dnf install -y gcc pkg-config gtk4-devel libadwaita-devel glib2-devel libxml2
+sudo dnf install -y gcc pkg-config gtk4-devel libadwaita-devel glib2-devel openssl-devel libxml2
 ```
 
 **Ubuntu (26.04+):**
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential pkg-config libgtk-4-dev libadwaita-1-dev libxml2-utils
+sudo apt-get install -y build-essential pkg-config libgtk-4-dev libadwaita-1-dev libssl-dev libxml2-utils
 ```
 
 ### 2. Build and Run

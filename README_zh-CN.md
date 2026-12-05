@@ -118,6 +118,7 @@ sudo dnf install ./adwaita-craft-launcher-*.rpm
 - **Rust**：最新稳定版工具链（支持 `edition = "2024"`）
 - **GTK 4**（`>= 4.22`）与 **libadwaita**（`>= 1.9`）开发库
 - **GLib / libxml2 工具**：`glib-compile-resources` 与 `xmllint`（用于编译内嵌图标资源）
+- **OpenSSL**：开发库（用于 HTTPS/TLS）
 
 > **注意**  
 > 由于 ACL 使用了较新的 GTK 4.22 和 libadwaita 1.9 API，较旧的 LTS 发行版默认软件源可能未提供足够新的版本。
@@ -125,20 +126,20 @@ sudo dnf install ./adwaita-craft-launcher-*.rpm
 **Arch Linux：**
 
 ```bash
-sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita glib2-devel libxml2
+sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita glib2-devel openssl libxml2
 ```
 
 **Fedora (44+)：**
 
 ```bash
-sudo dnf install -y gcc pkg-config gtk4-devel libadwaita-devel glib2-devel libxml2
+sudo dnf install -y gcc pkg-config gtk4-devel libadwaita-devel glib2-devel openssl-devel libxml2
 ```
 
 **Ubuntu (26.04+)：**
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential pkg-config libgtk-4-dev libadwaita-1-dev libxml2-utils
+sudo apt-get install -y build-essential pkg-config libgtk-4-dev libadwaita-1-dev libssl-dev libxml2-utils
 ```
 
 ### 2. 编译与运行

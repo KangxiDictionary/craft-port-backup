@@ -35,7 +35,7 @@ relm4-macros = "0.11.0"
 #Async & HTTP
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "sync", "time", "process", "io-util", "net"] }
 url = "2.5"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "http2", "gzip"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls", "http2", "gzip"] }
 
 # Serialization & Config
 serde = { version = "1", features = ["derive"] }

@@ -16,6 +16,7 @@ BuildRequires:  pkgconf-pkg-config
 BuildRequires:  gtk4-devel >= 4.22
 BuildRequires:  libadwaita-devel >= 1.9
 BuildRequires:  glib2-devel
+BuildRequires:  openssl-devel
 BuildRequires:  libxml2
 BuildRequires:  desktop-file-utils
 BuildRequires:  appstream

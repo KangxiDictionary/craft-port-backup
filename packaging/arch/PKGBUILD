@@ -12,6 +12,7 @@ depends=(
     'gtk4'
     'hicolor-icon-theme'
     'libadwaita'
+    'openssl'
     'org.freedesktop.secrets'
 )
 makedepends=(

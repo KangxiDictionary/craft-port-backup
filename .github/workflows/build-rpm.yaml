@@ -62,7 +62,7 @@ jobs:
         run: |
           dnf install -y \
             rpm-build rpmdevtools cargo rust gcc pkgconf-pkg-config \
-            gtk4-devel libadwaita-devel glib2-devel libxml2 \
+            gtk4-devel libadwaita-devel glib2-devel openssl-devel libxml2 \
             desktop-file-utils appstream tar gzip
 
       - name: Cache Cargo registry and target

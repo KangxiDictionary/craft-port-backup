@@ -33,7 +33,6 @@ jobs:
             libgtk-4-dev \
             libadwaita-1-dev \
             libssl-dev \
-            libsecret-1-dev \
             libxml2-utils
 
       - name: Install Rust

@@ -61,7 +61,7 @@ jobs:
         run: |
           pacman -Syu --noconfirm \
             base-devel rust cargo pkgconf gtk4 libadwaita \
-            glib2-devel libxml2 hicolor-icon-theme gnome-keyring tar
+            glib2-devel openssl libxml2 hicolor-icon-theme gnome-keyring tar
 
       - name: Cache Cargo registry and target
         uses: actions/cache@v4
