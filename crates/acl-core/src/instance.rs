@@ -113,6 +113,8 @@ pub struct InstanceConfig {
     pub skip_java_compatibility_check: bool,
     #[serde(default)]
     pub use_system_native_libs: Option<bool>,
+    #[serde(default)]
+    pub use_system_allocator: Option<bool>,
 }
 
 impl InstanceConfig {
@@ -819,6 +821,7 @@ mod tests {
         assert!(config.env_vars.is_empty());
         assert_eq!(config.version_type, None);
         assert_eq!(config.use_system_native_libs, None);
+        assert_eq!(config.use_system_allocator, None);
 
         let err = InstanceConfig::new("../invalid", "Invalid", "1.21");
         assert!(matches!(err, Err(CoreError::InvalidInstanceId { .. })));
@@ -885,6 +888,30 @@ game_version = "1.20.1"
         let legacy: InstanceConfig = toml::from_str(legacy_toml)
             .expect("legacy config without use_system_native_libs should parse");
         assert_eq!(legacy.use_system_native_libs, None);
+    }
+
+    #[test]
+    fn test_instance_config_use_system_allocator_toml_serde() {
+        for value in [None, Some(true), Some(false)] {
+            let mut config = InstanceConfig::new("allocator-inst", "Allocator Instance", "1.21.4")
+                .expect("should create config");
+            config.use_system_allocator = value;
+
+            let serialized = toml::to_string_pretty(&config).expect("should serialize config");
+            let deserialized: InstanceConfig =
+                toml::from_str(&serialized).expect("should deserialize config");
+            assert_eq!(deserialized.use_system_allocator, value);
+        }
+
+        // Legacy configs without `use_system_allocator` should default to `None`.
+        let legacy_toml = r#"
+id = "legacy-inst"
+name = "Legacy Instance"
+game_version = "1.20.1"
+"#;
+        let legacy: InstanceConfig = toml::from_str(legacy_toml)
+            .expect("legacy config without use_system_allocator should parse");
+        assert_eq!(legacy.use_system_allocator, None);
     }
 
     #[test]

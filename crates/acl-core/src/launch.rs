@@ -10,7 +10,10 @@ use std::{
 };
 
 use acl_auth::{Account, AccountType};
-use acl_common::platform::is_flatpak;
+use acl_common::{
+    lwjgl::{LwjglMajor, detect_lwjgl_major},
+    platform::is_flatpak,
+};
 use acl_minecraft::{VersionMetadata, VersionType};
 use tracing::{debug, info, warn};
 
@@ -107,6 +110,20 @@ impl LaunchCommand {
                 .unwrap_or(global_config.use_system_native_libs)
         } else {
             global_config.use_system_native_libs
+        }
+    }
+
+    pub fn should_use_system_allocator(
+        instance: &Instance,
+        global_config: &LauncherConfig,
+    ) -> bool {
+        if instance.config.custom_settings {
+            instance
+                .config
+                .use_system_allocator
+                .unwrap_or(global_config.use_system_allocator)
+        } else {
+            global_config.use_system_allocator
         }
     }
 
@@ -340,6 +357,20 @@ impl LaunchCommand {
             let applied = libs.apply_jvm_args(metadata, &mut jvm_args);
             using_system_glfw =
                 libs.get(NativeLibKind::Glfw).is_some() && applied.contains(&NativeLibKind::Glfw);
+        }
+
+        if Self::should_use_system_allocator(instance, global_config)
+            && detect_lwjgl_major(
+                metadata
+                    .active_libraries()
+                    .iter()
+                    .map(|lib| lib.name.as_str()),
+            ) == Some(LwjglMajor::V3)
+            && !jvm_args
+                .iter()
+                .any(|arg| arg.starts_with("-Dorg.lwjgl.system.allocator="))
+        {
+            jvm_args.push("-Dorg.lwjgl.system.allocator=system".to_string());
         }
 
         // Command-line arguments for the game.
@@ -642,8 +673,8 @@ mod tests {
     use super::*;
     use crate::java::{self, JavaInfo};
     use acl_minecraft::{
-        ArgumentEntry, Arguments, AssetIndexInfo, DownloadFile, JavaVersionInfo, VersionDownloads,
-        VersionMetadata, VersionType,
+        ArgumentEntry, Arguments, AssetIndexInfo, DownloadFile, JavaVersionInfo, Library, OsRule,
+        Rule, RuleAction, VersionDownloads, VersionMetadata, VersionType,
     };
     use std::path::{Path, PathBuf};
 
@@ -1906,6 +1937,278 @@ mod tests {
         assert_eq!(
             LaunchCommand::should_use_system_native_libs(&instance, &global),
             expected(true)
+        );
+    }
+
+    #[test]
+    fn test_should_use_system_allocator_precedence() {
+        let mut instance = mock_instance("allocator_inst");
+        let mut global = LauncherConfig {
+            use_system_allocator: false,
+            ..Default::default()
+        };
+
+        // 1. Default global false with custom_settings = false
+        assert!(!LaunchCommand::should_use_system_allocator(
+            &instance, &global
+        ));
+
+        // 2. Global true with custom_settings = false ignores instance Some(false)
+        global.use_system_allocator = true;
+        instance.config.custom_settings = false;
+        instance.config.use_system_allocator = Some(false);
+        assert!(LaunchCommand::should_use_system_allocator(
+            &instance, &global
+        ));
+
+        // 3. Global false with custom_settings = false ignores instance Some(true)
+        global.use_system_allocator = false;
+        instance.config.use_system_allocator = Some(true);
+        assert!(!LaunchCommand::should_use_system_allocator(
+            &instance, &global
+        ));
+
+        // 4. custom_settings = true with None falls back to global setting
+        instance.config.custom_settings = true;
+        instance.config.use_system_allocator = None;
+        assert!(!LaunchCommand::should_use_system_allocator(
+            &instance, &global
+        ));
+        global.use_system_allocator = true;
+        assert!(LaunchCommand::should_use_system_allocator(
+            &instance, &global
+        ));
+
+        // 5. custom_settings = true with explicit Some(false) / Some(true) overrides global
+        instance.config.use_system_allocator = Some(false);
+        assert!(!LaunchCommand::should_use_system_allocator(
+            &instance, &global
+        ));
+
+        global.use_system_allocator = false;
+        instance.config.use_system_allocator = Some(true);
+        assert!(LaunchCommand::should_use_system_allocator(
+            &instance, &global
+        ));
+    }
+
+    #[test]
+    fn test_launch_command_system_allocator_jvm_arg() {
+        fn mock_lib(name: &str, rules: Option<Vec<Rule>>) -> Library {
+            Library {
+                name: name.to_string(),
+                downloads: None,
+                url: None,
+                sha1: None,
+                size: None,
+                natives: None,
+                rules,
+                extract: None,
+            }
+        }
+
+        const ALLOCATOR_ARG: &str = "-Dorg.lwjgl.system.allocator=system";
+
+        let dirs = LauncherDirs::with_paths(
+            PathBuf::from("/mock/config"),
+            PathBuf::from("/mock/data"),
+            PathBuf::from("/mock/cache"),
+        );
+        let account = Account::new_offline("Steve").expect("failed to create account");
+        let java = mock_java("/mock/java/bin/java", 21);
+
+        let mut lwjgl3_metadata = mock_version_metadata("1.21.4", false, Some(21));
+        lwjgl3_metadata
+            .libraries
+            .push(mock_lib("org.lwjgl:lwjgl:3.3.3", None));
+
+        // 1. Disabled by default: does not inject even on LWJGL 3
+        let mut instance = mock_instance("alloc_inst");
+        let mut global = LauncherConfig {
+            auto_memory: false,
+            use_system_allocator: false,
+            ..Default::default()
+        };
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &lwjgl3_metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert!(!cmd.jvm_args.iter().any(|arg| arg == ALLOCATOR_ARG));
+
+        // 2. Enabled globally on LWJGL 3: injects -Dorg.lwjgl.system.allocator=system
+        global.use_system_allocator = true;
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &lwjgl3_metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert_eq!(
+            cmd.jvm_args
+                .iter()
+                .filter(|arg| arg.as_str() == ALLOCATOR_ARG)
+                .count(),
+            1
+        );
+
+        // 3. Enabled on LWJGL 2: does not inject
+        let mut lwjgl2_metadata = mock_version_metadata("1.12.2", true, Some(8));
+        lwjgl2_metadata.libraries.push(mock_lib(
+            "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209",
+            None,
+        ));
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &lwjgl2_metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert!(
+            !cmd.jvm_args
+                .iter()
+                .any(|arg| arg.starts_with("-Dorg.lwjgl.system.allocator="))
+        );
+
+        // 4. Enabled with no LWJGL library: does not inject
+        let no_lwjgl_metadata = mock_version_metadata("1.21.4", false, Some(21));
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &no_lwjgl_metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert!(
+            !cmd.jvm_args
+                .iter()
+                .any(|arg| arg.starts_with("-Dorg.lwjgl.system.allocator="))
+        );
+
+        // 5. Enabled with LWJGL 3 excluded by OS rules (Windows-only): does not inject on Linux
+        let mut windows_only_metadata = mock_version_metadata("1.21.4", false, Some(21));
+        windows_only_metadata.libraries.push(mock_lib(
+            "org.lwjgl:lwjgl:3.3.3",
+            Some(vec![Rule {
+                action: RuleAction::Allow,
+                os: Some(OsRule {
+                    name: Some("windows".to_string()),
+                    arch: None,
+                }),
+                features: None,
+            }]),
+        ));
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &windows_only_metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert!(
+            !cmd.jvm_args
+                .iter()
+                .any(|arg| arg.starts_with("-Dorg.lwjgl.system.allocator="))
+        );
+
+        // 6. Existing user override in extra_jvm_args is preserved without adding system allocator
+        instance.config.extra_jvm_args = vec!["-Dorg.lwjgl.system.allocator=jemalloc".to_string()];
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &lwjgl3_metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert_eq!(
+            cmd.jvm_args
+                .iter()
+                .filter(|arg| arg.starts_with("-Dorg.lwjgl.system.allocator="))
+                .cloned()
+                .collect::<Vec<_>>(),
+            vec!["-Dorg.lwjgl.system.allocator=jemalloc".to_string()]
+        );
+
+        // 7. Existing property in metadata JVM arguments is not duplicated
+        instance.config.extra_jvm_args.clear();
+        let mut metadata_with_allocator = lwjgl3_metadata.clone();
+        if let Some(args) = &mut metadata_with_allocator.arguments {
+            args.jvm
+                .push(ArgumentEntry::Simple(ALLOCATOR_ARG.to_string()));
+        }
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &metadata_with_allocator,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert_eq!(
+            cmd.jvm_args
+                .iter()
+                .filter(|arg| arg.as_str() == ALLOCATOR_ARG)
+                .count(),
+            1
+        );
+
+        // 8. Instance override with custom_settings = true overrides global setting
+        instance.config.custom_settings = true;
+        instance.config.use_system_allocator = Some(false);
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &lwjgl3_metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert!(!cmd.jvm_args.iter().any(|arg| arg == ALLOCATOR_ARG));
+
+        global.use_system_allocator = false;
+        instance.config.use_system_allocator = Some(true);
+        let cmd = LaunchCommand::build(
+            &instance,
+            &global,
+            &dirs,
+            &lwjgl3_metadata,
+            &account,
+            "0",
+            &java,
+        )
+        .expect("build should succeed");
+        assert_eq!(
+            cmd.jvm_args
+                .iter()
+                .filter(|arg| arg.as_str() == ALLOCATOR_ARG)
+                .count(),
+            1
         );
     }
 }

@@ -7,6 +7,7 @@ pub mod fs;
 pub mod hash;
 pub mod keyring;
 pub mod language;
+pub mod lwjgl;
 pub mod maven;
 pub mod platform;
 pub mod region;

@@ -66,6 +66,7 @@ pub enum SettingsInput {
     SetAutoGameLanguage(bool),
     SetAutoMemory(bool),
     SetUseSystemNativeLibs(bool),
+    SetUseSystemAllocator(bool),
     ImportJava,
     JavaImported(Result<JavaInstallation, String>),
     JavaScanned(Vec<JavaInstallation>),
@@ -348,6 +349,25 @@ impl SimpleComponent for SettingsPage {
 
                     connect_active_notify[sender] => move |row| {
                         sender.input(SettingsInput::SetUseSystemNativeLibs(row.is_active()));
+                    },
+                },
+
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!(
+                        "settings-graphics-system-allocator-title",
+                        "Use System Memory Allocator"
+                    ),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-graphics-system-allocator-subtitle",
+                        "Use the system memory allocator instead of bundled jemalloc (LWJGL 3+)"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().use_system_allocator,
+
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetUseSystemAllocator(row.is_active()));
                     },
                 },
 
@@ -867,6 +887,9 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetUseSystemNativeLibs(val) => {
                 self.update_field(val, |c| &mut c.use_system_native_libs, &sender);
+            }
+            SettingsInput::SetUseSystemAllocator(val) => {
+                self.update_field(val, |c| &mut c.use_system_allocator, &sender);
             }
         }
     }

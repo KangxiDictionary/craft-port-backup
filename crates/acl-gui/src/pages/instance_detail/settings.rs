@@ -45,6 +45,7 @@ pub enum InstanceSettingsInput {
     SetSkipJavaCompatCheck(bool),
     SetSkipIntegrityCheck(bool),
     SetUseSystemNativeLibs(bool),
+    SetUseSystemAllocator(bool),
     Refresh,
 }
 
@@ -535,6 +536,28 @@ impl SimpleComponent for InstanceSettings {
                     },
                 },
 
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!(
+                        "settings-graphics-system-allocator-title",
+                        "Use System Memory Allocator"
+                    ),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-graphics-system-allocator-subtitle",
+                        "Use the system memory allocator instead of bundled jemalloc (LWJGL 3+)"
+                    ),
+                    #[watch]
+                    set_active: model.resolve_settings(
+                        |g| g.use_system_allocator,
+                        |i| i.use_system_allocator,
+                    ),
+
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(InstanceSettingsInput::SetUseSystemAllocator(row.is_active()));
+                    },
+                },
+
                 add = &adw::EntryRow {
                     #[watch]
                     set_title: &t!("settings-graphics-env-vars-title", "Environment Variables"),
@@ -836,6 +859,14 @@ impl SimpleComponent for InstanceSettings {
                     val,
                     |g| g.use_system_native_libs,
                     |i| &mut i.use_system_native_libs,
+                    &sender,
+                );
+            }
+            InstanceSettingsInput::SetUseSystemAllocator(val) => {
+                self.set_override(
+                    val,
+                    |g| g.use_system_allocator,
+                    |i| &mut i.use_system_allocator,
                     &sender,
                 );
             }

@@ -53,6 +53,8 @@ pub struct LauncherConfig {
     pub auto_memory: bool,
     /// Use system native libraries
     pub use_system_native_libs: bool,
+    /// Uses the system memory allocator.
+    pub use_system_allocator: bool,
 }
 
 impl Default for LauncherConfig {
@@ -74,6 +76,7 @@ impl Default for LauncherConfig {
             auto_game_language: true,
             auto_memory: true,
             use_system_native_libs: false,
+            use_system_allocator: false,
         }
     }
 }
@@ -116,6 +119,7 @@ impl LauncherConfig {
             auto_game_language: true,
             auto_memory: true,
             use_system_native_libs: false,
+            use_system_allocator: false,
         }
     }
 
@@ -241,6 +245,7 @@ mod tests {
         assert!(config.auto_game_language);
         assert!(config.auto_memory);
         assert!(!config.use_system_native_libs);
+        assert!(!config.use_system_allocator);
     }
 
     #[test]
@@ -282,6 +287,7 @@ mod tests {
                     auto_game_language: !enable_offline,
                     auto_memory: !enable_offline,
                     use_system_native_libs: enable_offline,
+                    use_system_allocator: enable_offline,
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");
@@ -316,6 +322,7 @@ mod tests {
         assert!(config.auto_game_language);
         assert!(config.auto_memory);
         assert!(!config.use_system_native_libs);
+        assert!(!config.use_system_allocator);
     }
 
     #[test]
@@ -335,6 +342,7 @@ mod tests {
         assert!(config.auto_game_language);
         assert!(config.auto_memory);
         assert!(!config.use_system_native_libs);
+        assert!(!config.use_system_allocator);
         assert!((16..=64).contains(&config.max_concurrent_downloads));
         if acl_common::region::is_mainland_china() {
             assert_eq!(config.download_source, DownloadSource::Bmclapi);
