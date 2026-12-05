@@ -65,6 +65,7 @@ pub enum SettingsInput {
     SetFullscreen(bool),
     SetAutoGameLanguage(bool),
     SetAutoMemory(bool),
+    SetUseSystemNativeLibs(bool),
     ImportJava,
     JavaImported(Result<JavaInstallation, String>),
     JavaScanned(Vec<JavaInstallation>),
@@ -327,6 +328,26 @@ impl SimpleComponent for SettingsPage {
 
                     connect_active_notify[sender] => move |row| {
                         sender.input(SettingsInput::SetUseDiscreteGpu(row.is_active()));
+                    },
+                },
+
+                add = &adw::SwitchRow {
+                    set_visible: !is_flatpak(),
+                    #[watch]
+                    set_title: &t!(
+                        "settings-graphics-system-native-libs-title",
+                        "Use System Native Libraries"
+                    ),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-graphics-system-native-libs-subtitle",
+                        "Use system-installed GLFW, OpenAL, FreeType, and SDL3 when available"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().use_system_native_libs,
+
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetUseSystemNativeLibs(row.is_active()));
                     },
                 },
 
@@ -843,6 +864,9 @@ impl SimpleComponent for SettingsPage {
                         .map_err(|e| e.to_i18n());
                     sender_bg.input(SettingsInput::CurseForgeKeySaved(result));
                 });
+            }
+            SettingsInput::SetUseSystemNativeLibs(val) => {
+                self.update_field(val, |c| &mut c.use_system_native_libs, &sender);
             }
         }
     }

@@ -897,6 +897,10 @@ settings-graphics-env-vars-title = 环境变量
 settings-graphics-force-wayland-subtitle = 强制使用原生 Wayland（Minecraft 26.3+）
 # Source: Force Wayland
 settings-graphics-force-wayland-title = 强制 Wayland
+# Source: Use system-installed GLFW, OpenAL, FreeType, and SDL3 when available
+settings-graphics-system-native-libs-subtitle = 优先使用系统安装的 GLFW、OpenAL、FreeType 和 SDL3 原生库
+# Source: Use System Native Libraries
+settings-graphics-system-native-libs-title = 使用系统原生库
 # Source: Graphics & Environment
 settings-graphics-title = 图形与环境
 # Source: Auto-detect (Recommended)

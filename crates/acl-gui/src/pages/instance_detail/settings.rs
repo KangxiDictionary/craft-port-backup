@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use acl_common::platform::is_flatpak;
 use acl_common::string::{format_env_vars, format_shell_args, parse_env_vars, parse_shell_args};
 use acl_core::java::JavaInstallation;
 use acl_core::manager::InstanceManager;
@@ -43,6 +44,7 @@ pub enum InstanceSettingsInput {
     SetAutoMemory(bool),
     SetSkipJavaCompatCheck(bool),
     SetSkipIntegrityCheck(bool),
+    SetUseSystemNativeLibs(bool),
     Refresh,
 }
 
@@ -510,6 +512,29 @@ impl SimpleComponent for InstanceSettings {
                     },
                 },
 
+                add = &adw::SwitchRow {
+                    set_visible: !is_flatpak(),
+                    #[watch]
+                    set_title: &t!(
+                        "settings-graphics-system-native-libs-title",
+                        "Use System Native Libraries"
+                    ),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-graphics-system-native-libs-subtitle",
+                        "Use system-installed GLFW, OpenAL, FreeType, and SDL3 when available"
+                    ),
+                    #[watch]
+                    set_active: model.resolve_settings(
+                        |g| g.use_system_native_libs,
+                        |i| i.use_system_native_libs,
+                    ),
+
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(InstanceSettingsInput::SetUseSystemNativeLibs(row.is_active()));
+                    },
+                },
+
                 add = &adw::EntryRow {
                     #[watch]
                     set_title: &t!("settings-graphics-env-vars-title", "Environment Variables"),
@@ -803,6 +828,14 @@ impl SimpleComponent for InstanceSettings {
                 self.set_instance_setting(
                     val,
                     |ins| &mut ins.skip_java_compatibility_check,
+                    &sender,
+                );
+            }
+            InstanceSettingsInput::SetUseSystemNativeLibs(val) => {
+                self.set_override(
+                    val,
+                    |g| g.use_system_native_libs,
+                    |i| &mut i.use_system_native_libs,
                     &sender,
                 );
             }

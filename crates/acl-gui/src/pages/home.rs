@@ -13,6 +13,7 @@ use acl_core::crash::{CrashContext, ExitReason};
 use acl_core::java::ManagedJavaVersion;
 use acl_core::launch::{JavaSelection, LaunchCommand};
 use acl_core::manager::InstanceManager;
+use acl_core::native_libs::{NativeLibKind, SystemNativeLibs};
 use acl_core::{CoreError, LauncherConfig, LauncherDirs, launch};
 use acl_minecraft::{AssetIndex, download};
 use adw::prelude::*;
@@ -364,18 +365,6 @@ impl HomePage {
                 })?
         };
 
-        // Check whether this version is vulnerable to Minecraft2Shell
-        if let Some(version) = metadata.vulnerable_freetype_version() {
-            warn!(
-                "Instance '{}' uses unpatched org.lwjgl:lwjgl-freetype ({version}); avoid untrusted server resource packs",
-                instance.id()
-            );
-            let _ = out.send(HomeCmdOutput::ShowToast(t!(
-                "launch-warning-vulnerable-freetype",
-                "This version uses an unpatched FreeType library; avoid untrusted server resource packs"
-            )));
-        }
-
         // Validate and select a matching Java runtime.
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::CheckingJava));
 
@@ -484,28 +473,60 @@ impl HomePage {
             global_config.auto_game_language
         };
 
-        tokio::task::spawn_blocking(move || -> acl_core::Result<()> {
-            inst_clone.prepare_runtime(&metadata_clone, asset_index.as_ref(), &dirs_clone)?;
-            if auto_lang && let Some(asset_index) = asset_index.as_ref() {
-                inst_clone.ensure_language(language, asset_index);
-            }
-            Ok(())
-        })
-        .await
-        .map_err(|e| {
-            t!(
-                "launch-error-runtime-execution",
-                "Runtime task execution error: {e}",
-                e = e
-            )
-        })?
-        .map_err(|e| {
-            t!(
-                "launch-error-prepare-runtime",
-                "Failed to prepare runtime: {e}",
-                e = e
-            )
-        })?;
+        let is_64bit = java.info.is_64bit;
+
+        let use_system_libs =
+            LaunchCommand::should_use_system_native_libs(&instance, &global_config);
+
+        let system_libs =
+            tokio::task::spawn_blocking(move || -> acl_core::Result<Option<SystemNativeLibs>> {
+                inst_clone.prepare_runtime(&metadata_clone, asset_index.as_ref(), &dirs_clone)?;
+                if auto_lang && let Some(asset_index) = asset_index.as_ref() {
+                    inst_clone.ensure_language(language, asset_index);
+                }
+
+                let libs = if use_system_libs {
+                    let libs = SystemNativeLibs::detect(is_64bit);
+                    libs.apply_lwjgl2_overrides(&inst_clone.natives_dir(), is_64bit);
+                    Some(libs)
+                } else {
+                    None
+                };
+
+                Ok(libs)
+            })
+            .await
+            .map_err(|e| {
+                t!(
+                    "launch-error-runtime-execution",
+                    "Runtime task execution error: {e}",
+                    e = e
+                )
+            })?
+            .map_err(|e| {
+                t!(
+                    "launch-error-prepare-runtime",
+                    "Failed to prepare runtime: {e}",
+                    e = e
+                )
+            })?;
+
+        // Check whether this version is vulnerable to Minecraft2Shell
+        // Check only when system libraries are not used; assume system libraries are safe by default
+        let using_system_freetype = system_libs
+            .as_ref()
+            .is_some_and(|libs| libs.get(NativeLibKind::FreeType).is_some());
+
+        if !using_system_freetype && let Some(version) = metadata.vulnerable_freetype_version() {
+            warn!(
+                "Instance '{}' uses unpatched org.lwjgl:lwjgl-freetype ({version}); avoid untrusted server resource packs",
+                instance.id()
+            );
+            let _ = out.send(HomeCmdOutput::ShowToast(t!(
+                "launch-warning-vulnerable-freetype",
+                "This version uses an unpatched FreeType library; avoid untrusted server resource packs"
+            )));
+        }
 
         // Assemble the launch command and start the game process.
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::Launching));

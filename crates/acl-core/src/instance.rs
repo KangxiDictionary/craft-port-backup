@@ -111,6 +111,8 @@ pub struct InstanceConfig {
     /// Skip Java version compatibility checks when selecting a runtime
     #[serde(default)]
     pub skip_java_compatibility_check: bool,
+    #[serde(default)]
+    pub use_system_native_libs: Option<bool>,
 }
 
 impl InstanceConfig {
@@ -816,6 +818,7 @@ mod tests {
         assert_eq!(config.use_discrete_gpu, None);
         assert!(config.env_vars.is_empty());
         assert_eq!(config.version_type, None);
+        assert_eq!(config.use_system_native_libs, None);
 
         let err = InstanceConfig::new("../invalid", "Invalid", "1.21");
         assert!(matches!(err, Err(CoreError::InvalidInstanceId { .. })));
@@ -858,6 +861,30 @@ game_version = "1.20.1"
 version_type = "invalid"
 "#;
         assert!(toml::from_str::<InstanceConfig>(invalid_toml).is_err());
+    }
+
+    #[test]
+    fn test_instance_config_use_system_native_libs_toml_serde() {
+        for value in [None, Some(true), Some(false)] {
+            let mut config = InstanceConfig::new("native-inst", "Native Instance", "1.21.4")
+                .expect("should create config");
+            config.use_system_native_libs = value;
+
+            let serialized = toml::to_string_pretty(&config).expect("should serialize config");
+            let deserialized: InstanceConfig =
+                toml::from_str(&serialized).expect("should deserialize config");
+            assert_eq!(deserialized.use_system_native_libs, value);
+        }
+
+        // Legacy configs without `use_system_native_libs` should default to `None`.
+        let legacy_toml = r#"
+id = "legacy-inst"
+name = "Legacy Instance"
+game_version = "1.20.1"
+"#;
+        let legacy: InstanceConfig = toml::from_str(legacy_toml)
+            .expect("legacy config without use_system_native_libs should parse");
+        assert_eq!(legacy.use_system_native_libs, None);
     }
 
     #[test]

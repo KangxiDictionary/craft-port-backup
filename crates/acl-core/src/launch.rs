@@ -10,6 +10,7 @@ use std::{
 };
 
 use acl_auth::{Account, AccountType};
+use acl_common::platform::is_flatpak;
 use acl_minecraft::{VersionMetadata, VersionType};
 use tracing::{debug, info, warn};
 
@@ -17,6 +18,7 @@ use crate::{
     CoreError, Instance, LauncherConfig, LauncherDirs, Result,
     gpu::DiscreteGpuEnv,
     java::{JavaInstallation, ManagedJavaVersion},
+    native_libs::{NativeLibKind, SystemNativeLibs},
     system::memory_info,
 };
 
@@ -91,6 +93,23 @@ impl std::fmt::Debug for LaunchCommand {
 }
 
 impl LaunchCommand {
+    pub fn should_use_system_native_libs(
+        instance: &Instance,
+        global_config: &LauncherConfig,
+    ) -> bool {
+        if is_flatpak() {
+            return false;
+        }
+        if instance.config.custom_settings {
+            instance
+                .config
+                .use_system_native_libs
+                .unwrap_or(global_config.use_system_native_libs)
+        } else {
+            global_config.use_system_native_libs
+        }
+    }
+
     fn resolve_env_vars(
         instance: &Instance,
         global_config: &LauncherConfig,
@@ -314,6 +333,15 @@ impl LaunchCommand {
         // User-defined JVM arguments.
         jvm_args.extend(instance.config.extra_jvm_args.iter().cloned());
 
+        // System native library parameters
+        let mut using_system_glfw = false;
+        if Self::should_use_system_native_libs(instance, global_config) {
+            let libs = SystemNativeLibs::detect(java.info.is_64bit);
+            let applied = libs.apply_jvm_args(metadata, &mut jvm_args);
+            using_system_glfw =
+                libs.get(NativeLibKind::Glfw).is_some() && applied.contains(&NativeLibKind::Glfw);
+        }
+
         // Command-line arguments for the game.
         let mut game_args = Self::apply_placeholders(metadata.resolve_game_arguments(), &vars);
 
@@ -340,16 +368,29 @@ impl LaunchCommand {
             global_config.use_discrete_gpu
         };
 
-        let env_vars = if use_discrete_gpu {
+        let is_wayland = is_wayland_session();
+
+        let mut env_vars = if use_discrete_gpu {
             Self::resolve_env_vars(
                 instance,
                 global_config,
-                is_wayland_session(),
+                is_wayland,
                 Some(&DiscreteGpuEnv::detect()),
             )
         } else {
-            Self::resolve_env_vars(instance, global_config, is_wayland_session(), None)
+            Self::resolve_env_vars(instance, global_config, is_wayland, None)
         };
+
+        // GLFW 3.4 defaults to Wayland, which breaks glfwSetWindowIcon() on pre-26.3 Minecraft (error 65548).
+        // Force X11/XWayland unless the user explicitly configured these env vars.
+        if using_system_glfw && is_wayland && std::env::var_os("DISPLAY").is_some() {
+            env_vars
+                .entry("XDG_SESSION_TYPE".to_string())
+                .or_insert_with(|| "x11".to_string());
+            env_vars
+                .entry("WAYLAND_DISPLAY".to_string())
+                .or_insert_with(String::new);
+        }
 
         Ok(Self {
             java_path: java.path.to_path_buf(),
@@ -1805,6 +1846,66 @@ mod tests {
         assert_eq!(
             fs::read(&blocking_file).expect("read blocking file"),
             b"not a directory"
+        );
+    }
+
+    #[test]
+    fn test_should_use_system_native_libs_precedence() {
+        let mut instance = mock_instance("native_libs_inst");
+        let mut global = LauncherConfig {
+            use_system_native_libs: false,
+            ..Default::default()
+        };
+        let expected = |enabled: bool| !is_flatpak() && enabled;
+
+        // 1. Default global false with custom_settings = false
+        assert_eq!(
+            LaunchCommand::should_use_system_native_libs(&instance, &global),
+            expected(false)
+        );
+
+        // 2. Global true with custom_settings = false ignores instance Some(false)
+        global.use_system_native_libs = true;
+        instance.config.custom_settings = false;
+        instance.config.use_system_native_libs = Some(false);
+        assert_eq!(
+            LaunchCommand::should_use_system_native_libs(&instance, &global),
+            expected(true)
+        );
+
+        // 3. Global false with custom_settings = false ignores instance Some(true)
+        global.use_system_native_libs = false;
+        instance.config.use_system_native_libs = Some(true);
+        assert_eq!(
+            LaunchCommand::should_use_system_native_libs(&instance, &global),
+            expected(false)
+        );
+
+        // 4. custom_settings = true with None falls back to global setting
+        instance.config.custom_settings = true;
+        instance.config.use_system_native_libs = None;
+        assert_eq!(
+            LaunchCommand::should_use_system_native_libs(&instance, &global),
+            expected(false)
+        );
+        global.use_system_native_libs = true;
+        assert_eq!(
+            LaunchCommand::should_use_system_native_libs(&instance, &global),
+            expected(true)
+        );
+
+        // 5. custom_settings = true with explicit Some(false) / Some(true) overrides global
+        instance.config.use_system_native_libs = Some(false);
+        assert_eq!(
+            LaunchCommand::should_use_system_native_libs(&instance, &global),
+            expected(false)
+        );
+
+        global.use_system_native_libs = false;
+        instance.config.use_system_native_libs = Some(true);
+        assert_eq!(
+            LaunchCommand::should_use_system_native_libs(&instance, &global),
+            expected(true)
         );
     }
 }

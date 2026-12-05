@@ -12,6 +12,7 @@ pub mod launch;
 pub mod manager;
 pub mod manual;
 pub mod mods;
+pub mod native_libs;
 pub mod system;
 pub mod task;
 
