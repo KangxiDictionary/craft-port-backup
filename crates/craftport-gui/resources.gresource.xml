@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+    <gresource prefix="/io/github/craftportapp/CraftPort">
+        <file alias="icons/scalable/apps/io.github.craftportapp.CraftPort.svg" preprocess="xml-stripblanks">launcher.svg</file>
+        <file alias="icons/scalable/actions/craftport-grass-block.svg" preprocess="xml-stripblanks">grass-block.svg</file>
+        <file alias="icons/scalable/actions/craftport-dirt.svg" preprocess="xml-stripblanks">dirt.svg</file>
+        <file alias="icons/scalable/actions/craftport-fabric.svg" preprocess="xml-stripblanks">fabric.svg</file>
+        <file alias="icons/scalable/actions/craftport-forge.svg" preprocess="xml-stripblanks">forge.svg</file>
+        <file alias="icons/scalable/actions/craftport-neoforge.svg" preprocess="xml-stripblanks">neoforge.svg</file>
+        <file alias="icons/scalable/actions/craftport-quilt.svg" preprocess="xml-stripblanks">quilt.svg</file>
+        <file alias="icons/scalable/actions/craftport-default-avatar.svg" preprocess="xml-stripblanks">default-avatar.svg</file>
+        <file alias="icons/scalable/actions/craftport-java-symbolic.svg" preprocess="xml-stripblanks">java-symbolic.svg</file>
+    </gresource>
+</gresources>

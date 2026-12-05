@@ -29,7 +29,7 @@ render_always = true
 # An array of regex based postprocessors to modify the changelog.
 postprocessors = [
     # Replace the placeholder <REPO> with a URL.
-    { pattern = '<REPO>', replace = "https://github.com/acl-project/acl" },
+    { pattern = '<REPO>', replace = "https://github.com/craftportapp/craft-port" },
 ]
 # render body even when there are no releases to process
 # render_always = true

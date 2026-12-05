@@ -3,116 +3,6 @@
 version = 4
 
 [[package]]
-name = "acl-auth"
-version = "0.1.1"
-dependencies = [
- "acl-common",
- "base64 0.22.1",
- "md-5 0.10.6",
- "rand 0.8.8",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "acl-common"
-version = "0.1.1"
-dependencies = [
- "hex",
- "iana-time-zone",
- "oo7",
- "reqwest",
- "semver",
- "serde",
- "sha1",
- "sha2 0.10.9",
- "sys-locale",
- "thiserror 2.0.21",
- "tokio",
- "unic-langid",
- "version-compare",
-]
-
-[[package]]
-name = "acl-core"
-version = "0.1.1"
-dependencies = [
- "acl-auth",
- "acl-common",
- "acl-minecraft",
- "directories",
- "flate2",
- "hex",
- "md-5 0.10.6",
- "parking_lot",
- "reqwest",
- "serde",
- "serde_json",
- "sha1",
- "sysinfo",
- "tar",
- "thiserror 2.0.21",
- "tokio",
- "toml 0.8.23",
- "tracing",
- "walkdir",
- "zip",
-]
-
-[[package]]
-name = "acl-gui"
-version = "0.1.1"
-dependencies = [
- "acl-auth",
- "acl-common",
- "acl-core",
- "acl-minecraft",
- "fluent",
- "gtk4",
- "i18n-embed",
- "image",
- "libadwaita",
- "lru",
- "parking_lot",
- "relm4",
- "relm4-components",
- "reqwest",
- "rust-embed",
- "serde_json",
- "thiserror 2.0.21",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "unic-langid",
- "uuid",
-]
-
-[[package]]
-name = "acl-minecraft"
-version = "0.1.1"
-dependencies = [
- "acl-common",
- "hex",
- "parking_lot",
- "reqwest",
- "serde",
- "serde_json",
- "sha1",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "url",
- "zip",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -539,6 +429,116 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "craftport-auth"
+version = "0.1.1"
+dependencies = [
+ "base64 0.22.1",
+ "craftport-common",
+ "md-5 0.10.6",
+ "rand 0.8.8",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "craftport-common"
+version = "0.1.1"
+dependencies = [
+ "hex",
+ "iana-time-zone",
+ "oo7",
+ "reqwest",
+ "semver",
+ "serde",
+ "sha1",
+ "sha2 0.10.9",
+ "sys-locale",
+ "thiserror 2.0.21",
+ "tokio",
+ "unic-langid",
+ "version-compare",
+]
+
+[[package]]
+name = "craftport-core"
+version = "0.1.1"
+dependencies = [
+ "craftport-auth",
+ "craftport-common",
+ "craftport-minecraft",
+ "directories",
+ "flate2",
+ "hex",
+ "md-5 0.10.6",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sysinfo",
+ "tar",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 0.8.23",
+ "tracing",
+ "walkdir",
+ "zip",
+]
+
+[[package]]
+name = "craftport-gui"
+version = "0.1.1"
+dependencies = [
+ "craftport-auth",
+ "craftport-common",
+ "craftport-core",
+ "craftport-minecraft",
+ "fluent",
+ "gtk4",
+ "i18n-embed",
+ "image",
+ "libadwaita",
+ "lru",
+ "parking_lot",
+ "relm4",
+ "relm4-components",
+ "reqwest",
+ "rust-embed",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "unic-langid",
+ "uuid",
+]
+
+[[package]]
+name = "craftport-minecraft"
+version = "0.1.1"
+dependencies = [
+ "craftport-common",
+ "hex",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "zip",
 ]
 
 [[package]]

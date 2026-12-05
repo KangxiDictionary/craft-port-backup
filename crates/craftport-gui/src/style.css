@@ -1,0 +1,34 @@
+/* SPDX-FileCopyrightText: 2026 The Craft Port Authors */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+/* Override the default bold style of the home dropdown options. */
+dropdown.home-selector,
+dropdown.home-selector button,
+dropdown.home-selector label,
+dropdown.home-selector popover row.combo {
+    font-weight: normal;
+}
+
+/* Override the default bold style of the instance folder menu. */
+popover.folder-menu button,
+popover.folder-menu label {
+    font-weight: normal;
+}
+
+/* Rounded corners for project icons in the download browser. */
+image.project-icon {
+    border-radius: 12px;
+}
+
+image.account-avatar {
+    border-radius: 0px;
+}
+ /* Keep ModRow click targets covering the entire list row highlight area. */
+listview.mod-list > row {
+    padding: 0;
+}
+
+box.mod-row {
+    padding: 8px 12px;
+}
+

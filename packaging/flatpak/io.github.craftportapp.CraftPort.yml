@@ -1,0 +1,40 @@
+id: io.github.craftportapp.CraftPort
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: craft-port
+
+finish-args:
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --device=dri
+  - --socket=pulseaudio
+  - --device=input
+  - --share=network
+
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/craft-port/cargo
+
+modules:
+  - name: craft-port
+    buildsystem: simple
+    build-commands:
+      - cargo --offline build --release --locked -p craftport-gui
+      - install -Dm755 target/release/craft-port /app/bin/craft-port
+      - install -Dm644 data/io.github.craftportapp.CraftPort.desktop /app/share/applications/io.github.craftportapp.CraftPort.desktop
+      - install -Dm644 data/io.github.craftportapp.CraftPort.metainfo.xml /app/share/metainfo/io.github.craftportapp.CraftPort.metainfo.xml
+      - install -Dm644 assets/icons/launcher.svg /app/share/icons/hicolor/scalable/apps/io.github.craftportapp.CraftPort.svg
+      - install -Dm644 LICENSE /app/share/licenses/craft-port/LICENSE
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - .git
+          - .cargo
+      - cargo-sources.json

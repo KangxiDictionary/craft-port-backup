@@ -8,8 +8,8 @@ import yaml
 
 workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
 runner_temp = Path(os.environ["RUNNER_TEMP"]).resolve()
-manifest_in = workspace / "packaging/flatpak/io.github.acl_project.AdwaitaCraftLauncher.yml"
-manifest_out = runner_temp / "acl-flatpak-manifest.json"
+manifest_in = workspace / "packaging/flatpak/io.github.craftportapp.CraftPort.yml"
+manifest_out = runner_temp / "craft-port-flatpak-manifest.json"
 
 with manifest_in.open("r", encoding="utf-8") as f:
     manifest = yaml.safe_load(f)

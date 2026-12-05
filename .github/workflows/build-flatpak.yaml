@@ -63,7 +63,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/flatpak-state/downloads
-          key: flatpak-x86_64-${{ hashFiles('Cargo.lock', 'packaging/flatpak/io.github.acl_project.AdwaitaCraftLauncher.yml') }}
+          key: flatpak-x86_64-${{ hashFiles('Cargo.lock', 'packaging/flatpak/io.github.craftportapp.CraftPort.yml') }}
           restore-keys: |
             flatpak-x86_64-
 
@@ -90,15 +90,15 @@ jobs:
             --state-dir="${RUNNER_TEMP}/flatpak-state" \
             --repo="${RUNNER_TEMP}/flatpak-repo" \
             "${RUNNER_TEMP}/flatpak-build" \
-            "${RUNNER_TEMP}/acl-flatpak-manifest.json"
+            "${RUNNER_TEMP}/craft-port-flatpak-manifest.json"
 
       - name: Export .flatpak bundle
         if: inputs.package
         run: |
           mkdir -p dist
           flatpak build-bundle "${RUNNER_TEMP}/flatpak-repo" \
-            "dist/adwaita-craft-launcher-${{ steps.ver.outputs.version }}-x86_64.flatpak" \
-            io.github.acl_project.AdwaitaCraftLauncher \
+            "dist/craft-port-${{ steps.ver.outputs.version }}-x86_64.flatpak" \
+            io.github.craftportapp.CraftPort \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 
       - name: Upload Flatpak artifact

@@ -84,7 +84,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/.ci-cache/target
         run: |
           mkdir -p "${CARGO_HOME}" "${CARGO_TARGET_DIR}"
-          cargo build --release --locked -p acl-gui
+          cargo build --release --locked -p craftport-gui
 
       # Pull a fast one on rpmbuild by faking an upstream tarball
       - name: Build .rpm
@@ -101,16 +101,16 @@ jobs:
           rpmdev-setuptree
 
           tar --exclude=.git --exclude=target --exclude=.cargo --exclude=.ci-cache \
-            --transform="s,^\.,acl-${RPMVER}," \
-            -czf "${HOME}/rpmbuild/SOURCES/acl-${RPMVER}.tar.gz" .
+            --transform="s,^\.,craft-port-${RPMVER}," \
+            -czf "${HOME}/rpmbuild/SOURCES/craft-port-${RPMVER}.tar.gz" .
 
-          cp packaging/rpm/adwaita-craft-launcher.spec "${HOME}/rpmbuild/SPECS/"
+          cp packaging/rpm/craft-port.spec "${HOME}/rpmbuild/SPECS/"
           sed -i "s/^Version:.*/Version:        ${RPMVER}/" \
-            "${HOME}/rpmbuild/SPECS/adwaita-craft-launcher.spec"
+            "${HOME}/rpmbuild/SPECS/craft-port.spec"
           sed -i "s|target/release/%{name}|${CARGO_TARGET_DIR}/release/%{name}|" \
-            "${HOME}/rpmbuild/SPECS/adwaita-craft-launcher.spec"
+            "${HOME}/rpmbuild/SPECS/craft-port.spec"
 
-          rpmbuild -bb "${HOME}/rpmbuild/SPECS/adwaita-craft-launcher.spec"
+          rpmbuild -bb "${HOME}/rpmbuild/SPECS/craft-port.spec"
           cp "${HOME}"/rpmbuild/RPMS/*/*.rpm dist/
 
       - name: Upload rpm artifact

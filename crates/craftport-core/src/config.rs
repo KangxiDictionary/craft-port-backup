@@ -1,0 +1,621 @@
+// SPDX-FileCopyrightText: 2026 The Craft Port Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::{
+    collections::BTreeMap,
+    fs::{self},
+    path::Path,
+};
+
+use craftport_common::{Language, region::is_mainland_china};
+use craftport_minecraft::mirror::DownloadSource;
+use serde::{Deserialize, Serialize};
+use tracing::{info, warn};
+
+use crate::{
+    error::{CoreError, Result},
+    java::{self, JavaInstallation},
+};
+
+/// Global launcher configuration stored in `config.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LauncherConfig {
+    /// Minimum JVM memory allocation in megabytes (MB).
+    pub min_memory_mb: u32,
+    /// Maximum JVM memory allocation in megabytes (MB).
+    pub max_memory_mb: u32,
+    /// Default java
+    pub default_java: Option<JavaInstallation>,
+    /// Discovered or configured Java installations.
+    pub java_list: Vec<JavaInstallation>,
+    /// Maximum number of concurrent file downloads.
+    pub max_concurrent_downloads: usize,
+    /// Whether to close the launcher window when the game starts.
+    pub close_launcher_on_launch: bool,
+    /// The launcher's download source.
+    pub download_source: DownloadSource,
+    /// Offline feature toggle.
+    pub enable_offline: bool,
+    /// Current language.
+    pub language: Language,
+    /// Force SDL to use the native Wayland video driver (Minecraft 26.3+).
+    pub force_wayland: bool,
+    /// Prefer running the game on the discrete GPU (PRIME render offload).
+    pub use_discrete_gpu: bool,
+    /// Extra environment variables passed to the game process.
+    pub env_vars: BTreeMap<String, String>,
+    /// Launch the game in fullscreen mode
+    pub fullscreen: bool,
+    /// Set Minecraft language to match the launcher on first launch
+    pub auto_game_language: bool,
+    /// Automatically set the maximum memory for the game
+    pub auto_memory: bool,
+    /// Use system native libraries
+    pub use_system_native_libs: bool,
+    /// Uses the system memory allocator.
+    pub use_system_allocator: bool,
+}
+
+impl Default for LauncherConfig {
+    fn default() -> Self {
+        Self {
+            min_memory_mb: 512,
+            max_memory_mb: 4096,
+            default_java: None,
+            java_list: Vec::new(),
+            max_concurrent_downloads: 16,
+            close_launcher_on_launch: false,
+            download_source: DownloadSource::Official,
+            enable_offline: false,
+            language: Language::System,
+            force_wayland: true,
+            use_discrete_gpu: true,
+            env_vars: BTreeMap::new(),
+            fullscreen: false,
+            auto_game_language: true,
+            auto_memory: true,
+            use_system_native_libs: false,
+            use_system_allocator: false,
+        }
+    }
+}
+
+impl LauncherConfig {
+    /// Recommended launcher configuration.
+    pub fn recommended() -> Self {
+        let download_source = if is_mainland_china() {
+            DownloadSource::Bmclapi
+        } else {
+            DownloadSource::Official
+        };
+
+        let threads = match std::thread::available_parallelism() {
+            Ok(count) => count.get(),
+            Err(err) => {
+                warn!("Failed to get thread count: {err}");
+                1
+            }
+        };
+
+        let max_concurrent_downloads = threads.saturating_mul(4).clamp(16, 64);
+
+        info!("Set max concurrent downloads {max_concurrent_downloads}");
+
+        Self {
+            min_memory_mb: 512,
+            max_memory_mb: 4096,
+            default_java: None,
+            java_list: Vec::new(),
+            max_concurrent_downloads,
+            close_launcher_on_launch: false,
+            download_source,
+            enable_offline: false, // Offline login is disabled by default.
+            language: Language::System,
+            force_wayland: true,
+            use_discrete_gpu: true,
+            env_vars: BTreeMap::new(),
+            fullscreen: false,
+            auto_game_language: true,
+            auto_memory: true,
+            use_system_native_libs: false,
+            use_system_allocator: false,
+        }
+    }
+
+    pub fn load_or_recommended(path: &Path) -> Result<Self> {
+        if !path.exists() {
+            info!("Configuration file not found, using recommended settings");
+            let config: LauncherConfig = Self::recommended();
+
+            config.save(path)?;
+            return Ok(config);
+        }
+
+        info!("Loading configuration from {}", path.display());
+
+        let content = fs::read_to_string(path).map_err(|source| CoreError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+
+        let config = toml::from_str(&content)?;
+
+        Ok(config)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let content = toml::to_string_pretty(self)?;
+
+        craftport_common::fs::write_atomic(path, content.as_bytes()).map_err(|source| {
+            CoreError::Io {
+                path: path.to_path_buf(),
+                source,
+            }
+        })?;
+
+        info!("Launcher configuration saved to {}", path.display());
+        Ok(())
+    }
+
+    /// Merges the discovered Java with the existing Java, returning `true` if the configuration changed.
+    pub fn apply_discovered_java(&mut self, discovered: Vec<JavaInstallation>) -> bool {
+        let java_list = java::merge_java_installations(&self.java_list, discovered);
+
+        if java_list.is_empty() {
+            warn!("No valid Java installation found during discovery");
+        }
+
+        let mut changed = false;
+
+        if self
+            .default_java
+            .as_ref()
+            .is_some_and(|j| !j.path.is_file())
+        {
+            self.default_java = None;
+            changed = true;
+        }
+
+        if self.java_list != java_list {
+            self.java_list = java_list;
+            changed = true;
+        }
+
+        changed
+    }
+
+    /// Search for Java installations on the system.
+    pub fn search_java(&mut self, runtimes_dir: Option<&Path>) {
+        let discovered = java::discover_java_installations(runtimes_dir);
+
+        info!("Discovered {} Java installation(s)", discovered.len());
+
+        self.apply_discovered_java(discovered);
+    }
+
+    /// Adds a Java installation if its path is not already present, keeping the list sorted.
+    /// Returns `true` if the installation was inserted, or `false` if it already exists.
+    pub fn add_java(&mut self, java: JavaInstallation) -> bool {
+        if self.java_list.iter().any(|j| j.path == java.path) {
+            return false;
+        }
+
+        self.java_list.push(java);
+        java::sort_java_installations(&mut self.java_list);
+        true
+    }
+
+    /// Removes a Java installation by path, resetting `default_java` if it matched.
+    /// Does not delete files from the local disk.
+    /// Returns `true` if the configuration changed.
+    pub fn remove_java(&mut self, path: &Path) -> bool {
+        let old_len = self.java_list.len();
+        self.java_list.retain(|j| j.path != path);
+        let mut changed = self.java_list.len() != old_len;
+
+        if self.default_java.as_ref().is_some_and(|j| j.path == path) {
+            self.default_java = None;
+            changed = true;
+        }
+
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use craftport_common::fs::TempDirGuard;
+    use std::path::PathBuf;
+
+    #[test]
+    fn test_default_config() {
+        let config = LauncherConfig::default();
+        assert_eq!(config.min_memory_mb, 512);
+        assert_eq!(config.max_memory_mb, 4096);
+        assert_eq!(config.default_java, None);
+        assert!(config.java_list.is_empty());
+        assert_eq!(config.max_concurrent_downloads, 16);
+        assert!(!config.close_launcher_on_launch);
+        assert_eq!(config.download_source, DownloadSource::Official);
+        assert!(!config.enable_offline);
+        assert!(config.force_wayland);
+        assert!(config.use_discrete_gpu);
+        assert!(config.env_vars.is_empty());
+        assert!(!config.fullscreen);
+        assert!(config.auto_game_language);
+        assert!(config.auto_memory);
+        assert!(!config.use_system_native_libs);
+        assert!(!config.use_system_allocator);
+    }
+
+    #[test]
+    fn test_toml_serialization_roundtrip() {
+        let java = JavaInstallation {
+            path: PathBuf::from("/usr/bin/java"),
+            info: crate::java::JavaInfo {
+                version: "21.0.2".to_string(),
+                major_version: 21,
+                vendor: Some("Eclipse Adoptium".to_string()),
+                is_64bit: true,
+            },
+            source: java::JavaSource::Discovered,
+        };
+        let env_vars = BTreeMap::from([
+            ("FOO".to_string(), "bar baz".to_string()),
+            ("MESA_GL_VERSION_OVERRIDE".to_string(), "4.6".to_string()),
+        ]);
+        for enable_offline in [false, true] {
+            for language in [
+                Language::System,
+                Language::English,
+                Language::SimplifiedChinese,
+            ] {
+                let config = LauncherConfig {
+                    min_memory_mb: 2048,
+                    max_memory_mb: 8192,
+                    default_java: Some(java.clone()),
+                    java_list: vec![java.clone()],
+                    max_concurrent_downloads: 8,
+                    close_launcher_on_launch: true,
+                    download_source: DownloadSource::Official,
+                    enable_offline,
+                    language,
+                    force_wayland: enable_offline,
+                    use_discrete_gpu: !enable_offline,
+                    env_vars: env_vars.clone(),
+                    fullscreen: enable_offline,
+                    auto_game_language: !enable_offline,
+                    auto_memory: !enable_offline,
+                    use_system_native_libs: enable_offline,
+                    use_system_allocator: enable_offline,
+                };
+
+                let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");
+                let deserialized: LauncherConfig =
+                    toml::from_str(&toml_str).expect("failed to deserialize config");
+                assert_eq!(config, deserialized);
+            }
+        }
+    }
+
+    #[test]
+    fn test_partial_toml_deserialization_uses_defaults() {
+        let partial_toml = r#"
+            max_memory_mb = 8192
+            close_launcher_on_launch = true
+        "#;
+        let config: LauncherConfig =
+            toml::from_str(partial_toml).expect("failed to parse partial toml");
+        assert_eq!(config.max_memory_mb, 8192);
+        assert!(config.close_launcher_on_launch);
+        assert_eq!(config.min_memory_mb, 512);
+        assert_eq!(config.max_concurrent_downloads, 16);
+        assert_eq!(config.default_java, None);
+        assert!(config.java_list.is_empty());
+        assert_eq!(config.download_source, DownloadSource::Official);
+        assert!(!config.enable_offline);
+        assert_eq!(config.language, Language::System);
+        assert!(config.force_wayland);
+        assert!(config.use_discrete_gpu);
+        assert!(config.env_vars.is_empty());
+        assert!(!config.fullscreen);
+        assert!(config.auto_game_language);
+        assert!(config.auto_memory);
+        assert!(!config.use_system_native_libs);
+        assert!(!config.use_system_allocator);
+    }
+
+    #[test]
+    fn test_recommended_config_bounds_and_defaults() {
+        let config = LauncherConfig::recommended();
+        assert_eq!(config.min_memory_mb, 512);
+        assert_eq!(config.max_memory_mb, 4096);
+        assert_eq!(config.default_java, None);
+        assert!(config.java_list.is_empty());
+        assert!(!config.close_launcher_on_launch);
+        assert!(!config.enable_offline);
+        assert_eq!(config.language, Language::System);
+        assert!(config.force_wayland);
+        assert!(config.use_discrete_gpu);
+        assert!(config.env_vars.is_empty());
+        assert!(!config.fullscreen);
+        assert!(config.auto_game_language);
+        assert!(config.auto_memory);
+        assert!(!config.use_system_native_libs);
+        assert!(!config.use_system_allocator);
+        assert!((16..=64).contains(&config.max_concurrent_downloads));
+        if craftport_common::region::is_mainland_china() {
+            assert_eq!(config.download_source, DownloadSource::Bmclapi);
+        } else {
+            assert_eq!(config.download_source, DownloadSource::Official);
+        }
+    }
+
+    #[test]
+    fn test_load_or_recommended_creates_file_when_missing() {
+        let temp = TempDirGuard::create_in_temp("missing").expect("failed to create temp test dir");
+        let config_path = temp.path().join("config.toml");
+        assert!(!config_path.exists());
+
+        let loaded = LauncherConfig::load_or_recommended(&config_path)
+            .expect("failed to load or recommended");
+        assert!(config_path.exists());
+
+        let expected = LauncherConfig::recommended();
+
+        assert_eq!(loaded, expected);
+
+        let content = fs::read_to_string(&config_path).expect("failed to read created config");
+        let parsed: LauncherConfig =
+            toml::from_str(&content).expect("failed to parse config from disk");
+        assert_eq!(parsed, loaded);
+    }
+
+    #[test]
+    fn test_load_or_recommended_loads_existing_file() {
+        let temp =
+            TempDirGuard::create_in_temp("existing").expect("failed to create temp test dir");
+        let config_path = temp.path().join("config.toml");
+
+        let initial = LauncherConfig {
+            max_memory_mb: 6144,
+            ..Default::default()
+        };
+        initial.save(&config_path).expect("failed to save config");
+
+        let loaded =
+            LauncherConfig::load_or_recommended(&config_path).expect("failed to load config");
+        assert_eq!(loaded.max_memory_mb, 6144);
+        assert_eq!(loaded, initial);
+    }
+
+    #[test]
+    fn test_load_or_recommended_invalid_toml_returns_error() {
+        let temp = TempDirGuard::create_in_temp("invalid").expect("failed to create temp test dir");
+        let config_path = temp.path().join("config.toml");
+        fs::write(&config_path, "invalid [ toml [[[ syntax").expect("failed to write invalid toml");
+
+        let result = LauncherConfig::load_or_recommended(&config_path);
+        assert!(matches!(result, Err(CoreError::ConfigParse(_))));
+    }
+
+    #[test]
+    fn test_save_atomic_creates_parent_dirs() {
+        let temp =
+            TempDirGuard::create_in_temp("nested_save").expect("failed to create temp test dir");
+        let config_path = temp.path().join("sub").join("nested").join("config.toml");
+
+        let config = LauncherConfig {
+            min_memory_mb: 2048,
+            ..Default::default()
+        };
+        config
+            .save(&config_path)
+            .expect("failed to save in nested dir");
+
+        assert!(config_path.exists());
+        let tmp_path = config_path.with_extension("toml.tmp");
+        assert!(!tmp_path.exists());
+
+        let loaded =
+            LauncherConfig::load_or_recommended(&config_path).expect("failed to load saved config");
+        assert_eq!(loaded.min_memory_mb, 2048);
+    }
+
+    #[test]
+    fn test_search_java_preserves_default_java_none() {
+        let mut config = LauncherConfig {
+            default_java: None,
+            ..Default::default()
+        };
+
+        config.search_java(None);
+        assert_eq!(config.default_java, None);
+    }
+
+    #[test]
+    fn test_search_java_preserves_existing_default_java() {
+        let temp = TempDirGuard::create_in_temp("preserve_default_java")
+            .expect("failed to create temp test dir");
+        let fake_java = temp.path().join("java");
+        fs::write(&fake_java, b"").expect("failed to create mock java file");
+
+        let mock_java = JavaInstallation {
+            path: fake_java,
+            info: crate::java::JavaInfo {
+                version: "17.0.1".to_string(),
+                major_version: 17,
+                vendor: Some("CustomVendor".to_string()),
+                is_64bit: true,
+            },
+            source: java::JavaSource::Discovered,
+        };
+        let mut config = LauncherConfig {
+            default_java: Some(mock_java.clone()),
+            ..Default::default()
+        };
+
+        config.search_java(None);
+        assert_eq!(config.default_java, Some(mock_java));
+    }
+
+    #[test]
+    fn test_search_java_clears_missing_default_java() {
+        let mock_java = JavaInstallation {
+            path: PathBuf::from("/mock/nonexistent/custom/java"),
+            info: crate::java::JavaInfo {
+                version: "17.0.1".to_string(),
+                major_version: 17,
+                vendor: Some("CustomVendor".to_string()),
+                is_64bit: true,
+            },
+            source: java::JavaSource::Discovered,
+        };
+        let mut config = LauncherConfig {
+            default_java: Some(mock_java),
+            ..Default::default()
+        };
+
+        config.search_java(None);
+        assert_eq!(config.default_java, None);
+    }
+
+    fn mock_java_entry(
+        path: PathBuf,
+        major: u32,
+        version: &str,
+        source: java::JavaSource,
+    ) -> JavaInstallation {
+        JavaInstallation {
+            path,
+            info: crate::java::JavaInfo {
+                version: version.to_string(),
+                major_version: major,
+                vendor: Some("MockVendor".to_string()),
+                is_64bit: true,
+            },
+            source,
+        }
+    }
+
+    #[test]
+    fn test_apply_discovered_java_updates_list_and_tracks_changes() {
+        let temp = TempDirGuard::create_in_temp("apply_discovered_java")
+            .expect("failed to create temp test dir");
+        let imported_path = temp.path().join("imported_java");
+        let discovered_path = temp.path().join("discovered_java");
+        fs::write(&imported_path, b"").expect("create imported java file");
+        fs::write(&discovered_path, b"").expect("create discovered java file");
+
+        let imported = mock_java_entry(imported_path, 17, "17.0.10", java::JavaSource::Imported);
+        let discovered =
+            mock_java_entry(discovered_path, 21, "21.0.5", java::JavaSource::Discovered);
+
+        let mut config = LauncherConfig {
+            java_list: vec![imported.clone()],
+            default_java: Some(imported.clone()),
+            ..Default::default()
+        };
+
+        // First apply merges discovered Java and persists it into self.java_list.
+        assert!(config.apply_discovered_java(vec![discovered.clone()]));
+        assert_eq!(config.java_list, vec![discovered.clone(), imported.clone()]);
+        assert_eq!(config.default_java, Some(imported.clone()));
+
+        // Re-applying identical discovered list reports no change.
+        assert!(!config.apply_discovered_java(vec![discovered.clone()]));
+
+        // Missing default_java is cleared and reported as a change.
+        config.default_java = Some(mock_java_entry(
+            temp.path().join("deleted_java"),
+            8,
+            "1.8.0_402",
+            java::JavaSource::Discovered,
+        ));
+        assert!(config.apply_discovered_java(vec![discovered]));
+        assert_eq!(config.default_java, None);
+    }
+
+    #[test]
+    fn test_add_java_inserts_sorted_and_rejects_duplicates() {
+        let java8 = mock_java_entry(
+            PathBuf::from("/jvm/java8/bin/java"),
+            8,
+            "1.8.0_402",
+            java::JavaSource::Imported,
+        );
+        let java21 = mock_java_entry(
+            PathBuf::from("/jvm/java21/bin/java"),
+            21,
+            "21.0.5",
+            java::JavaSource::Managed,
+        );
+        let java17 = mock_java_entry(
+            PathBuf::from("/jvm/java17/bin/java"),
+            17,
+            "17.0.12",
+            java::JavaSource::Imported,
+        );
+
+        let mut config = LauncherConfig::default();
+        assert!(config.add_java(java8.clone()));
+        assert!(config.add_java(java21.clone()));
+        assert!(config.add_java(java17.clone()));
+
+        // Duplicate path must return false and not be inserted again.
+        assert!(!config.add_java(java17.clone()));
+        assert_eq!(config.java_list, vec![java21, java17, java8]);
+    }
+
+    #[test]
+    fn test_remove_java_updates_list_and_default_java() {
+        let java17 = mock_java_entry(
+            PathBuf::from("/jvm/java17/bin/java"),
+            17,
+            "17.0.12",
+            java::JavaSource::Imported,
+        );
+        let java21 = mock_java_entry(
+            PathBuf::from("/jvm/java21/bin/java"),
+            21,
+            "21.0.5",
+            java::JavaSource::Managed,
+        );
+        let orphan_default = mock_java_entry(
+            PathBuf::from("/jvm/orphan/bin/java"),
+            8,
+            "1.8.0_402",
+            java::JavaSource::Imported,
+        );
+
+        let mut config = LauncherConfig {
+            java_list: vec![java21.clone(), java17.clone()],
+            default_java: Some(java21.clone()),
+            ..Default::default()
+        };
+
+        // Removing a non-default entry preserves default_java and remaining list entries.
+        assert!(config.remove_java(&java17.path));
+        assert_eq!(config.java_list, vec![java21.clone()]);
+        assert_eq!(config.default_java, Some(java21.clone()));
+
+        // Removing the current default_java removes it from java_list and resets default_java.
+        assert!(config.remove_java(&java21.path));
+        assert!(config.java_list.is_empty());
+        assert_eq!(config.default_java, None);
+
+        // Removing a path that only exists in default_java still reports a change and clears it.
+        config.default_java = Some(orphan_default.clone());
+        assert!(config.remove_java(&orphan_default.path));
+        assert_eq!(config.default_java, None);
+
+        // Removing an absent path returns false and leaves state untouched.
+        config.java_list = vec![java17.clone()];
+        config.default_java = Some(java17.clone());
+        assert!(!config.remove_java(Path::new("/jvm/nonexistent/bin/java")));
+        assert_eq!(config.java_list, vec![java17.clone()]);
+        assert_eq!(config.default_java, Some(java17));
+    }
+}

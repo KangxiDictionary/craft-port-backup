@@ -1,30 +1,30 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/acl-gui",
-    "crates/acl-core",
-    "crates/acl-minecraft",
-    "crates/acl-auth",
-    "crates/acl-common",
+    "crates/craftport-gui",
+    "crates/craftport-core",
+    "crates/craftport-minecraft",
+    "crates/craftport-auth",
+    "crates/craftport-common",
     "xtask",
 ]
 
-default-members = ["crates/acl-gui"]
+default-members = ["crates/craftport-gui"]
 
 [workspace.package]
 version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
-authors = ["The Adwaita Craft Launcher Authors"]
-homepage = "https://github.com/acl-project/acl"
-repository = "https://github.com/acl-project/acl"
+authors = ["The Craft Port Authors"]
+homepage = "https://github.com/craftportapp/craft-port"
+repository = "https://github.com/craftportapp/craft-port"
 
 [workspace.dependencies]
 
-acl-core = { path = "crates/acl-core" }
-acl-minecraft = { path = "crates/acl-minecraft" }
-acl-auth = { path = "crates/acl-auth" }
-acl-common = { path = "crates/acl-common" }
+craftport-core = { path = "crates/craftport-core" }
+craftport-minecraft = { path = "crates/craftport-minecraft" }
+craftport-auth = { path = "crates/craftport-auth" }
+craftport-common = { path = "crates/craftport-common" }
 
 gtk = { version = "0.11.5", package = "gtk4", features = ["v4_22"] }
 libadwaita = { version = "0.9.2", features = ["v1_9"] }

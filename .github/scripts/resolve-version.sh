@@ -44,9 +44,9 @@ if [[ "${GITHUB_REF:-}" == refs/tags/v* && "${PRERELEASE}" == "false" ]]; then
         ERRORS=1
     fi
 
-    SPEC_VERSION="$(sed -n 's/^Version:[[:space:]]*//p' packaging/rpm/adwaita-craft-launcher.spec | head -n1 | tr -d '[:space:]')"
+    SPEC_VERSION="$(sed -n 's/^Version:[[:space:]]*//p' packaging/rpm/craft-port.spec | head -n1 | tr -d '[:space:]')"
     if [[ "${SPEC_VERSION}" != "${VERSION}" ]]; then
-        echo "Version mismatch in packaging/rpm/adwaita-craft-launcher.spec: expected '${VERSION}', found '${SPEC_VERSION}'" >&2
+        echo "Version mismatch in packaging/rpm/craft-port.spec: expected '${VERSION}', found '${SPEC_VERSION}'" >&2
         ERRORS=1
     fi
 
@@ -56,9 +56,9 @@ if [[ "${GITHUB_REF:-}" == refs/tags/v* && "${PRERELEASE}" == "false" ]]; then
         ERRORS=1
     fi
 
-    METAINFO_VERSION="$(sed -n 's/.*<release[[:space:]]\+version="\([^"]*\)".*/\1/p' data/io.github.acl_project.AdwaitaCraftLauncher.metainfo.xml | head -n1)"
+    METAINFO_VERSION="$(sed -n 's/.*<release[[:space:]]\+version="\([^"]*\)".*/\1/p' data/io.github.craftportapp.CraftPort.metainfo.xml | head -n1)"
     if [[ "${METAINFO_VERSION}" != "${VERSION}" ]]; then
-        echo "Version mismatch in data/io.github.acl_project.AdwaitaCraftLauncher.metainfo.xml: expected '${VERSION}', found '${METAINFO_VERSION}'" >&2
+        echo "Version mismatch in data/io.github.craftportapp.CraftPort.metainfo.xml: expected '${VERSION}', found '${METAINFO_VERSION}'" >&2
         ERRORS=1
     fi
 

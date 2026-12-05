@@ -1,0 +1,66 @@
+[package]
+name = "craftport-gui"
+description = "A native GNOME Minecraft launcher built with GTK4, libadwaita, and Relm4."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "craft-port"
+path = "src/main.rs"
+
+[dependencies]
+craftport-core = { workspace = true }
+craftport-auth = { workspace = true }
+craftport-minecraft = { workspace = true }
+craftport-common = { workspace = true }
+
+gtk = { workspace = true }
+libadwaita = { workspace = true }
+relm4 = { workspace = true }
+relm4-components = { workspace = true }
+
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tracing-appender = { workspace = true }
+
+uuid = { workspace = true }
+
+reqwest = { workspace = true }
+thiserror = { workspace = true }
+
+i18n-embed = { workspace = true }
+rust-embed = { workspace = true }
+unic-langid = { workspace = true }
+fluent = { workspace = true }
+
+serde_json = { workspace = true }
+image = { workspace = true }
+lru = { workspace = true }
+parking_lot = { workspace = true }
+
+# Use cargo-deb to bypass the seven circles of debian/ directory hell
+# (control, rules, changelog, DEP-5 copyright, and other ancient rituals).
+[package.metadata.deb]
+name = "craft-port"
+maintainer = "The Craft Port Authors <104683324+zhenyan121@users.noreply.github.com>"
+copyright = "2026, The Craft Port Authors"
+license-file = ["../../LICENSE", "0"]
+section = "games"
+priority = "optional"
+depends = "$auto"
+recommends = "gnome-keyring | kwallet6 | keepassxc"
+extended-description = """\
+Craft Port is a native GNOME Minecraft launcher built \
+with GTK 4, libadwaita, and Relm4, featuring non-blocking downloads, a strict \
+single-window interface, Wayland and tiling WM friendliness, and secure keyring \
+credential storage."""
+assets = [
+    ["target/release/craft-port", "usr/bin/", "755"],
+    ["../../data/io.github.craftportapp.CraftPort.desktop", "usr/share/applications/", "644"],
+    ["../../data/io.github.craftportapp.CraftPort.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["../../assets/icons/launcher.svg", "usr/share/icons/hicolor/scalable/apps/io.github.craftportapp.CraftPort.svg", "644"],
+]

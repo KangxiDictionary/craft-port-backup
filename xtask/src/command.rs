@@ -1,11 +1,11 @@
-// SPDX-FileCopyrightText: 2026 The Adwaita Craft Launcher Authors
+// SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(name = "xtask")]
-#[command(about = "ACL workflow tool")]
+#[command(about = "Craft Port workflow tool")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,

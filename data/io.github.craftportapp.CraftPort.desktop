@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Craft Port
+GenericName=Minecraft Launcher
+GenericName[zh_CN]=Minecraft 启动器
+Comment=Native GNOME Minecraft launcher
+Comment[zh_CN]=原生 GNOME 风格的 Minecraft 启动器
+Exec=craft-port
+Icon=io.github.craftportapp.CraftPort
+Terminal=false
+Categories=Game;
+Keywords=Minecraft;Launcher;Game;Modrinth;CurseForge;Fabric;Forge;NeoForge;Quilt;CraftPort;
+StartupNotify=true
+StartupWMClass=io.github.craftportapp.CraftPort
+SingleMainWindow=true

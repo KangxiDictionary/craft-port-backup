@@ -2,7 +2,7 @@
     "SPDX GPL Header": {
         "prefix": ["lic", "spdx", "header"],
         "body": [
-            "// SPDX-FileCopyrightText: ${CURRENT_YEAR} The Adwaita Craft Launcher Authors",
+            "// SPDX-FileCopyrightText: ${CURRENT_YEAR} The Craft Port Authors",
             "// SPDX-License-Identifier: GPL-3.0-or-later",
             "",
             "$0"

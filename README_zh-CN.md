@@ -1,17 +1,17 @@
 <div align="center">
-    <img src="assets/icons/launcher.svg" width="128" height="128" alt="Adwaita Craft Launcher" />
-    <h1>ACL - Adwaita Craft Launcher</h1>
+    <img src="assets/icons/launcher.svg" width="128" height="128" alt="Craft Port" />
+    <h1>Craft Port</h1>
     <p>基于 GTK 4、libadwaita 和 Relm4 构建的原生 GNOME 风格 Minecraft 启动器。</p>
     <p><a href="README.md">English</a> | 简体中文</p>
     <p>
-        <a href="https://github.com/acl-project/acl/releases">
-            <img src="https://img.shields.io/github/v/release/acl-project/acl?include_prereleases&style=flat-square" alt="Release" />
+        <a href="https://github.com/craftportapp/craft-port/releases">
+            <img src="https://img.shields.io/github/v/release/craftportapp/craft-port?include_prereleases&style=flat-square" alt="Release" />
         </a>
-        <a href="https://github.com/acl-project/acl/actions/workflows/ci.yaml">
-            <img src="https://img.shields.io/github/actions/workflow/status/acl-project/acl/ci.yaml?branch=main&style=flat-square&label=CI" alt="CI" />
+        <a href="https://github.com/craftportapp/craft-port/actions/workflows/ci.yaml">
+            <img src="https://img.shields.io/github/actions/workflow/status/craftportapp/craft-port/ci.yaml?branch=main&style=flat-square&label=CI" alt="CI" />
         </a>
         <a href="LICENSE">
-            <img src="https://img.shields.io/github/license/acl-project/acl?style=flat-square" alt="License" />
+            <img src="https://img.shields.io/github/license/craftportapp/craft-port?style=flat-square" alt="License" />
         </a>
     </p>
 </div>
@@ -55,18 +55,18 @@
 
 ## 安装方式
 
-请从 [GitHub Releases](https://github.com/acl-project/acl/releases) 页面下载最新安装包。
+请从 [GitHub Releases](https://github.com/craftportapp/craft-port/releases) 页面下载最新安装包。
 
 > **注意**  
-> ACL 使用了较新的 GTK 4（`>= 4.22`）和 libadwaita（`>= 1.9`）API。如果你使用的是较旧的 LTS 发行版，请优先选择 **Flatpak** 或 **AppImage**。
+> Craft Port 使用了较新的 GTK 4（`>= 4.22`）和 libadwaita（`>= 1.9`）API。如果你使用的是较旧的 LTS 发行版，请优先选择 **Flatpak** 或 **AppImage**。
 
 ### Flatpak
 
 适用于绝大多数已安装 Flatpak 的 Linux 发行版：
 
 ```bash
-flatpak install --user adwaita-craft-launcher-*.flatpak
-flatpak run io.github.acl_project.AdwaitaCraftLauncher
+flatpak install --user craft-port-*.flatpak
+flatpak run io.github.craftportapp.CraftPort
 ```
 
 ### AppImage（便携版）
@@ -74,14 +74,14 @@ flatpak run io.github.acl_project.AdwaitaCraftLauncher
 无需安装，下载即可跨发行版运行：
 
 ```bash
-chmod +x adwaita-craft-launcher-*.AppImage
-./adwaita-craft-launcher-*.AppImage
+chmod +x craft-port-*.AppImage
+./craft-port-*.AppImage
 ```
 
 ### Arch Linux（`.pkg.tar.zst`）
 
 ```bash
-sudo pacman -U adwaita-craft-launcher-*.pkg.tar.zst
+sudo pacman -U craft-port-*.pkg.tar.zst
 ```
 
 ### Debian / Ubuntu（`.deb`）
@@ -89,24 +89,24 @@ sudo pacman -U adwaita-craft-launcher-*.pkg.tar.zst
 需要 Ubuntu 26.04+ 或 Debian Testing/Sid（GTK `>= 4.22`，libadwaita `>= 1.9`）：
 
 ```bash
-sudo apt install ./adwaita-craft-launcher_*.deb
+sudo apt install ./craft-port_*.deb
 ```
 
 ### Fedora（Copr / `.rpm`）
 
 需要 Fedora 44+（GTK `>= 4.22`，libadwaita `>= 1.9`）。
 
-通过 [Fedora Copr](https://copr.fedorainfracloud.org/coprs/zhenyan121/adwaita-craft-launcher/) 安装（推荐）：
+通过 [Fedora Copr](https://copr.fedorainfracloud.org/coprs/zhenyan121/craft-port/) 安装（推荐）：
 
 ```bash
-sudo dnf copr enable zhenyan121/adwaita-craft-launcher
-sudo dnf install adwaita-craft-launcher
+sudo dnf copr enable zhenyan121/craft-port
+sudo dnf install craft-port
 ```
 
 或从 GitHub Releases 手动下载 `.rpm` 安装：
 
 ```bash
-sudo dnf install ./adwaita-craft-launcher-*.rpm
+sudo dnf install ./craft-port-*.rpm
 ```
 
 ## 从源码构建
@@ -121,7 +121,7 @@ sudo dnf install ./adwaita-craft-launcher-*.rpm
 - **OpenSSL**：开发库（用于 HTTPS/TLS）
 
 > **注意**  
-> 由于 ACL 使用了较新的 GTK 4.22 和 libadwaita 1.9 API，较旧的 LTS 发行版默认软件源可能未提供足够新的版本。
+> 由于 Craft Port 使用了较新的 GTK 4.22 和 libadwaita 1.9 API，较旧的 LTS 发行版默认软件源可能未提供足够新的版本。
 
 **Arch Linux：**
 
@@ -147,8 +147,8 @@ sudo apt-get install -y build-essential pkg-config libgtk-4-dev libadwaita-1-dev
 克隆仓库：
 
 ```bash
-git clone https://github.com/acl-project/acl.git
-cd acl
+git clone https://github.com/craftportapp/craft-port.git
+cd craft-port
 ```
 
 开发模式运行：

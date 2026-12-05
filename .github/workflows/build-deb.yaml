@@ -73,7 +73,7 @@ jobs:
         env:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
-        run: cargo build --release --locked -p acl-gui
+        run: cargo build --release --locked -p craftport-gui
 
       - name: Install cargo-deb
         if: inputs.package
@@ -82,7 +82,7 @@ jobs:
       - name: Build .deb
         if: inputs.package
         run: |
-          cargo deb -p acl-gui --no-build --deb-version "${{ steps.ver.outputs.debver }}"
+          cargo deb -p craftport-gui --no-build --deb-version "${{ steps.ver.outputs.debver }}"
           mkdir -p dist
           cp target/debian/*.deb dist/
 

@@ -1,0 +1,1786 @@
+// SPDX-FileCopyrightText: 2026 The Craft Port Authors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// 20 lines of core logic, 200 lines of babysitting the UI. Desktop dev is pure pain.
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashSet,
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+};
+
+use craftport_common::string::format_bytes;
+use craftport_core::{
+    LauncherConfig, ModLoader,
+    manager::InstanceManager,
+    mods::{BatchModResult, ModEntry},
+};
+use gtk::{
+    glib::{self},
+    pango,
+    prelude::*,
+};
+
+use libadwaita::prelude::*;
+use relm4::{
+    Component, ComponentParts, ComponentSender, SharedState, adw,
+    typed_view::list::{RelmListItem, TypedListView},
+};
+use tracing::{error, warn};
+
+use crate::{i18n::LocalizeError, pages::LoadState, t};
+
+#[derive(Clone)]
+pub struct ModRowItem {
+    pub entry: ModEntry,
+    sender: ComponentSender<ModsPage>,
+    selection_toggle: gtk::ToggleButton,
+    selected: Rc<RefCell<HashSet<String>>>,
+}
+
+pub struct ModRowWidgets {
+    /// Checkbox for multi-select mode (hidden in single-select mode).
+    check: gtk::CheckButton,
+    title: gtk::Label,
+    subtitle: gtk::Label,
+
+    /// Switch to enable or disable the mod.
+    switch: gtk::Switch,
+    delete_btn: gtk::Button,
+
+    /// File name currently bound to this recycled row widget.
+    /// Use Rc to share ownership across closures.
+    bound_file: Rc<RefCell<Option<String>>>,
+
+    /// Suppresses signal callbacks while `bind()` is synchronizing widget state.
+    is_binding: Rc<Cell<bool>>,
+
+    /// Ensures signals and property bindings are connected only once per widget slot.
+    initialized: bool,
+}
+
+impl RelmListItem for ModRowItem {
+    type Root = gtk::Box;
+    type Widgets = ModRowWidgets;
+
+    fn setup(_list_item: &gtk::ListItem) -> (Self::Root, Self::Widgets) {
+        relm4::view! {
+            root = gtk::Box {
+                set_orientation: gtk::Orientation::Horizontal,
+                set_spacing: 12,
+                add_css_class: "mod-row",
+
+                #[name = "check"]
+                gtk::CheckButton {
+                    set_valign: gtk::Align::Center,
+                    set_visible: false,
+                    set_can_focus: false,
+                    set_can_target: false,
+                },
+
+                gtk::Box {
+                    set_orientation: gtk::Orientation::Vertical,
+                    set_spacing: 2,
+                    set_hexpand: true,
+                    set_valign: gtk::Align::Center,
+
+                    #[name = "title"]
+                    gtk::Label {
+                        set_halign: gtk::Align::Start,
+                        set_ellipsize: pango::EllipsizeMode::End,
+                    },
+
+                    #[name = "subtitle"]
+                    gtk::Label {
+                        set_halign: gtk::Align::Start,
+                        set_ellipsize: pango::EllipsizeMode::End,
+                        add_css_class: "dim-label",
+                        add_css_class: "caption",
+                    },
+                },
+
+                #[name = "switch"]
+                gtk::Switch {
+                    set_valign: gtk::Align::Center,
+                },
+
+                #[name = "delete_btn"]
+                gtk::Button {
+                    set_icon_name: "user-trash-symbolic",
+                    set_valign: gtk::Align::Center,
+                    add_css_class: "flat",
+                },
+
+            },
+        }
+
+        (
+            root,
+            ModRowWidgets {
+                check,
+                title,
+                subtitle,
+                switch,
+                delete_btn,
+                bound_file: Rc::new(RefCell::new(None)),
+                is_binding: Rc::new(Cell::new(false)),
+                initialized: false,
+            },
+        )
+    }
+
+    fn bind(&mut self, widgets: &mut Self::Widgets, root: &mut Self::Root) {
+        if !widgets.initialized {
+            widgets.initialized = true;
+
+            let click = gtk::GestureClick::new();
+            click.set_button(gtk::gdk::BUTTON_PRIMARY);
+            click.connect_pressed({
+                let selection_toggle = self.selection_toggle.clone();
+                let check = widgets.check.clone();
+                move |gesture, _, _, _| {
+                    if selection_toggle.is_active() {
+                        gesture.set_state(gtk::EventSequenceState::Claimed);
+                        check.set_active(!check.is_active());
+                    }
+                }
+            });
+            root.add_controller(click);
+
+            // Toggle checkbox vs switch/delete visibility automatically with selection mode.
+            self.selection_toggle
+                .bind_property("active", &widgets.check, "visible")
+                .sync_create()
+                .build();
+            self.selection_toggle
+                .bind_property("active", &widgets.switch, "visible")
+                .invert_boolean()
+                .sync_create()
+                .build();
+            self.selection_toggle
+                .bind_property("active", &widgets.delete_btn, "visible")
+                .invert_boolean()
+                .sync_create()
+                .build();
+
+            widgets.check.connect_toggled({
+                let sender = self.sender.clone();
+                let bound_file = Rc::clone(&widgets.bound_file);
+                let is_binding = Rc::clone(&widgets.is_binding);
+
+                move |btn| {
+                    if is_binding.get() {
+                        return;
+                    }
+
+                    if let Some(file_name) = bound_file.borrow().clone() {
+                        sender.input(ModsInput::ToggleSelect {
+                            file_name,
+                            selected: btn.is_active(),
+                        });
+                    }
+                }
+            });
+
+            // Don't update the UI directly here. Let the binding phase handle all UI updates
+            // so an error won't leave the UI in a wrong state.
+            widgets.switch.connect_state_set({
+                let sender = self.sender.clone();
+                let bound_file = Rc::clone(&widgets.bound_file);
+                let is_binding = Rc::clone(&widgets.is_binding);
+
+                move |_, enabled| {
+                    if is_binding.get() {
+                        return glib::Propagation::Proceed;
+                    }
+
+                    if let Some(file_name) = bound_file.borrow().clone() {
+                        sender.input(ModsInput::SetModEnabled { file_name, enabled });
+                    }
+
+                    glib::Propagation::Stop
+                }
+            });
+
+            widgets.delete_btn.connect_clicked({
+                let sender = self.sender.clone();
+                let bound_file = Rc::clone(&widgets.bound_file);
+                move |_| {
+                    if let Some(file_name) = bound_file.borrow().clone() {
+                        sender.input(ModsInput::RequestDelete(vec![file_name]));
+                    }
+                }
+            });
+        }
+
+        widgets.is_binding.set(true);
+        *widgets.bound_file.borrow_mut() = Some(self.entry.file_name.clone());
+
+        widgets.title.set_label(&self.entry.display_name);
+        if self.entry.enabled {
+            widgets.title.remove_css_class("dim-label");
+        } else {
+            widgets.title.add_css_class("dim-label");
+        }
+
+        widgets.subtitle.set_label(&format!(
+            "{} · {}",
+            self.entry.file_name,
+            format_bytes(self.entry.size)
+        ));
+
+        let is_selected = self.selected.borrow().contains(&self.entry.file_name);
+        widgets.check.set_active(is_selected);
+
+        widgets.switch.set_active(self.entry.enabled);
+        widgets.switch.set_state(self.entry.enabled);
+
+        widgets
+            .delete_btn
+            .set_tooltip_text(Some(&t!("instance-mods-tooltip-delete", "Delete mod")));
+
+        widgets.is_binding.set(false);
+    }
+
+    fn unbind(&mut self, widgets: &mut Self::Widgets, _root: &mut Self::Root) {
+        *widgets.bound_file.borrow_mut() = None;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModStatusFilter {
+    #[default]
+    All,
+    Enabled,
+    Disabled,
+}
+
+impl ModStatusFilter {
+    pub fn from_toggle_name(name: Option<&str>) -> Self {
+        match name {
+            Some("enabled") => Self::Enabled,
+            Some("disabled") => Self::Disabled,
+            _ => Self::All,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Enabled => "enabled",
+            Self::Disabled => "disabled",
+        }
+    }
+
+    pub fn title(self) -> String {
+        match self {
+            Self::All => t!("instance-mods-filter-all", "All"),
+            Self::Enabled => t!("instance-mods-filter-enabled", "Enabled"),
+            Self::Disabled => t!("instance-mods-filter-disabled", "Disabled"),
+        }
+    }
+
+    pub fn matches(self, enabled: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Enabled => enabled,
+            Self::Disabled => !enabled,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct ModFilterState {
+    query: String,
+    status: ModStatusFilter,
+}
+
+pub struct ModsInit {
+    pub config: Arc<SharedState<LauncherConfig>>,
+    pub instances: Arc<SharedState<InstanceManager>>,
+}
+
+#[derive(Debug)]
+pub enum ModsInput {
+    ToggleSelect {
+        file_name: String,
+        selected: bool,
+    },
+    ToggleSelectAll,
+    DeleteSelected,
+    /// Single-row toggle & delete confirmation flow.
+    SetModEnabled {
+        file_name: String,
+        enabled: bool,
+    },
+    SetSelectedEnabled(bool),
+    SelectionModeChanged(bool),
+    RequestDelete(Vec<String>),
+    ConfirmDelete(Vec<String>),
+
+    /// Switch to another instance (resets search, filter, and selection).
+    SetCurrentInstance(String),
+    /// Re-scan the current instance's `mods/` directory.
+    Reload,
+    /// Re-render localized labels after a language change.
+    Refresh,
+
+    /// Search & status filter bar.
+    SearchChanged(String),
+    FilterChanged(ModStatusFilter),
+
+    /// Local `.jar` / `.jar.disabled` import (file dialog or drag-and-drop).
+    OpenImportDialog,
+    ImportFiles(Vec<PathBuf>),
+}
+
+#[derive(Debug)]
+pub enum ModsOutput {
+    ShowToast(String),
+}
+
+#[derive(Debug)]
+pub enum ModsCmdOutput {
+    ModsLoaded {
+        request_id: u64,
+        result: Result<Vec<ModEntry>, String>,
+    },
+
+    ModToggled {
+        request_id: u64,
+        file_name: String,
+        result: Result<ModEntry, String>,
+    },
+
+    BatchToggled {
+        request_id: u64,
+        enabled: bool,
+        result: BatchModResult,
+    },
+
+    Deleted {
+        request_id: u64,
+        result: BatchModResult,
+    },
+
+    Imported {
+        request_id: u64,
+        result: BatchModResult,
+    },
+
+    ShowLoading {
+        request_id: u64,
+    },
+}
+
+pub struct ModsPage {
+    instances: Arc<SharedState<InstanceManager>>,
+    current: Option<String>,
+    mod_list: TypedListView<ModRowItem, gtk::NoSelection>,
+    filter_state: Rc<RefCell<ModFilterState>>,
+    selection_toggle: gtk::ToggleButton,
+    selected: Rc<RefCell<HashSet<String>>>,
+    state: LoadState,
+    /// Indicates a file operation is in progress (not loading).
+    busy: bool,
+    request_id: u64,
+}
+
+impl ModsPage {
+    fn matches_mod_entry(entry: &ModEntry, query: &str, status: ModStatusFilter) -> bool {
+        if !status.matches(entry.enabled) {
+            return false;
+        }
+
+        let query = query.trim();
+        if query.is_empty() {
+            return true;
+        }
+
+        let query = query.to_lowercase();
+        entry.display_name.to_lowercase().contains(&query)
+            || entry.file_name.to_lowercase().contains(&query)
+    }
+
+    fn is_busy(&self) -> bool {
+        self.busy || self.state.is_loading()
+    }
+
+    fn is_vanilla(&self) -> bool {
+        let Some(id) = self.current.as_deref() else {
+            return false;
+        };
+
+        self.instances
+            .read()
+            .instance(id)
+            .is_some_and(|ins| ins.config.mod_loader == ModLoader::Vanilla)
+    }
+
+    fn error_message(&self) -> &str {
+        self.state.error_message()
+    }
+
+    fn content_page(&self) -> &'static str {
+        match &self.state {
+            // Under 150ms: keep blank for now, don't show the spinner yet
+            LoadState::Idle => "idle",
+            // Still scanning after 150ms: show the spinner now
+            LoadState::Loading => "loading",
+            LoadState::Error(_) => "error",
+            LoadState::Ready => {
+                if self.mod_list.is_empty() {
+                    "empty"
+                } else if self.mod_list.selection_model.n_items() == 0 {
+                    "no-match"
+                } else {
+                    "list"
+                }
+            }
+        }
+    }
+
+    fn visible_file_names(&self) -> Vec<String> {
+        let state = self.filter_state.borrow();
+        (0..self.mod_list.len())
+            .filter_map(|i| self.mod_list.get(i))
+            .filter_map(|item| {
+                let entry = &item.borrow().entry;
+                Self::matches_mod_entry(entry, &state.query, state.status)
+                    .then(|| entry.file_name.clone())
+            })
+            .collect()
+    }
+
+    fn has_visible_mods(&self) -> bool {
+        self.mod_list.selection_model.n_items() > 0
+    }
+
+    fn has_selection(&self) -> bool {
+        !self.selected.borrow().is_empty()
+    }
+
+    fn all_visible_selected(&self) -> bool {
+        let visible = self.visible_file_names();
+        if visible.is_empty() {
+            return false;
+        }
+        let selected = self.selected.borrow();
+        visible.iter().all(|name| selected.contains(name))
+    }
+
+    fn select_all_label(&self) -> String {
+        if self.all_visible_selected() {
+            t!("instance-mods-action-deselect-all", "Deselect All")
+        } else {
+            t!("instance-mods-action-select-all", "Select All")
+        }
+    }
+
+    fn selected_count_label(&self) -> String {
+        let count = self.selected.borrow().len();
+        t!(
+            "instance-mods-selected-count",
+            "{count} selected",
+            count = count
+        )
+    }
+
+    fn mods_dir(&self) -> Option<PathBuf> {
+        let id = self.current.as_deref()?;
+        self.instances.read().instance(id).map(|ins| ins.mods_dir())
+    }
+
+    fn set_entries(&mut self, entries: Vec<ModEntry>, sender: &ComponentSender<Self>) {
+        self.mod_list.clear();
+        for entry in entries {
+            self.mod_list.append(ModRowItem {
+                entry,
+                sender: sender.clone(),
+                selection_toggle: self.selection_toggle.clone(),
+                selected: Rc::clone(&self.selected),
+            });
+        }
+    }
+
+    fn rebuild_list(&mut self, sender: &ComponentSender<Self>) {
+        let entries: Vec<ModEntry> = (0..self.mod_list.len())
+            .filter_map(|i| self.mod_list.get(i).map(|item| item.borrow().entry.clone()))
+            .collect();
+        self.set_entries(entries, sender);
+    }
+
+    fn spawn_load(&mut self, sender: &ComponentSender<Self>) {
+        let Some(mods_dir) = self.mods_dir() else {
+            return;
+        };
+
+        self.request_id = self.request_id.wrapping_add(1);
+        let request_id = self.request_id;
+        self.busy = true;
+
+        sender.oneshot_command(async move {
+            let result = relm4::tokio::task::spawn_blocking(move || {
+                craftport_core::mods::list_mods(&mods_dir).map_err(|err| err.to_i18n())
+            })
+            .await;
+
+            let result = match result {
+                Ok(res) => res,
+                Err(err) => Err(err.to_string()),
+            };
+
+            ModsCmdOutput::ModsLoaded { request_id, result }
+        });
+        // Only show the loading spinner if loading takes over 150ms, to avoid flickering when mods load too fast.
+        if self.state != LoadState::Ready {
+            sender.oneshot_command(async move {
+                relm4::tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                ModsCmdOutput::ShowLoading { request_id }
+            });
+        }
+    }
+
+    fn spawn_toggle_mod(
+        &mut self,
+        sender: &ComponentSender<Self>,
+        file_name: String,
+        enabled: bool,
+    ) {
+        let Some(mods_dir) = self.mods_dir() else {
+            return;
+        };
+
+        self.request_id = self.request_id.wrapping_add(1);
+        let request_id = self.request_id;
+        self.busy = true;
+
+        sender.oneshot_command(async move {
+            let target_name = file_name.clone();
+            let result = relm4::tokio::task::spawn_blocking(move || {
+                craftport_core::mods::set_mod_enabled(&mods_dir, &target_name, enabled)
+                    .map_err(|err| err.to_i18n())
+            })
+            .await;
+
+            let result = match result {
+                Ok(res) => res,
+                Err(err) => Err(err.to_string()),
+            };
+
+            ModsCmdOutput::ModToggled {
+                request_id,
+                file_name,
+                result,
+            }
+        });
+    }
+
+    fn spawn_batch_toggle(
+        &mut self,
+        sender: &ComponentSender<Self>,
+        file_names: Vec<String>,
+        enabled: bool,
+    ) {
+        let Some(mods_dir) = self.mods_dir() else {
+            return;
+        };
+
+        self.request_id = self.request_id.wrapping_add(1);
+        let request_id = self.request_id;
+        self.busy = true;
+
+        sender.oneshot_command(async move {
+            let result = relm4::tokio::task::spawn_blocking(move || {
+                craftport_core::mods::set_mods_enabled(&mods_dir, &file_names, enabled)
+            })
+            .await
+            .unwrap_or_else(|err| {
+                error!("Background batch mod toggle task failed: {err}");
+                BatchModResult {
+                    succeeded: Vec::new(),
+                    skipped: Vec::new(),
+                    failed: Vec::new(),
+                }
+            });
+
+            ModsCmdOutput::BatchToggled {
+                request_id,
+                enabled,
+                result,
+            }
+        });
+    }
+
+    fn spawn_delete(&mut self, sender: &ComponentSender<Self>, file_names: Vec<String>) {
+        let Some(mods_dir) = self.mods_dir() else {
+            return;
+        };
+
+        self.request_id = self.request_id.wrapping_add(1);
+        let request_id = self.request_id;
+        self.busy = true;
+
+        sender.oneshot_command(async move {
+            let result = relm4::tokio::task::spawn_blocking(move || {
+                craftport_core::mods::delete_mods(&mods_dir, &file_names)
+            })
+            .await
+            .unwrap_or_else(|err| {
+                error!("Background mod delete task failed: {err}");
+                BatchModResult {
+                    succeeded: Vec::new(),
+                    skipped: Vec::new(),
+                    failed: Vec::new(),
+                }
+            });
+
+            ModsCmdOutput::Deleted { request_id, result }
+        });
+    }
+
+    fn spawn_import(&mut self, sender: &ComponentSender<Self>, paths: Vec<PathBuf>) {
+        let Some(mods_dir) = self.mods_dir() else {
+            return;
+        };
+
+        self.request_id = self.request_id.wrapping_add(1);
+        let request_id = self.request_id;
+        self.busy = true;
+
+        sender.oneshot_command(async move {
+            let result = relm4::tokio::task::spawn_blocking(move || {
+                craftport_core::mods::import_mods(&mods_dir, &paths)
+            })
+            .await
+            .unwrap_or_else(|err| {
+                error!("Background mod import task failed: {err}");
+                BatchModResult {
+                    succeeded: Vec::new(),
+                    skipped: Vec::new(),
+                    failed: Vec::new(),
+                }
+            });
+
+            ModsCmdOutput::Imported { request_id, result }
+        });
+    }
+
+    fn present_delete_dialog(
+        &self,
+        names: Vec<String>,
+        sender: &ComponentSender<Self>,
+        root: &gtk::Stack,
+    ) {
+        let body = if names.len() == 1 {
+            t!(
+                "instance-mods-delete-dialog-body-single",
+                "Are you sure you want to delete \"{name}\"?",
+                name = names[0]
+            )
+        } else {
+            t!(
+                "instance-mods-delete-dialog-body-multiple",
+                "Are you sure you want to delete {count} selected mods?",
+                count = names.len()
+            )
+        };
+
+        let dialog = adw::AlertDialog::builder()
+            .heading(t!("instance-mods-delete-dialog-heading", "Delete Mods"))
+            .body(body)
+            .default_response("cancel")
+            .close_response("cancel")
+            .build();
+
+        dialog.add_response(
+            "cancel",
+            &t!("instance-mods-delete-dialog-cancel", "Cancel"),
+        );
+        dialog.add_response(
+            "delete",
+            &t!("instance-mods-delete-dialog-confirm", "Delete"),
+        );
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+
+        let sender = sender.clone();
+        dialog.connect_response(Some("delete"), move |_, _| {
+            sender.input(ModsInput::ConfirmDelete(names.clone()));
+        });
+
+        dialog.present(Some(root));
+    }
+
+    fn open_import_dialog(&self, sender: &ComponentSender<Self>) {
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(&t!(
+            "instance-mods-import-filter",
+            "Mod Files (*.jar, *.jar.disabled)"
+        )));
+        filter.add_pattern("*.jar");
+        filter.add_pattern("*.JAR");
+        filter.add_pattern("*.jar.disabled");
+        filter.add_pattern("*.JAR.DISABLED");
+
+        let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+
+        let dialog = gtk::FileDialog::builder()
+            .title(t!("instance-mods-import-dialog-title", "Import Mods"))
+            .filters(&filters)
+            .default_filter(&filter)
+            .build();
+
+        let window = relm4::main_application().active_window();
+        let sender = sender.clone();
+
+        dialog.open_multiple(window.as_ref(), gtk::gio::Cancellable::NONE, move |res| {
+            let Ok(files) = res else {
+                return;
+            };
+
+            let mut paths = Vec::new();
+            for i in 0..files.n_items() {
+                if let Some(path) = files
+                    .item(i)
+                    .and_then(|obj| obj.downcast::<gtk::gio::File>().ok())
+                    .and_then(|file| file.path())
+                {
+                    paths.push(path);
+                }
+            }
+
+            if !paths.is_empty() {
+                sender.input(ModsInput::ImportFiles(paths));
+            }
+        });
+    }
+
+    fn find_mod_index(&self, file_name: &str) -> Option<u32> {
+        (0..self.mod_list.len()).find(|&i| {
+            self.mod_list
+                .get(i)
+                .is_some_and(|item| item.borrow().entry.file_name == file_name)
+        })
+    }
+
+    fn replace_row(&mut self, pos: u32, entry: ModEntry, sender: &ComponentSender<Self>) {
+        self.mod_list.remove(pos);
+        self.mod_list.insert(
+            pos,
+            ModRowItem {
+                entry,
+                sender: sender.clone(),
+                selection_toggle: self.selection_toggle.clone(),
+                selected: Rc::clone(&self.selected),
+            },
+        );
+    }
+
+    fn format_batch_toggle_toast(enabled: bool, result: &BatchModResult) -> String {
+        let succeeded = result.succeeded.len();
+        let failed = result.failed.len();
+
+        if failed == 0 && succeeded == 0 {
+            return if enabled {
+                t!(
+                    "instance-mods-toast-already-enabled",
+                    "Selected mods are already enabled"
+                )
+            } else {
+                t!(
+                    "instance-mods-toast-already-disabled",
+                    "Selected mods are already disabled"
+                )
+            };
+        }
+
+        if failed == 0 {
+            if enabled {
+                t!(
+                    "instance-mods-toast-enabled-count",
+                    "Enabled {count} mods",
+                    count = succeeded
+                )
+            } else {
+                t!(
+                    "instance-mods-toast-disabled-count",
+                    "Disabled {count} mods",
+                    count = succeeded
+                )
+            }
+        } else if enabled {
+            t!(
+                "instance-mods-toast-enabled-partial",
+                "Enabled {succeeded} mods, {failed} failed",
+                succeeded = succeeded,
+                failed = failed
+            )
+        } else {
+            t!(
+                "instance-mods-toast-disabled-partial",
+                "Disabled {succeeded} mods, {failed} failed",
+                succeeded = succeeded,
+                failed = failed
+            )
+        }
+    }
+
+    fn format_delete_toast(result: &BatchModResult) -> String {
+        let succeeded = result.succeeded.len();
+        let failed = result.failed.len();
+
+        if failed == 0 {
+            t!(
+                "instance-mods-toast-deleted-count",
+                "Deleted {count} mods",
+                count = succeeded
+            )
+        } else if succeeded == 0 {
+            if let Some((_, err)) = result.failed.first() {
+                err.to_i18n()
+            } else {
+                t!("instance-mods-toast-delete-failed", "Failed to delete mods")
+            }
+        } else {
+            t!(
+                "instance-mods-toast-deleted-partial",
+                "Deleted {succeeded} mods, {failed} failed",
+                succeeded = succeeded,
+                failed = failed
+            )
+        }
+    }
+
+    fn format_import_toast(result: &BatchModResult) -> String {
+        let succeeded = result.succeeded.len();
+        let skipped = result.skipped.len();
+        let failed = result.failed.len();
+
+        if failed == 0 && succeeded == 0 && skipped > 0 {
+            t!(
+                "instance-mods-toast-import-skipped",
+                "Skipped {count} mods already in this instance",
+                count = skipped
+            )
+        } else if failed == 0 {
+            t!(
+                "instance-mods-toast-imported-count",
+                "Imported {count} mods",
+                count = succeeded
+            )
+        } else if succeeded == 0 {
+            if let Some((_, err)) = result.failed.first() {
+                err.to_i18n()
+            } else {
+                t!("instance-mods-toast-import-failed", "Failed to import mods")
+            }
+        } else {
+            t!(
+                "instance-mods-toast-imported-partial",
+                "Imported {succeeded} mods, {failed} failed",
+                succeeded = succeeded,
+                failed = failed
+            )
+        }
+    }
+
+    fn finish_batch(
+        &mut self,
+        action: &str,
+        toast: String,
+        clear_selection: bool,
+        result: &BatchModResult,
+        sender: &ComponentSender<Self>,
+    ) {
+        self.busy = false;
+        for (name, err) in &result.failed {
+            warn!("Failed to {action} mod '{name}': {err}");
+        }
+        let _ = sender.output(ModsOutput::ShowToast(toast));
+
+        if clear_selection {
+            self.selected.borrow_mut().clear();
+            self.selection_toggle.set_active(false);
+        }
+        if !result.succeeded.is_empty() {
+            self.spawn_load(sender);
+        } else if clear_selection {
+            self.rebuild_list(sender);
+        }
+    }
+
+    /// Remove hidden entries to prevent accidental actions on hidden entries.
+    fn prune_hidden_selection(&self) {
+        if self.selected.borrow().is_empty() {
+            return;
+        }
+
+        let visible: HashSet<String> = self.visible_file_names().into_iter().collect();
+        self.selected
+            .borrow_mut()
+            .retain(|name| visible.contains(name));
+    }
+}
+
+#[relm4::component(pub)]
+impl Component for ModsPage {
+    type Init = ModsInit;
+    type Input = ModsInput;
+    type Output = ModsOutput;
+    type CommandOutput = ModsCmdOutput;
+
+    view! {
+        #[root]
+        gtk::Stack {
+            set_transition_type: gtk::StackTransitionType::Crossfade,
+            set_transition_duration: 150,
+
+            add_named[Some("unsupported")] = &adw::StatusPage {
+                add_css_class: "compact",
+                set_icon_name: Some("action-unavailable-symbolic"),
+                #[watch]
+                set_title: &t!("instance-mods-unsupported-title", "Mods Not Supported"),
+                #[watch]
+                set_description: Some(&t!(
+                    "instance-mods-unsupported-description",
+                    "Vanilla instances do not support mods. Use Fabric, Quilt, Forge, or NeoForge instead."
+                )),
+            },
+
+            add_named[Some("supported")] = &gtk::Box {
+                set_orientation: gtk::Orientation::Vertical,
+
+                // Support batch drag-and-drop mod import
+                add_controller = gtk::DropTarget::new(
+                    gtk::glib::Type::INVALID,
+                    gtk::gdk::DragAction::COPY,
+                ) {
+                    set_types: &[
+                        gtk::gdk::FileList::static_type(),
+                        gtk::gio::File::static_type(),
+                    ],
+
+                    connect_drop[sender] => move |_, value, _, _| {
+                        let mut paths = Vec::new();
+                        if let Ok(files) = value.get::<gtk::gdk::FileList>() {
+                            for file in files.files() {
+                                if let Some(path) = file.path() {
+                                    paths.push(path);
+                                }
+                            }
+                        } else if let Ok(file) = value.get::<gtk::gio::File>()
+                            && let Some(path) = file.path()
+                        {
+                            paths.push(path);
+                        }
+
+                        if paths.is_empty() {
+                            false
+                        } else {
+                            sender.input(ModsInput::ImportFiles(paths));
+                            true
+                        }
+                    },
+                },
+
+                // Top search, filter, refresh, and selection-mode toolbar
+                adw::Clamp {
+                    set_maximum_size: 720,
+                    set_margin_top: 24,
+                    set_margin_start: 12,
+                    set_margin_end: 12,
+
+                    gtk::Box {
+                        set_spacing: 8,
+
+                        #[name = "search_entry"]
+                        gtk::SearchEntry {
+                            set_hexpand: true,
+                            #[watch]
+                            set_placeholder_text: Some(&t!("instance-mods-search-placeholder", "Search mods...")),
+                            connect_search_changed[sender] => move |entry| {
+                                sender.input(ModsInput::SearchChanged(entry.text().to_string()));
+                            },
+                        },
+
+                        #[name = "filter_group"]
+                        adw::ToggleGroup {
+                            connect_active_name_notify[sender] => move |group| {
+                                let filter = ModStatusFilter::from_toggle_name(group.active_name().as_deref());
+                                sender.input(ModsInput::FilterChanged(filter));
+                            },
+
+                            #[wrap(Clone::clone)]
+                            add = &adw::Toggle {
+                                set_name: Some(ModStatusFilter::All.as_str()),
+                                #[watch]
+                                set_label: Some(&ModStatusFilter::All.title()),
+                            },
+
+                            #[wrap(Clone::clone)]
+                            add = &adw::Toggle {
+                                set_name: Some(ModStatusFilter::Enabled.as_str()),
+                                #[watch]
+                                set_label: Some(&ModStatusFilter::Enabled.title()),
+                            },
+
+                            #[wrap(Clone::clone)]
+                            add = &adw::Toggle {
+                                  set_name: Some(ModStatusFilter::Disabled.as_str()),
+                                  #[watch]
+                                set_label: Some(&ModStatusFilter::Disabled.title()),
+                            },
+
+                            set_active_name: Some(ModStatusFilter::All.as_str()),
+                        },
+
+                        gtk::Button {
+                            set_icon_name: "view-refresh-symbolic",
+                            #[watch]
+                            set_tooltip_text: Some(&t!("instance-mods-refresh-tooltip", "Refresh mod list")),
+                            #[watch]
+                            set_sensitive: !model.is_busy(),
+                            connect_clicked => ModsInput::Reload,
+                        },
+
+                        #[local_ref]
+                        selection_toggle -> gtk::ToggleButton {
+                            set_icon_name: "selection-mode-symbolic",
+                            #[watch]
+                            set_tooltip_text: Some(&t!("instance-mods-select-tooltip", "Select mods")),
+                            #[watch]
+                            set_sensitive: !model.mod_list.is_empty() && !model.is_busy(),
+
+                            connect_toggled[sender] => move |btn| {
+                                sender.input(ModsInput::SelectionModeChanged(btn.is_active()));
+                            },
+
+                        },
+
+                    },
+
+                },
+
+                // Main content stack
+                gtk::Stack {
+                    set_vexpand: true,
+                    set_transition_type: gtk::StackTransitionType::Crossfade,
+                    set_transition_duration: 150,
+
+                    add_named[Some("loading")] = &gtk::Box {
+                        set_orientation: gtk::Orientation::Vertical,
+                        set_halign: gtk::Align::Center,
+                        set_valign: gtk::Align::Center,
+                        set_spacing: 12,
+
+                        adw::Spinner {
+                            set_width_request: 32,
+                            set_height_request: 32,
+                        },
+
+                        gtk::Label {
+                            add_css_class: "dim-label",
+                            #[watch]
+                            set_label: &t!("instance-mods-loading", "Loading mods..."),
+                        },
+
+                    },
+
+                    add_named[Some("idle")] = &gtk::Box {},
+
+                    add_named[Some("empty")] = &adw::StatusPage {
+                        add_css_class: "compact",
+                        set_icon_name: Some("application-x-addon-symbolic"),
+
+                        #[watch]
+                        set_title: &t!("instance-mods-empty-title", "No Mods Installed"),
+                        #[watch]
+                        set_description: Some(&t!(
+                            "instance-mods-empty-description",
+                            "Import .jar files or drag and drop them here to install mods"
+                        )),
+
+                        #[wrap(Some)]
+                        set_child = &gtk::Button {
+                            set_halign: gtk::Align::Center,
+                            add_css_class: "pill",
+                            add_css_class: "suggested-action",
+                              #[watch]
+                            set_sensitive: !model.is_busy(),
+                            #[watch]
+                            set_label: &t!("instance-mods-button-import", "Import Mods"),
+                            connect_clicked => ModsInput::OpenImportDialog,
+                        },
+
+                    },
+
+                    add_named[Some("no-match")] = &adw::StatusPage {
+                        add_css_class: "compact",
+                        set_icon_name: Some("edit-find-symbolic"),
+                        #[watch]
+                        set_title: &t!("instance-mods-no-match-title", "No Matching Mods"),
+                        #[watch]
+                          set_description: Some(&t!(
+                            "instance-mods-no-match-description",
+                            "Try adjusting your search or filter"
+                        )),
+                    },
+
+                    add_named[Some("error")] = &adw::StatusPage {
+                        add_css_class: "compact",
+                        set_icon_name: Some("dialog-error-symbolic"),
+                        #[watch]
+                        set_title: &t!("instance-mods-error-title", "Failed to Load Mods"),
+                        #[watch]
+                        set_description: Some(&gtk::glib::markup_escape_text(model.error_message())),
+
+                        #[wrap(Some)]
+                        set_child = &gtk::Button {
+                            set_halign: gtk::Align::Center,
+                            add_css_class: "pill",
+                            add_css_class: "suggested-action",
+                            #[watch]
+                            set_sensitive: !model.is_busy(),
+                            #[watch]
+                            set_label: &t!("instance-mods-button-retry", "Retry"),
+                            connect_clicked => ModsInput::Reload,
+                        },
+                    },
+
+                    add_named[Some("list")] = &gtk::ScrolledWindow {
+                        set_vexpand: true,
+                        set_hscrollbar_policy: gtk::PolicyType::Never,
+                        set_margin_top: 12,
+                        set_margin_bottom: 12,
+
+                        #[name = "list_clamp"]
+                        adw::ClampScrollable {
+                            set_maximum_size: 720,
+                            set_margin_start: 12,
+                            set_margin_end: 12,
+
+                            #[watch]
+                            set_sensitive: !model.is_busy(),
+                        },
+                    } ,
+
+                    #[watch]
+                    set_visible_child_name: model.content_page(),
+
+                },
+
+                // Bottom batch action bar (revealed only in selection mode)
+                gtk::ActionBar {
+                    #[watch]
+                    set_revealed: model.selection_toggle.is_active() && !model.mod_list.is_empty(),
+
+                    pack_start = &gtk::Button {
+                        #[watch]
+                        set_label: &model.select_all_label(),
+                        #[watch]
+                        set_sensitive: model.has_visible_mods() && !model.is_busy(),
+                        connect_clicked => ModsInput::ToggleSelectAll,
+                    },
+
+                    pack_start = &gtk::Label {
+                        add_css_class: "dim-label",
+                        add_css_class: "caption",
+                        #[watch]
+                        set_label: &model.selected_count_label(),
+                    },
+
+                    pack_end = &gtk::Button {
+                        add_css_class: "destructive-action",
+                        #[watch]
+                        set_label: &t!("instance-mods-action-delete", "Delete"),
+                        #[watch]
+                        set_sensitive: model.has_selection() && !model.is_busy(),
+                        connect_clicked => ModsInput::DeleteSelected,
+                    },
+
+                    pack_end = &gtk::Button {
+                        #[watch]
+                        set_label: &t!("instance-mods-action-disable", "Disable"),
+                        #[watch]
+                        set_sensitive: model.has_selection() && !model.is_busy(),
+                        connect_clicked => ModsInput::SetSelectedEnabled(false),
+                    },
+
+                    pack_end = &gtk::Button {
+                        #[watch]
+                        set_label: &t!("instance-mods-action-enable", "Enable"),
+                        #[watch]
+                        set_sensitive: model.has_selection() && !model.is_busy(),
+                        connect_clicked => ModsInput::SetSelectedEnabled(true),
+                    },
+
+                }
+
+            },
+
+            #[watch]
+            set_visible_child_name: if model.is_vanilla() { "unsupported" } else { "supported" },
+
+        },
+    }
+
+    fn init(
+        init: Self::Init,
+        root: Self::Root,
+        sender: ComponentSender<Self>,
+    ) -> ComponentParts<Self> {
+        let filter_state = Rc::new(RefCell::new(ModFilterState::default()));
+
+        let mut mod_list: TypedListView<ModRowItem, gtk::NoSelection> = TypedListView::new();
+        mod_list.view.add_css_class("navigation-sidebar");
+        mod_list.view.add_css_class("mod-list");
+
+        mod_list.add_filter({
+            let state = Rc::clone(&filter_state);
+            move |item| match state.try_borrow() {
+                Ok(state) => Self::matches_mod_entry(&item.entry, &state.query, state.status),
+                Err(_) => true,
+            }
+        });
+
+        init.config
+            .subscribe(sender.input_sender(), |_| ModsInput::Refresh);
+
+        let model = Self {
+            instances: init.instances,
+            current: None,
+            mod_list,
+            filter_state,
+            selection_toggle: gtk::ToggleButton::new(),
+            selected: Rc::new(RefCell::new(HashSet::new())),
+            state: LoadState::Idle,
+            busy: false,
+            request_id: 0,
+        };
+
+        let selection_toggle = &model.selection_toggle;
+        let widgets = view_output!();
+
+        widgets.list_clamp.set_child(Some(&model.mod_list.view));
+
+        ComponentParts { model, widgets }
+    }
+
+    // Don't return early
+    fn update_with_view(
+        &mut self,
+        widgets: &mut Self::Widgets,
+        msg: Self::Input,
+        sender: ComponentSender<Self>,
+        root: &Self::Root,
+    ) {
+        match msg {
+            ModsInput::SetCurrentInstance(id) => {
+                self.current = Some(id);
+                self.request_id = self.request_id.wrapping_add(1);
+                self.busy = false;
+                self.selected.borrow_mut().clear();
+                self.selection_toggle.set_active(false);
+
+                if let Ok(mut state) = self.filter_state.try_borrow_mut() {
+                    state.query.clear();
+                    state.status = ModStatusFilter::All;
+                }
+
+                widgets.search_entry.set_text("");
+                widgets
+                    .filter_group
+                    .set_active_name(Some(ModStatusFilter::All.as_str()));
+
+                self.mod_list.clear();
+
+                self.state = LoadState::Idle;
+
+                // No need to spawn a list-loading task here, since one already runs on enter.
+            }
+            ModsInput::Reload => {
+                if !self.is_vanilla() && !self.is_busy() {
+                    self.spawn_load(&sender);
+                }
+            }
+            ModsInput::Refresh => {
+                // Re-bind rows so localized tooltips (e.g. Delete) update on language change.
+                if !self.mod_list.is_empty() {
+                    self.rebuild_list(&sender);
+                }
+            }
+            ModsInput::SearchChanged(query) => {
+                if let Ok(mut state) = self.filter_state.try_borrow_mut() {
+                    state.query = query;
+                }
+                self.mod_list.notify_filter_changed(0);
+                self.prune_hidden_selection();
+            }
+
+            ModsInput::FilterChanged(status) => {
+                if let Ok(mut state) = self.filter_state.try_borrow_mut() {
+                    state.status = status;
+                }
+                self.mod_list.notify_filter_changed(0);
+                self.prune_hidden_selection();
+            }
+
+            ModsInput::SelectionModeChanged(active) => {
+                if !active {
+                    let had_selection = !self.selected.borrow().is_empty();
+                    self.selected.borrow_mut().clear();
+                    // Reset visible CheckButtons so stale checkmarks won't reappear next time.
+                    if had_selection {
+                        self.rebuild_list(&sender);
+                    }
+                }
+            }
+
+            ModsInput::ToggleSelect {
+                file_name,
+                selected,
+            } => {
+                if selected {
+                    self.selected.borrow_mut().insert(file_name);
+                } else {
+                    self.selected.borrow_mut().remove(&file_name);
+                }
+            }
+
+            ModsInput::ToggleSelectAll => {
+                let visible = self.visible_file_names();
+                let all_selected = self.all_visible_selected();
+                {
+                    let mut selected = self.selected.borrow_mut();
+                    if all_selected {
+                        for name in &visible {
+                            selected.remove(name);
+                        }
+                    } else {
+                        selected.extend(visible);
+                    }
+                }
+                self.rebuild_list(&sender);
+            }
+
+            ModsInput::SetModEnabled { file_name, enabled } => {
+                if !self.is_busy() {
+                    self.spawn_toggle_mod(&sender, file_name, enabled);
+                }
+            }
+
+            ModsInput::SetSelectedEnabled(enabled) => {
+                if !self.is_busy() {
+                    let names: Vec<String> = self.selected.borrow().iter().cloned().collect();
+                    if !names.is_empty() {
+                        self.spawn_batch_toggle(&sender, names, enabled);
+                    }
+                }
+            }
+            ModsInput::DeleteSelected => {
+                if !self.is_busy() {
+                    let names: Vec<String> = self.selected.borrow().iter().cloned().collect();
+                    if !names.is_empty() {
+                        self.present_delete_dialog(names, &sender, root);
+                    }
+                }
+            }
+
+            ModsInput::RequestDelete(names) => {
+                if !names.is_empty() && !self.is_busy() {
+                    self.present_delete_dialog(names, &sender, root);
+                }
+            }
+
+            ModsInput::ConfirmDelete(names) => {
+                if !names.is_empty() && !self.is_busy() {
+                    self.spawn_delete(&sender, names);
+                }
+            }
+
+            ModsInput::OpenImportDialog => {
+                if !self.is_vanilla() && !self.is_busy() {
+                    self.open_import_dialog(&sender);
+                }
+            }
+
+            ModsInput::ImportFiles(paths) => {
+                if !self.is_vanilla() && !self.is_busy() && !paths.is_empty() {
+                    self.spawn_import(&sender, paths);
+                }
+            }
+        }
+
+        self.update_view(widgets, sender);
+    }
+
+    fn update_cmd(
+        &mut self,
+        msg: Self::CommandOutput,
+        sender: ComponentSender<Self>,
+        _root: &Self::Root,
+    ) {
+        match msg {
+            ModsCmdOutput::ModsLoaded { request_id, result } if request_id == self.request_id => {
+                self.busy = false;
+                match result {
+                    Ok(entries) => {
+                        let unchanged = self.state == LoadState::Ready
+                            && usize::try_from(self.mod_list.len())
+                                .is_ok_and(|len| len == entries.len())
+                            && (0..self.mod_list.len()).zip(&entries).all(|(i, e)| {
+                                self.mod_list
+                                    .get(i)
+                                    .is_some_and(|item| item.borrow().entry == *e)
+                            });
+
+                        if unchanged {
+                            return;
+                        }
+
+                        // Drop any selected file names that no longer exist on disk.
+                        let existing: HashSet<&str> =
+                            entries.iter().map(|m| m.file_name.as_str()).collect();
+
+                        self.selected
+                            .borrow_mut()
+                            .retain(|name| existing.contains(name.as_str()));
+
+                        let is_empty = entries.is_empty();
+                        self.set_entries(entries, &sender);
+
+                        if is_empty {
+                            self.selection_toggle.set_active(false);
+                        }
+
+                        self.state = LoadState::Ready;
+                    }
+                    Err(err) => {
+                        self.mod_list.clear();
+                        self.selected.borrow_mut().clear();
+                        self.selection_toggle.set_active(false);
+                        self.state = LoadState::Error(err);
+                    }
+                }
+            }
+            ModsCmdOutput::ModToggled {
+                request_id,
+                file_name,
+                result,
+            } if request_id == self.request_id => {
+                self.busy = false;
+
+                match result {
+                    Ok(updated) => {
+                        if let Some(pos) = self.find_mod_index(&file_name) {
+                            self.replace_row(pos, updated, &sender);
+                            self.mod_list.notify_filter_changed(0);
+                        }
+                    }
+                    Err(err) => {
+                        let _ = sender.output(ModsOutput::ShowToast(err));
+                        // Re-bind the unchanged entry so the switch snaps back to its real state.
+                        if let Some(pos) = self.find_mod_index(&file_name)
+                            && let Some(unchanged) = self
+                                .mod_list
+                                .get(pos)
+                                .map(|item| item.borrow().entry.clone())
+                        {
+                            self.replace_row(pos, unchanged, &sender);
+                        }
+                    }
+                }
+            }
+            ModsCmdOutput::BatchToggled {
+                request_id,
+                enabled,
+                result,
+            } if request_id == self.request_id => {
+                let toast = Self::format_batch_toggle_toast(enabled, &result);
+                self.finish_batch("toggle", toast, true, &result, &sender);
+            }
+
+            ModsCmdOutput::Deleted { request_id, result } if request_id == self.request_id => {
+                let toast = Self::format_delete_toast(&result);
+                self.finish_batch("delete", toast, true, &result, &sender);
+            }
+            ModsCmdOutput::Imported { request_id, result } if request_id == self.request_id => {
+                let toast = Self::format_import_toast(&result);
+                self.finish_batch("import", toast, false, &result, &sender);
+            }
+            ModsCmdOutput::ShowLoading { request_id }
+                if request_id == self.request_id && self.busy =>
+            {
+                self.state = LoadState::Loading;
+            }
+            _ => {} // Silently ignore expired request_id branches
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use craftport_core::CoreError;
+
+    fn strip_bidi_isolates(text: &str) -> String {
+        text.chars()
+            .filter(|&c| c != '\u{2068}' && c != '\u{2069}')
+            .collect()
+    }
+
+    fn sample_entry(file_name: &str, display_name: &str, enabled: bool) -> ModEntry {
+        ModEntry {
+            file_name: file_name.to_string(),
+            display_name: display_name.to_string(),
+            path: PathBuf::from(format!("/mods/{file_name}")),
+            enabled,
+            size: 2048,
+        }
+    }
+
+    #[test]
+    fn test_mod_status_filter() {
+        assert_eq!(ModStatusFilter::default(), ModStatusFilter::All);
+
+        assert_eq!(
+            ModStatusFilter::from_toggle_name(Some("all")),
+            ModStatusFilter::All
+        );
+        assert_eq!(
+            ModStatusFilter::from_toggle_name(Some("enabled")),
+            ModStatusFilter::Enabled
+        );
+        assert_eq!(
+            ModStatusFilter::from_toggle_name(Some("disabled")),
+            ModStatusFilter::Disabled
+        );
+        assert_eq!(
+            ModStatusFilter::from_toggle_name(None),
+            ModStatusFilter::All
+        );
+        assert_eq!(
+            ModStatusFilter::from_toggle_name(Some("other")),
+            ModStatusFilter::All
+        );
+
+        assert_eq!(ModStatusFilter::All.as_str(), "all");
+        assert_eq!(ModStatusFilter::Enabled.as_str(), "enabled");
+        assert_eq!(ModStatusFilter::Disabled.as_str(), "disabled");
+
+        assert!(ModStatusFilter::All.matches(true));
+        assert!(ModStatusFilter::All.matches(false));
+        assert!(ModStatusFilter::Enabled.matches(true));
+        assert!(!ModStatusFilter::Enabled.matches(false));
+        assert!(!ModStatusFilter::Disabled.matches(true));
+        assert!(ModStatusFilter::Disabled.matches(false));
+    }
+
+    #[test]
+    fn test_matches_mod_entry() {
+        let enabled_mod = sample_entry("sodium-fabric-0.6.jar", "Sodium", true);
+        let disabled_mod = sample_entry("iris-1.8.jar.disabled", "Iris", false);
+
+        // Status filtering with empty/whitespace query
+        assert!(ModsPage::matches_mod_entry(
+            &enabled_mod,
+            "",
+            ModStatusFilter::All
+        ));
+        assert!(ModsPage::matches_mod_entry(
+            &enabled_mod,
+            "   ",
+            ModStatusFilter::Enabled
+        ));
+        assert!(!ModsPage::matches_mod_entry(
+            &enabled_mod,
+            "",
+            ModStatusFilter::Disabled
+        ));
+        assert!(ModsPage::matches_mod_entry(
+            &disabled_mod,
+            "",
+            ModStatusFilter::Disabled
+        ));
+        assert!(!ModsPage::matches_mod_entry(
+            &disabled_mod,
+            "",
+            ModStatusFilter::Enabled
+        ));
+
+        // Case-insensitive match against display_name and file_name
+        assert!(ModsPage::matches_mod_entry(
+            &enabled_mod,
+            "  SODIUM ",
+            ModStatusFilter::All
+        ));
+        assert!(ModsPage::matches_mod_entry(
+            &enabled_mod,
+            "fabric-0.6",
+            ModStatusFilter::Enabled
+        ));
+        assert!(ModsPage::matches_mod_entry(
+            &disabled_mod,
+            "DISABLED",
+            ModStatusFilter::Disabled
+        ));
+        assert!(!ModsPage::matches_mod_entry(
+            &enabled_mod,
+            "lithium",
+            ModStatusFilter::All
+        ));
+    }
+
+    #[test]
+    fn test_format_batch_toggle_toast() {
+        let skipped_only = BatchModResult {
+            succeeded: Vec::new(),
+            skipped: vec!["a.jar".to_string()],
+            failed: Vec::new(),
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_batch_toggle_toast(true, &skipped_only)),
+            "Selected mods are already enabled"
+        );
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_batch_toggle_toast(false, &skipped_only)),
+            "Selected mods are already disabled"
+        );
+
+        let all_ok = BatchModResult {
+            succeeded: vec!["a.jar".to_string(), "b.jar".to_string()],
+            skipped: Vec::new(),
+            failed: Vec::new(),
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_batch_toggle_toast(true, &all_ok)),
+            "Enabled 2 mods"
+        );
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_batch_toggle_toast(false, &all_ok)),
+            "Disabled 2 mods"
+        );
+
+        let partial = BatchModResult {
+            succeeded: vec!["a.jar".to_string()],
+            skipped: Vec::new(),
+            failed: vec![(
+                "b.jar".to_string(),
+                CoreError::ModNotFound {
+                    name: "b.jar".to_string(),
+                },
+            )],
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_batch_toggle_toast(true, &partial)),
+            "Enabled 1 mods, 1 failed"
+        );
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_batch_toggle_toast(false, &partial)),
+            "Disabled 1 mods, 1 failed"
+        );
+    }
+
+    #[test]
+    fn test_format_delete_toast() {
+        let all_ok = BatchModResult {
+            succeeded: vec!["a.jar".to_string(), "b.jar".to_string()],
+            skipped: Vec::new(),
+            failed: Vec::new(),
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_delete_toast(&all_ok)),
+            "Deleted 2 mods"
+        );
+
+        let all_failed = BatchModResult {
+            succeeded: Vec::new(),
+            skipped: Vec::new(),
+            failed: vec![(
+                "missing.jar".to_string(),
+                CoreError::ModNotFound {
+                    name: "missing.jar".to_string(),
+                },
+            )],
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_delete_toast(&all_failed)),
+            "Failed to find mod missing.jar"
+        );
+
+        let partial = BatchModResult {
+            succeeded: vec!["a.jar".to_string()],
+            skipped: Vec::new(),
+            failed: vec![(
+                "missing.jar".to_string(),
+                CoreError::ModNotFound {
+                    name: "missing.jar".to_string(),
+                },
+            )],
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_delete_toast(&partial)),
+            "Deleted 1 mods, 1 failed"
+        );
+    }
+
+    #[test]
+    fn test_format_import_toast() {
+        let skipped_only = BatchModResult {
+            succeeded: Vec::new(),
+            skipped: vec!["a.jar".to_string(), "b.jar".to_string()],
+            failed: Vec::new(),
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_import_toast(&skipped_only)),
+            "Skipped 2 mods already in this instance"
+        );
+
+        let all_ok = BatchModResult {
+            succeeded: vec![
+                "a.jar".to_string(),
+                "b.jar".to_string(),
+                "c.jar".to_string(),
+            ],
+            skipped: Vec::new(),
+            failed: Vec::new(),
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_import_toast(&all_ok)),
+            "Imported 3 mods"
+        );
+
+        let all_failed = BatchModResult {
+            succeeded: Vec::new(),
+            skipped: Vec::new(),
+            failed: vec![(
+                "notes.txt".to_string(),
+                CoreError::InvalidFileName {
+                    name: "notes.txt".to_string(),
+                },
+            )],
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_import_toast(&all_failed)),
+            "Invalid filename: notes.txt"
+        );
+
+        let partial = BatchModResult {
+            succeeded: vec!["a.jar".to_string()],
+            skipped: Vec::new(),
+            failed: vec![(
+                "notes.txt".to_string(),
+                CoreError::InvalidFileName {
+                    name: "notes.txt".to_string(),
+                },
+            )],
+        };
+        assert_eq!(
+            strip_bidi_isolates(&ModsPage::format_import_toast(&partial)),
+            "Imported 1 mods, 1 failed"
+        );
+    }
+}

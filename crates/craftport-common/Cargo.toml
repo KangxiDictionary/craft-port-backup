@@ -1,0 +1,19 @@
+[package]
+name = "craftport-common"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sys-locale = { workspace = true }
+iana-time-zone = { workspace = true }
+serde = { workspace = true }
+version-compare = { workspace = true }
+semver = { workspace = true }
+unic-langid = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+sha1 = { workspace = true }
+reqwest = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+oo7 = { workspace = true }

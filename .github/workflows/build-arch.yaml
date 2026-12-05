@@ -82,7 +82,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/.ci-cache/target
         run: |
           mkdir -p "${CARGO_HOME}" "${CARGO_TARGET_DIR}"
-          cargo build --release --locked -p acl-gui
+          cargo build --release --locked -p craftport-gui
 
       # Pull a fast one on makepkg by faking an upstream tarball
       - name: Build .pkg.tar.zst
@@ -99,12 +99,12 @@ jobs:
           mkdir -p /tmp/archbuild dist "${CARGO_HOME}" "${CARGO_TARGET_DIR}"
 
           tar --exclude=.git --exclude=target --exclude=.cargo --exclude=.ci-cache \
-            --transform="s,^\.,acl-${PKGVER}," \
-            -czf "/tmp/archbuild/acl-${PKGVER}.tar.gz" .
+            --transform="s,^\.,craft-port-${PKGVER}," \
+            -czf "/tmp/archbuild/craft-port-${PKGVER}.tar.gz" .
 
           cp packaging/arch/PKGBUILD /tmp/archbuild/PKGBUILD
           sed -i "s/^pkgver=.*/pkgver=${PKGVER}/" /tmp/archbuild/PKGBUILD
-          sed -i "s|^source=.*|source=(\"acl-\${pkgver}.tar.gz\")|" /tmp/archbuild/PKGBUILD
+          sed -i "s|^source=.*|source=(\"craft-port-\${pkgver}.tar.gz\")|" /tmp/archbuild/PKGBUILD
           sed -i 's|export CARGO_TARGET_DIR=target|export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}"|' /tmp/archbuild/PKGBUILD
           sed -i 's|"target/release/\$pkgname"|"${CARGO_TARGET_DIR:-target}/release/$pkgname"|' /tmp/archbuild/PKGBUILD
 
