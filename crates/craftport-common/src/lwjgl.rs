@@ -36,6 +36,18 @@ where
         .max()
 }
 
+/// Returns `true` if the Maven coordinate belongs to LWJGL 2 (`org.lwjgl.lwjgl`)
+/// or LWJGL 3 (`org.lwjgl`), including sub-modules and native classifiers.
+pub fn is_lwjgl_coord(coord: &str) -> bool {
+    let coord = coord.split_once('@').map_or(coord, |(p, _)| p);
+    let mut parts = coord.split(':');
+    let (Some(group), Some(artifact)) = (parts.next(), parts.next()) else {
+        return false;
+    };
+
+    !artifact.is_empty() && matches!(group, "org.lwjgl" | "org.lwjgl.lwjgl")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,5 +140,45 @@ mod tests {
             ]),
             Some(LwjglMajor::V3)
         );
+    }
+
+    #[test]
+    fn test_is_lwjgl_coord() {
+        // LWJGL 2 core, sub-modules, classifiers, and extension suffixes
+        assert!(is_lwjgl_coord(
+            "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209"
+        ));
+        assert!(is_lwjgl_coord(
+            "org.lwjgl.lwjgl:lwjgl_util:2.9.4-nightly-20150209"
+        ));
+        assert!(is_lwjgl_coord(
+            "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209:natives-linux"
+        ));
+        assert!(is_lwjgl_coord(
+            "org.lwjgl.lwjgl:lwjgl:2.9.4:natives-linux@jar"
+        ));
+
+        // LWJGL 3 core, sub-modules, classifiers, and extension suffixes
+        assert!(is_lwjgl_coord("org.lwjgl:lwjgl:3.3.3"));
+        assert!(is_lwjgl_coord("org.lwjgl:lwjgl-glfw:3.3.3"));
+        assert!(is_lwjgl_coord("org.lwjgl:lwjgl-openal:3.3.3:natives-linux"));
+        assert!(is_lwjgl_coord("org.lwjgl:lwjgl-freetype:3.3.3@jar"));
+        assert!(is_lwjgl_coord("org.lwjgl:lwjgl-sdl:3.4.0:natives-linux"));
+
+        // Non-LWJGL coordinates
+        assert!(!is_lwjgl_coord("com.mojang:authlib:6.0.55"));
+        assert!(!is_lwjgl_coord("com.mojang:lwjgl:1.0.0"));
+        assert!(!is_lwjgl_coord(
+            "net.java.jinput:jinput-platform:2.0.5:natives-linux"
+        ));
+        assert!(!is_lwjgl_coord("org.lwjgl.extra:lwjgl:1.0.0"));
+
+        // Empty or malformed coordinates
+        assert!(!is_lwjgl_coord(""));
+        assert!(!is_lwjgl_coord("org.lwjgl"));
+        assert!(!is_lwjgl_coord("org.lwjgl:"));
+        assert!(!is_lwjgl_coord("org.lwjgl:@jar"));
+        assert!(!is_lwjgl_coord("org.lwjgl.lwjgl"));
+        assert!(!is_lwjgl_coord("org.lwjgl.lwjgl:"));
     }
 }

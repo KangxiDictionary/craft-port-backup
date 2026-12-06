@@ -625,8 +625,16 @@ instance-navigation-page-settings = 设置
 instance-settings-advanced-title = 高级
 # Source: Base
 instance-settings-base-title = 基础
+# Source: Custom Classpath Prefix
+instance-settings-custom-classpath-title = 自定义类路径前缀
+# Source: Custom LWJGL Native Library Path
+instance-settings-custom-lwjgl-library-path-title = 自定义 LWJGL 原生库路径
 # Source: Instance-Specific Settings
 instance-settings-custom-title = 独立实例设置
+# Source: Exclude default LWJGL libraries from classpath and native extraction
+instance-settings-disable-default-lwjgl-subtitle = 从类路径和原生库解压中排除默认的 LWJGL 库
+# Source: Disable Default LWJGL
+instance-settings-disable-default-lwjgl-title = 禁用默认 LWJGL
 # Source: Failed to save instance { $id } configuration: { $err }
 instance-settings-error-save-configuration = 保存实例 { $id } 配置失败：{ $err }
 # Source: Extra JVM Arguments

@@ -518,7 +518,10 @@ impl HomePage {
             .as_ref()
             .is_some_and(|libs| libs.get(NativeLibKind::FreeType).is_some());
 
-        if !using_system_freetype && let Some(version) = metadata.vulnerable_freetype_version() {
+        if !instance.config.disable_default_lwjgl
+            && !using_system_freetype
+            && let Some(version) = metadata.vulnerable_freetype_version()
+        {
             warn!(
                 "Instance '{}' uses unpatched org.lwjgl:lwjgl-freetype ({version}); avoid untrusted server resource packs",
                 instance.id()

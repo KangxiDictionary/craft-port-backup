@@ -48,6 +48,9 @@ pub enum InstanceSettingsInput {
     SetSkipIntegrityCheck(bool),
     SetUseSystemNativeLibs(bool),
     SetUseSystemAllocator(bool),
+    SetDisableDefaultLwjgl(bool),
+    SetCustomClasspath(String),
+    SetCustomLwjglLibraryPath(String),
     Refresh,
 }
 
@@ -633,6 +636,81 @@ impl SimpleComponent for InstanceSettings {
 
                 },
 
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!(
+                        "instance-settings-disable-default-lwjgl-title",
+                        "Disable Default LWJGL"
+                    ),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "instance-settings-disable-default-lwjgl-subtitle",
+                        "Exclude default LWJGL libraries from classpath and native extraction"
+                    ),
+                    #[watch]
+                    set_active: model.get_instance_setting(|i| i.disable_default_lwjgl),
+
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(InstanceSettingsInput::SetDisableDefaultLwjgl(row.is_active()));
+                    },
+                },
+
+                add = &adw::EntryRow {
+                    #[watch]
+                    set_title: &t!(
+                        "instance-settings-custom-classpath-title",
+                        "Custom Classpath Prefix"
+                    ),
+                    #[watch]
+                    set_text: &model.get_instance_setting(|i| i.custom_classpath.clone().unwrap_or_default()),
+
+                    connect_entry_activated[sender] => move |entry| {
+                        let text = entry.text().trim().to_string();
+                        sender.input(InstanceSettingsInput::SetCustomClasspath(text));
+                    },
+
+                    add_controller = gtk::EventControllerFocus {
+                        connect_leave[sender] => move |controller| {
+                            if let Some(entry) = controller
+                                .widget()
+                                .and_then(|w| w.downcast::<adw::EntryRow>().ok())
+                            {
+                                let text = entry.text().trim().to_string();
+                                sender.input(InstanceSettingsInput::SetCustomClasspath(text));
+                            }
+                        }
+                    },
+                },
+
+                add = &adw::EntryRow {
+                    #[watch]
+                    set_title: &t!(
+                        "instance-settings-custom-lwjgl-library-path-title",
+                        "Custom LWJGL Native Library Path"
+                    ),
+
+                    #[watch]
+                    set_text: &model.get_instance_setting(|i| {
+                        i.custom_lwjgl_library_path.clone().unwrap_or_default()
+                    }),
+
+                    connect_entry_activated[sender] => move |entry| {
+                        let text = entry.text().trim().to_string();
+                        sender.input(InstanceSettingsInput::SetCustomLwjglLibraryPath(text));
+                    },
+
+                    add_controller = gtk::EventControllerFocus {
+                    connect_leave[sender] => move |controller| {
+                            if let Some(entry) = controller
+                                .widget()
+                                .and_then(|w| w.downcast::<adw::EntryRow>().ok())
+                            {
+                                let text = entry.text().trim().to_string();
+                                sender.input(InstanceSettingsInput::SetCustomLwjglLibraryPath(text));
+                            }
+                        }
+                    },
+                },
             },
 
         }
@@ -871,6 +949,17 @@ impl SimpleComponent for InstanceSettings {
                     |i| &mut i.use_system_allocator,
                     &sender,
                 );
+            }
+            InstanceSettingsInput::SetDisableDefaultLwjgl(val) => {
+                self.set_instance_setting(val, |ins| &mut ins.disable_default_lwjgl, &sender);
+            }
+            InstanceSettingsInput::SetCustomClasspath(raw) => {
+                let val = (!raw.is_empty()).then_some(raw);
+                self.set_instance_setting(val, |ins| &mut ins.custom_classpath, &sender);
+            }
+            InstanceSettingsInput::SetCustomLwjglLibraryPath(raw) => {
+                let val = (!raw.is_empty()).then_some(raw);
+                self.set_instance_setting(val, |ins| &mut ins.custom_lwjgl_library_path, &sender);
             }
         }
     }

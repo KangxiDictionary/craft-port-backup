@@ -363,6 +363,21 @@ impl LaunchCommand {
         env_vars.insert("LD_PRELOAD".to_string(), gcompat.into_owned());
     }
 
+    fn split_custom_classpath(cp: Option<&str>) -> Vec<PathBuf> {
+        let mut entries = Vec::new();
+        if let Some(custom_cp) = cp {
+            entries.extend(
+                custom_cp
+                    .split(':')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from),
+            );
+        }
+
+        entries
+    }
+
     pub fn build(
         instance: &Instance,
         global_config: &LauncherConfig,
@@ -396,8 +411,14 @@ impl LaunchCommand {
         jvm_args.push(format!("-Xms{min_mem}M"));
         jvm_args.push(format!("-Xmx{max_mem}M"));
 
-        let entries =
-            metadata.classpath_entries(&dirs.libraries_dir(), instance.id(), &dirs.versions_dir());
+        let mut entries = Self::split_custom_classpath(instance.config.custom_classpath.as_deref());
+
+        entries.extend(metadata.classpath_entries(
+            &dirs.libraries_dir(),
+            instance.id(),
+            &dirs.versions_dir(),
+            instance.config.disable_default_lwjgl,
+        ));
 
         let classpath = std::env::join_paths(entries)?
             .to_string_lossy()
@@ -412,6 +433,19 @@ impl LaunchCommand {
 
         // User-defined JVM arguments.
         jvm_args.extend(instance.config.extra_jvm_args.iter().cloned());
+
+        if let Some(lib_path) = instance
+            .config
+            .custom_lwjgl_library_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            && !jvm_args
+                .iter()
+                .any(|arg| arg.starts_with("-Dorg.lwjgl.librarypath="))
+        {
+            jvm_args.push(format!("-Dorg.lwjgl.librarypath={lib_path}"));
+        }
 
         // System native library parameters
         let mut using_system_glfw = false;
@@ -2393,5 +2427,187 @@ mod tests {
                 Some("/lib/libgcompat.so.0")
             );
         }
+    }
+
+    #[test]
+    fn test_split_custom_classpath() {
+        assert!(LaunchCommand::split_custom_classpath(None).is_empty());
+        assert!(LaunchCommand::split_custom_classpath(Some("")).is_empty());
+        assert!(LaunchCommand::split_custom_classpath(Some("  : :: \t : ")).is_empty());
+
+        assert_eq!(
+            LaunchCommand::split_custom_classpath(Some("/opt/lwjgl/*")),
+            vec![PathBuf::from("/opt/lwjgl/*")]
+        );
+
+        assert_eq!(
+            LaunchCommand::split_custom_classpath(Some(
+                " :/opt/lwjgl/* : /home/user/my libs/a.jar :: /b.jar: "
+            )),
+            vec![
+                PathBuf::from("/opt/lwjgl/*"),
+                PathBuf::from("/home/user/my libs/a.jar"),
+                PathBuf::from("/b.jar"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_launch_command_custom_classpath_and_disable_default_lwjgl() {
+        fn mock_lib(name: &str) -> Library {
+            Library {
+                name: name.to_string(),
+                downloads: None,
+                url: None,
+                sha1: None,
+                size: None,
+                natives: None,
+                rules: None,
+                extract: None,
+            }
+        }
+
+        let dirs = LauncherDirs::with_paths(
+            PathBuf::from("/mock/config"),
+            PathBuf::from("/mock/data"),
+            PathBuf::from("/mock/cache"),
+        );
+        let account = Account::new_offline("Steve").expect("failed to create account");
+        let java = mock_java("/mock/java/bin/java", 21);
+
+        let mut metadata = mock_version_metadata("1.21.4", false, Some(21));
+        metadata.libraries = vec![
+            mock_lib("com.mojang:authlib:6.0.55"),
+            mock_lib("org.lwjgl:lwjgl:3.3.3"),
+            mock_lib("org.lwjgl:lwjgl-glfw:3.3.3:natives-linux"),
+        ];
+
+        let mut instance = mock_instance("custom_cp_inst");
+        let mut global = LauncherConfig {
+            auto_memory: false,
+            use_system_native_libs: false,
+            use_system_allocator: false,
+            ..Default::default()
+        };
+
+        let extract_cp = |cmd: &LaunchCommand| -> Vec<String> {
+            let idx = cmd
+                .jvm_args
+                .iter()
+                .position(|arg| arg == "-cp")
+                .expect("-cp argument should exist");
+            cmd.jvm_args[idx + 1]
+                .split(':')
+                .map(str::to_string)
+                .collect()
+        };
+
+        // 1. Default behavior includes Mojang LWJGL libraries
+        let cmd_default =
+            LaunchCommand::build(&instance, &global, &dirs, &metadata, &account, "0", &java)
+                .expect("build should succeed");
+        let default_cp = extract_cp(&cmd_default);
+        assert_eq!(
+            default_cp,
+            vec![
+                "/mock/data/libraries/com/mojang/authlib/6.0.55/authlib-6.0.55.jar",
+                "/mock/data/libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar",
+                "/mock/data/libraries/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-linux.jar",
+                "/mock/data/versions/custom_cp_inst/custom_cp_inst.jar",
+            ]
+        );
+
+        // 2. Enabling disable_default_lwjgl and custom_classpath prepends custom entries
+        //    and excludes default LWJGL jars while keeping non-LWJGL libraries and client jar
+        instance.config.disable_default_lwjgl = true;
+        instance.config.custom_classpath = Some(" /opt/lwjgl/* : /extra/custom.jar : ".to_string());
+        global.use_system_allocator = true;
+
+        let cmd_custom =
+            LaunchCommand::build(&instance, &global, &dirs, &metadata, &account, "0", &java)
+                .expect("build should succeed");
+        let custom_cp = extract_cp(&cmd_custom);
+        assert_eq!(
+            custom_cp,
+            vec![
+                "/opt/lwjgl/*",
+                "/extra/custom.jar",
+                "/mock/data/libraries/com/mojang/authlib/6.0.55/authlib-6.0.55.jar",
+                "/mock/data/versions/custom_cp_inst/custom_cp_inst.jar",
+            ]
+        );
+
+        // 3. Independent launcher JVM injections (e.g., use_system_allocator) still work
+        assert!(
+            cmd_custom
+                .jvm_args
+                .iter()
+                .any(|arg| arg == "-Dorg.lwjgl.system.allocator=system")
+        );
+    }
+
+    #[test]
+    fn test_launch_command_custom_lwjgl_library_path() {
+        let dirs = LauncherDirs::with_paths(
+            PathBuf::from("/mock/config"),
+            PathBuf::from("/mock/data"),
+            PathBuf::from("/mock/cache"),
+        );
+        let account = Account::new_offline("Steve").expect("failed to create account");
+        let java = mock_java("/mock/java/bin/java", 21);
+        let metadata = mock_version_metadata("1.21.4", false, Some(21));
+
+        let global = LauncherConfig {
+            auto_memory: false,
+            use_system_native_libs: false,
+            use_system_allocator: false,
+            ..Default::default()
+        };
+
+        // 1. None or whitespace-only does not inject -Dorg.lwjgl.librarypath
+        for empty in [None, Some(""), Some("   \t ")] {
+            let mut instance = mock_instance("libpath_empty");
+            instance.config.custom_lwjgl_library_path = empty.map(str::to_string);
+            let cmd =
+                LaunchCommand::build(&instance, &global, &dirs, &metadata, &account, "0", &java)
+                    .expect("build should succeed");
+            assert!(
+                !cmd.jvm_args
+                    .iter()
+                    .any(|arg| arg.starts_with("-Dorg.lwjgl.librarypath="))
+            );
+        }
+
+        // 2. Non-empty path is trimmed and injected while keeping -Djava.library.path intact
+        let mut instance = mock_instance("libpath_set");
+        instance.config.custom_lwjgl_library_path = Some("  /opt/lwjgl/natives  ".to_string());
+        let cmd = LaunchCommand::build(&instance, &global, &dirs, &metadata, &account, "0", &java)
+            .expect("build should succeed");
+        assert_eq!(
+            cmd.jvm_args
+                .iter()
+                .filter(|arg| arg.starts_with("-Dorg.lwjgl.librarypath="))
+                .cloned()
+                .collect::<Vec<_>>(),
+            vec!["-Dorg.lwjgl.librarypath=/opt/lwjgl/natives".to_string()]
+        );
+        assert!(
+            cmd.jvm_args
+                .iter()
+                .any(|arg| arg.starts_with("-Djava.library.path="))
+        );
+
+        // 3. Explicit -Dorg.lwjgl.librarypath in extra_jvm_args is preserved without duplication
+        instance.config.extra_jvm_args = vec!["-Dorg.lwjgl.librarypath=/user/override".to_string()];
+        let cmd = LaunchCommand::build(&instance, &global, &dirs, &metadata, &account, "0", &java)
+            .expect("build should succeed");
+        assert_eq!(
+            cmd.jvm_args
+                .iter()
+                .filter(|arg| arg.starts_with("-Dorg.lwjgl.librarypath="))
+                .cloned()
+                .collect::<Vec<_>>(),
+            vec!["-Dorg.lwjgl.librarypath=/user/override".to_string()]
+        );
     }
 }

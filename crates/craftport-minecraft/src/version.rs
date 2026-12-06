@@ -6,7 +6,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use craftport_common::{maven::coordinate_to_path, version::is_newer_version};
+use craftport_common::{
+    lwjgl::is_lwjgl_coord, maven::coordinate_to_path, version::is_newer_version,
+};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -433,8 +435,18 @@ impl VersionMetadata {
     }
 
     /// Extract all active Linux native libraries into `natives_dir`.
-    pub fn extract_natives(&self, libraries_dir: &Path, natives_dir: &Path) -> Result<()> {
-        let archives = self.native_archives(libraries_dir);
+    pub fn extract_natives(
+        &self,
+        libraries_dir: &Path,
+        natives_dir: &Path,
+        exclude_lwjgl: bool,
+    ) -> Result<()> {
+        let mut archives = self.native_archives(libraries_dir);
+
+        if exclude_lwjgl {
+            archives.retain(|archive| !is_lwjgl_coord(&archive.name));
+        }
+
         crate::native::extract_all_natives(&archives, natives_dir)
     }
 
@@ -465,8 +477,13 @@ impl VersionMetadata {
         libraries_dir: &Path,
         instance_id: &str,
         versions_dir: &Path,
+        exclude_lwjgl: bool,
     ) -> Vec<PathBuf> {
-        let active_libs = self.active_libraries();
+        let mut active_libs = self.active_libraries();
+
+        if exclude_lwjgl {
+            active_libs.retain(|lib| !is_lwjgl_coord(&lib.name));
+        }
 
         // Use a map to collect the highest version number retained for each library
         // the key is the name, and the value is the version number.
@@ -516,6 +533,7 @@ impl VersionMetadata {
                 .join(instance_id)
                 .join(format!("{instance_id}.jar")),
         );
+
         entries
     }
 
@@ -1466,7 +1484,7 @@ mod tests {
             libraries: vec![lib1, lib2, lib_windows, lib_dup],
         };
 
-        let cp = metadata.classpath_entries(libraries_dir, "1.21.1", versions_dir);
+        let cp = metadata.classpath_entries(libraries_dir, "1.21.1", versions_dir, false);
         assert_eq!(
             cp,
             vec![
@@ -1551,13 +1569,241 @@ mod tests {
         };
 
         metadata
-            .extract_natives(&libraries_dir, &natives_dir)
+            .extract_natives(&libraries_dir, &natives_dir, false)
             .expect("extract_natives should succeed");
 
         assert_eq!(
             std::fs::read(natives_dir.join("liblwjgl.so"))
                 .expect("extracted liblwjgl.so should exist"),
             b"ELF_NATIVE_CONTENT"
+        );
+    }
+
+    #[test]
+    fn test_classpath_entries_exclude_lwjgl() {
+        let libraries_dir = Path::new("/mock/libraries");
+        let versions_dir = Path::new("/mock/versions");
+
+        let make_lib = |name: &str, rel_path: &str| Library {
+            name: name.to_string(),
+            downloads: Some(LibraryDownloads {
+                artifact: Some(LibraryArtifact {
+                    path: Some(rel_path.to_string()),
+                    sha1: "sha".to_string(),
+                    size: 100,
+                    url: "https://example.com".to_string(),
+                }),
+                classifiers: None,
+            }),
+            natives: None,
+            rules: None,
+            extract: None,
+            url: None,
+            sha1: None,
+            size: None,
+        };
+
+        let metadata = VersionMetadata {
+            id: "1.21.1".to_string(),
+            version_type: VersionType::Release,
+            main_class: "net.minecraft.client.main.Main".to_string(),
+            arguments: None,
+            minecraft_arguments: None,
+            assets: None,
+            asset_index: AssetIndexInfo {
+                id: "17".to_string(),
+                sha1: "abc".to_string(),
+                size: 10,
+                total_size: 20,
+                url: "https://example.com".to_string(),
+            },
+            downloads: VersionDownloads {
+                client: DownloadFile {
+                    sha1: "sha_client".to_string(),
+                    size: 1000,
+                    url: "https://example.com/client.jar".to_string(),
+                },
+                server: None,
+            },
+            java_version: None,
+            libraries: vec![
+                make_lib(
+                    "com.mojang:authlib:6.0.55",
+                    "com/mojang/authlib/6.0.55/authlib-6.0.55.jar",
+                ),
+                make_lib(
+                    "org.lwjgl:lwjgl:3.3.3",
+                    "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar",
+                ),
+                make_lib(
+                    "org.lwjgl:lwjgl-glfw:3.3.3:natives-linux",
+                    "org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-linux.jar",
+                ),
+                make_lib(
+                    "org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209",
+                    "org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/lwjgl-2.9.4-nightly-20150209.jar",
+                ),
+                make_lib(
+                    "org.lwjgl.lwjgl:lwjgl_util:2.9.4-nightly-20150209",
+                    "org/lwjgl/lwjgl/lwjgl_util/2.9.4-nightly-20150209/lwjgl_util-2.9.4-nightly-20150209.jar",
+                ),
+            ],
+        };
+
+        let cp_included = metadata.classpath_entries(libraries_dir, "1.21.1", versions_dir, false);
+        assert_eq!(cp_included.len(), 6);
+
+        let cp_excluded = metadata.classpath_entries(libraries_dir, "1.21.1", versions_dir, true);
+        assert_eq!(
+            cp_excluded,
+            vec![
+                libraries_dir.join("com/mojang/authlib/6.0.55/authlib-6.0.55.jar"),
+                versions_dir.join("1.21.1").join("1.21.1.jar"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_extract_natives_exclude_lwjgl() {
+        use craftport_common::fs::TempDirGuard;
+        use std::{fs::File, io::Write};
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let temp = TempDirGuard::create_in_temp("extract_natives_exclude_lwjgl")
+            .expect("failed to create temp test dir");
+        let libraries_dir = temp.path().join("libraries");
+
+        let write_native_jar = |rel_path: &str, entry_name: &str, content: &[u8]| {
+            let jar_path = libraries_dir.join(rel_path);
+            if let Some(parent) = jar_path.parent() {
+                std::fs::create_dir_all(parent).expect("failed to create library parent dir");
+            }
+            let file = File::create(&jar_path).expect("failed to create jar file");
+            let mut zip = ZipWriter::new(file);
+            zip.start_file(entry_name, SimpleFileOptions::default())
+                .expect("failed to start zip entry");
+            zip.write_all(content).expect("failed to write zip entry");
+            zip.finish().expect("failed to finish zip");
+        };
+
+        let lwjgl3_rel = "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar";
+        let lwjgl2_rel =
+            "org/lwjgl/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4-natives-linux.jar";
+        let jinput_rel =
+            "net/java/jinput/jinput-platform/2.0.5/jinput-platform-2.0.5-natives-linux.jar";
+
+        write_native_jar(lwjgl3_rel, "liblwjgl.so", b"LWJGL3_SO");
+        write_native_jar(lwjgl2_rel, "liblwjgl64.so", b"LWJGL2_SO");
+        write_native_jar(jinput_rel, "libjinput-linux64.so", b"JINPUT_SO");
+
+        let make_classifier_lib = |name: &str, rel_path: &str| Library {
+            name: name.to_string(),
+            downloads: Some(LibraryDownloads {
+                artifact: None,
+                classifiers: Some(HashMap::from([(
+                    "natives-linux".to_string(),
+                    LibraryArtifact {
+                        path: Some(rel_path.to_string()),
+                        sha1: "sha".to_string(),
+                        size: 100,
+                        url: "https://example.com".to_string(),
+                    },
+                )])),
+            }),
+            natives: Some(HashMap::from([(
+                "linux".to_string(),
+                "natives-linux".to_string(),
+            )])),
+            rules: None,
+            extract: None,
+            url: None,
+            sha1: None,
+            size: None,
+        };
+
+        let lib_lwjgl3 = Library {
+            name: "org.lwjgl:lwjgl:3.3.3:natives-linux".to_string(),
+            downloads: Some(LibraryDownloads {
+                artifact: Some(LibraryArtifact {
+                    path: Some(lwjgl3_rel.to_string()),
+                    sha1: "sha".to_string(),
+                    size: 100,
+                    url: "https://example.com".to_string(),
+                }),
+                classifiers: None,
+            }),
+            natives: None,
+            rules: None,
+            extract: None,
+            url: None,
+            sha1: None,
+            size: None,
+        };
+
+        let metadata = VersionMetadata {
+            id: "1.21.1".to_string(),
+            version_type: VersionType::Release,
+            main_class: "net.minecraft.client.main.Main".to_string(),
+            arguments: None,
+            minecraft_arguments: None,
+            assets: None,
+            asset_index: AssetIndexInfo {
+                id: "17".to_string(),
+                sha1: "abc".to_string(),
+                size: 10,
+                total_size: 20,
+                url: "https://example.com".to_string(),
+            },
+            downloads: VersionDownloads {
+                client: DownloadFile {
+                    sha1: "sha_client".to_string(),
+                    size: 1000,
+                    url: "https://example.com/client.jar".to_string(),
+                },
+                server: None,
+            },
+            java_version: None,
+            libraries: vec![
+                lib_lwjgl3,
+                make_classifier_lib("org.lwjgl.lwjgl:lwjgl-platform:2.9.4", lwjgl2_rel),
+                make_classifier_lib("net.java.jinput:jinput-platform:2.0.5", jinput_rel),
+            ],
+        };
+
+        // Excluding LWJGL skips both LWJGL 2 and LWJGL 3 natives while keeping non-LWJGL natives
+        let excluded_dir = temp.path().join("natives_excluded");
+        std::fs::create_dir_all(&excluded_dir).expect("failed to create excluded natives dir");
+        metadata
+            .extract_natives(&libraries_dir, &excluded_dir, true)
+            .expect("extract_natives(exclude_lwjgl=true) should succeed");
+
+        assert!(!excluded_dir.join("liblwjgl.so").exists());
+        assert!(!excluded_dir.join("liblwjgl64.so").exists());
+        assert_eq!(
+            std::fs::read(excluded_dir.join("libjinput-linux64.so"))
+                .expect("jinput native should still be extracted"),
+            b"JINPUT_SO"
+        );
+
+        // Including LWJGL extracts all three native libraries
+        let included_dir = temp.path().join("natives_included");
+        std::fs::create_dir_all(&included_dir).expect("failed to create included natives dir");
+        metadata
+            .extract_natives(&libraries_dir, &included_dir, false)
+            .expect("extract_natives(exclude_lwjgl=false) should succeed");
+
+        assert_eq!(
+            std::fs::read(included_dir.join("liblwjgl.so")).expect("liblwjgl.so should exist"),
+            b"LWJGL3_SO"
+        );
+        assert_eq!(
+            std::fs::read(included_dir.join("liblwjgl64.so")).expect("liblwjgl64.so should exist"),
+            b"LWJGL2_SO"
+        );
+        assert_eq!(
+            std::fs::read(included_dir.join("libjinput-linux64.so"))
+                .expect("libjinput-linux64.so should exist"),
+            b"JINPUT_SO"
         );
     }
 
@@ -1844,7 +2090,7 @@ mod tests {
             libraries: vec![lib_old, lib_new],
         };
 
-        let cp = metadata.classpath_entries(libraries_dir, "1.21.1", versions_dir);
+        let cp = metadata.classpath_entries(libraries_dir, "1.21.1", versions_dir, false);
         assert_eq!(
             cp,
             vec![

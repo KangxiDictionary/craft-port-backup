@@ -115,6 +115,16 @@ pub struct InstanceConfig {
     pub use_system_native_libs: Option<bool>,
     #[serde(default)]
     pub use_system_allocator: Option<bool>,
+
+    /// Exclude Mojang's default LWJGL libraries from classpath and native extraction
+    #[serde(default)]
+    pub disable_default_lwjgl: bool,
+    /// Custom classpath prefix prepended before the generated classpath
+    #[serde(default)]
+    pub custom_classpath: Option<String>,
+    /// Custom LWJGL native library directory passed via `-Dorg.lwjgl.librarypath`
+    #[serde(default)]
+    pub custom_lwjgl_library_path: Option<String>,
 }
 
 impl InstanceConfig {
@@ -475,7 +485,11 @@ impl Instance {
             source,
         })?;
 
-        metadata.extract_natives(&dirs.libraries_dir(), &self.natives_dir())?;
+        metadata.extract_natives(
+            &dirs.libraries_dir(),
+            &self.natives_dir(),
+            self.config.disable_default_lwjgl,
+        )?;
 
         // Clear the abnormal mark.
         self.clear_game_abnormal();
@@ -824,6 +838,9 @@ mod tests {
         assert_eq!(config.version_type, None);
         assert_eq!(config.use_system_native_libs, None);
         assert_eq!(config.use_system_allocator, None);
+        assert!(!config.disable_default_lwjgl);
+        assert_eq!(config.custom_classpath, None);
+        assert_eq!(config.custom_lwjgl_library_path, None);
 
         let err = InstanceConfig::new("../invalid", "Invalid", "1.21");
         assert!(matches!(err, Err(CoreError::InvalidInstanceId { .. })));
@@ -914,6 +931,48 @@ game_version = "1.20.1"
         let legacy: InstanceConfig = toml::from_str(legacy_toml)
             .expect("legacy config without use_system_allocator should parse");
         assert_eq!(legacy.use_system_allocator, None);
+    }
+
+    #[test]
+    fn test_instance_config_custom_lwjgl_and_classpath_toml_serde() {
+        for (disable_default_lwjgl, custom_classpath, custom_lwjgl_library_path) in [
+            (false, None, None),
+            (
+                true,
+                Some("/opt/lwjgl/*:/opt/extra/a.jar".to_string()),
+                Some("/opt/lwjgl/natives".to_string()),
+            ),
+            (true, None, Some("/usr/local/lib/lwjgl".to_string())),
+            (false, Some("/custom/patch.jar".to_string()), None),
+        ] {
+            let mut config = InstanceConfig::new("lwjgl-inst", "LWJGL Instance", "1.21.4")
+                .expect("should create config");
+            config.disable_default_lwjgl = disable_default_lwjgl;
+            config.custom_classpath = custom_classpath.clone();
+            config.custom_lwjgl_library_path = custom_lwjgl_library_path.clone();
+
+            let serialized = toml::to_string_pretty(&config).expect("should serialize config");
+            let deserialized: InstanceConfig =
+                toml::from_str(&serialized).expect("should deserialize config");
+            assert_eq!(deserialized.disable_default_lwjgl, disable_default_lwjgl);
+            assert_eq!(deserialized.custom_classpath, custom_classpath);
+            assert_eq!(
+                deserialized.custom_lwjgl_library_path,
+                custom_lwjgl_library_path
+            );
+        }
+
+        // Legacy configs without custom LWJGL/classpath fields should default cleanly.
+        let legacy_toml = r#"
+id = "legacy-inst"
+name = "Legacy Instance"
+game_version = "1.20.1"
+"#;
+        let legacy: InstanceConfig = toml::from_str(legacy_toml)
+            .expect("legacy config without custom LWJGL/classpath fields should parse");
+        assert!(!legacy.disable_default_lwjgl);
+        assert_eq!(legacy.custom_classpath, None);
+        assert_eq!(legacy.custom_lwjgl_library_path, None);
     }
 
     #[test]
@@ -1632,6 +1691,106 @@ game_version = "1.20.1"
         assert!(instance.natives_dir().join("liblwjgl.so").exists());
         assert!(!stale_lib.exists());
         assert!(!instance.game_dir().join(".abnormal").exists());
+    }
+
+    #[test]
+    fn test_instance_prepare_runtime_disable_default_lwjgl() {
+        use craftport_minecraft::{Library, LibraryArtifact, LibraryDownloads};
+        use std::collections::HashMap;
+
+        let temp = TempDirGuard::create_in_temp("instance_prepare_runtime_no_lwjgl")
+            .expect("failed to create temp test dir");
+        let dirs = LauncherDirs::with_paths(
+            temp.path().join("config"),
+            temp.path().join("data"),
+            temp.path().join("cache"),
+        );
+
+        let mut instance = save_test_instance(
+            "runtime_no_lwjgl",
+            "Runtime No LWJGL",
+            "1.21.1",
+            &dirs.versions_dir(),
+        );
+        instance.config.disable_default_lwjgl = true;
+
+        let lwjgl_rel = "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar";
+        let lwjgl_jar = dirs.libraries_dir().join(lwjgl_rel);
+        fs::create_dir_all(lwjgl_jar.parent().expect("parent should exist"))
+            .expect("failed to create lwjgl jar parent dir");
+        fs::write(&lwjgl_jar, build_stored_zip("liblwjgl.so", b"", 0))
+            .expect("failed to write lwjgl native jar");
+
+        let jinput_rel =
+            "net/java/jinput/jinput-platform/2.0.5/jinput-platform-2.0.5-natives-linux.jar";
+        let jinput_jar = dirs.libraries_dir().join(jinput_rel);
+        fs::create_dir_all(jinput_jar.parent().expect("parent should exist"))
+            .expect("failed to create jinput jar parent dir");
+        fs::write(
+            &jinput_jar,
+            build_stored_zip("libjinput-linux64.so", b"", 0),
+        )
+        .expect("failed to write jinput native jar");
+
+        let mut metadata = sample_version_metadata();
+        metadata.libraries = vec![
+            Library {
+                name: "org.lwjgl:lwjgl:3.3.3:natives-linux".to_string(),
+                downloads: Some(LibraryDownloads {
+                    artifact: Some(LibraryArtifact {
+                        path: Some(lwjgl_rel.to_string()),
+                        sha1: "0000000000000000000000000000000000000000".to_string(),
+                        size: 100,
+                        url: "https://example.com/lwjgl.jar".to_string(),
+                    }),
+                    classifiers: None,
+                }),
+                natives: None,
+                rules: None,
+                extract: None,
+                url: None,
+                sha1: None,
+                size: None,
+            },
+            Library {
+                name: "net.java.jinput:jinput-platform:2.0.5".to_string(),
+                downloads: Some(LibraryDownloads {
+                    artifact: None,
+                    classifiers: Some(HashMap::from([(
+                        "natives-linux".to_string(),
+                        LibraryArtifact {
+                            path: Some(jinput_rel.to_string()),
+                            sha1: "0000000000000000000000000000000000000000".to_string(),
+                            size: 100,
+                            url: "https://example.com/jinput.jar".to_string(),
+                        },
+                    )])),
+                }),
+                natives: Some(HashMap::from([(
+                    "linux".to_string(),
+                    "natives-linux".to_string(),
+                )])),
+                rules: None,
+                extract: None,
+                url: None,
+                sha1: None,
+                size: None,
+            },
+        ];
+
+        // Pre-create a stale LWJGL native file to verify cleanup still happens
+        fs::create_dir_all(instance.natives_dir()).expect("failed to create natives dir");
+        let stale_lwjgl = instance.natives_dir().join("liblwjgl_stale.so");
+        fs::write(&stale_lwjgl, b"stale").expect("failed to write stale native");
+
+        instance
+            .prepare_runtime(&metadata, None, &dirs)
+            .expect("prepare_runtime with disable_default_lwjgl should succeed");
+
+        assert!(instance.natives_dir().exists());
+        assert!(!stale_lwjgl.exists());
+        assert!(!instance.natives_dir().join("liblwjgl.so").exists());
+        assert!(instance.natives_dir().join("libjinput-linux64.so").exists());
     }
 
     #[test]
