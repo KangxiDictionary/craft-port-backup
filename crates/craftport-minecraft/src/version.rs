@@ -7,14 +7,16 @@ use std::{
 };
 
 use craftport_common::{
-    lwjgl::is_lwjgl_coord, maven::coordinate_to_path, version::is_newer_version,
+    lwjgl::is_lwjgl_coord,
+    maven::{MavenCoordinate, coordinate_to_path},
+    version::is_newer_version,
 };
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::{
     Result, Rule, VersionEntry, VersionType, download::DownloadTask, mirror::DownloadSource,
-    native::NativeArchive,
+    native::NativeArchive, native_patch::NativePatchTable,
 };
 
 const LAST_VULNERABLE_LWJGL_VERSION: &str = "3.4.3";
@@ -452,17 +454,13 @@ impl VersionMetadata {
 
     /// Split group:artifact:version[:classifier] into (key, version).
     fn split_maven_key_version(name: &str) -> Option<(String, &str)> {
-        let name = if let Some((p, _)) = name.split_once('@') {
-            p
-        } else {
-            name
-        };
-        let mut parts = name.split(':');
-        let group = parts.next()?;
-        let artifact = parts.next()?;
-        let version = parts.next()?;
+        let coord = MavenCoordinate::parse(name)?;
 
-        let key = match parts.next() {
+        let group = coord.group;
+        let artifact = coord.artifact;
+        let version = coord.version;
+
+        let key = match coord.classifier {
             Some(classifier) => format!("{group}:{artifact}:{classifier}"),
             None => format!("{group}:{artifact}"),
         };
@@ -584,6 +582,10 @@ impl VersionMetadata {
 
                 (!Self::is_patched_lwjgl_freetype(version)).then(|| version.to_string())
             })
+    }
+
+    pub fn apply_native_patch(&mut self, table: &NativePatchTable) {
+        self.libraries = table.patch_libraries(&self.libraries);
     }
 }
 
@@ -2320,5 +2322,128 @@ mod tests {
             ),
         ]);
         assert_eq!(mixed.vulnerable_freetype_version(), None);
+    }
+
+    #[test]
+    fn test_apply_native_patch_updates_downloads_natives_classpath_and_freetype_check() {
+        let patch_toml = r#"
+schema = 1
+
+[repos]
+maven = "https://repo.example.com/maven"
+
+[artifacts.freetype-arm64]
+coord = "org.lwjgl:lwjgl-freetype:3.3.3-mojang-2.15.0:natives-linux-arm64"
+repo = "maven"
+sha1 = "0123456789abcdef0123456789abcdef01234567"
+size = 2048
+
+[artifacts.lwjgl-java-patched]
+coord = "org.lwjgl:lwjgl:3.3.4"
+repo = "maven"
+sha1 = "fedcba9876543210fedcba9876543210fedcba98"
+size = 4096
+
+[[rules]]
+match = "org.lwjgl:lwjgl-freetype"
+versions = ["3.3.3"]
+native = "freetype-arm64"
+
+[[rules]]
+match = "org.lwjgl:lwjgl"
+versions = ["3.3.3"]
+java = "lwjgl-java-patched"
+
+[[rules]]
+match = "org.lwjgl:lwjgl-removed"
+java = "remove"
+"#;
+        let table = NativePatchTable::load("schema = 1\n", patch_toml).expect("load patch table");
+
+        let lwjgl_java = Library {
+            name: "org.lwjgl:lwjgl:3.3.3".to_string(),
+            downloads: Some(LibraryDownloads {
+                artifact: Some(LibraryArtifact {
+                    path: Some("org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar".to_string()),
+                    sha1: "oldsha".to_string(),
+                    size: 100,
+                    url: "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar"
+                        .to_string(),
+                }),
+                classifiers: None,
+            }),
+            url: None,
+            sha1: None,
+            size: None,
+            natives: None,
+            rules: None,
+            extract: None,
+        };
+        let removed_java = Library {
+            name: "org.lwjgl:lwjgl-removed:3.3.3".to_string(),
+            downloads: Some(LibraryDownloads {
+                artifact: Some(LibraryArtifact {
+                    path: Some("org/lwjgl/lwjgl-removed/3.3.3/lwjgl-removed-3.3.3.jar".to_string()),
+                    sha1: "remsha".to_string(),
+                    size: 50,
+                    url: "https://libraries.minecraft.net/org/lwjgl/lwjgl-removed/3.3.3/lwjgl-removed-3.3.3.jar".to_string(),
+                }),
+                classifiers: None,
+            }),
+            url: None,
+            sha1: None,
+            size: None,
+            natives: None,
+            rules: None,
+            extract: None,
+        };
+        let vuln_freetype = make_modern_linux_native(
+            "org.lwjgl:lwjgl-freetype:3.3.3:natives-linux",
+            "org/lwjgl/lwjgl-freetype/3.3.3/lwjgl-freetype-3.3.3-natives-linux.jar",
+        );
+
+        let mut metadata = make_test_metadata(vec![lwjgl_java, removed_java, vuln_freetype]);
+        assert_eq!(
+            metadata.vulnerable_freetype_version().as_deref(),
+            Some("3.3.3")
+        );
+
+        metadata.apply_native_patch(&table);
+
+        // Patched FreeType is no longer vulnerable.
+        assert_eq!(metadata.vulnerable_freetype_version(), None);
+
+        let libs_dir = Path::new("/libs");
+        let versions_dir = Path::new("/versions");
+
+        // Download tasks reflect replaced Java jar + replaced arm64 native jar, without removed lib.
+        let tasks = metadata.library_download_tasks(libs_dir);
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(
+            tasks[0].url,
+            "https://repo.example.com/maven/org/lwjgl/lwjgl/3.3.4/lwjgl-3.3.4.jar"
+        );
+        assert_eq!(
+            tasks[1].url,
+            "https://repo.example.com/maven/org/lwjgl/lwjgl-freetype/3.3.3-mojang-2.15.0/lwjgl-freetype-3.3.3-mojang-2.15.0-natives-linux-arm64.jar"
+        );
+
+        // Native archives contain only the patched arm64 native jar.
+        let archives = metadata.native_archives(libs_dir);
+        assert_eq!(archives.len(), 1);
+        assert_eq!(
+            archives[0].name,
+            "org.lwjgl:lwjgl-freetype:3.3.3-mojang-2.15.0:natives-linux-arm64"
+        );
+
+        // Classpath contains patched lwjgl 3.3.4 + client jar (no removed lib, no native-only jar).
+        let cp = metadata.classpath_entries(libs_dir, "1.21", versions_dir, false);
+        assert_eq!(
+            cp,
+            vec![
+                libs_dir.join("org/lwjgl/lwjgl/3.3.4/lwjgl-3.3.4.jar"),
+                versions_dir.join("1.21/1.21.jar"),
+            ]
+        );
     }
 }

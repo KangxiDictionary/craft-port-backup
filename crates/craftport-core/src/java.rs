@@ -10,6 +10,7 @@ use std::{
     process::Command,
 };
 
+use craftport_common::arch::Arch;
 use serde::{Deserialize, Serialize};
 use tracing::debug;
 
@@ -74,6 +75,8 @@ pub struct JavaInfo {
     pub vendor: Option<String>,
     /// Whether this is a 64-bit JVM.
     pub is_64bit: bool,
+    #[serde(default)]
+    pub arch: Option<Arch>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +95,7 @@ impl JavaInfo {
         let mut spec_version = None;
         let mut vendor = None;
         let mut bitness = None;
+        let mut arch = None;
 
         for line in output.lines() {
             let trimmed = line.trim();
@@ -104,6 +108,7 @@ impl JavaInfo {
                     "java.specification.version" => spec_version = Some(v),
                     "java.vendor" => vendor = Some(v),
                     "sun.arch.data.model" => bitness = Some(v),
+                    "os.arch" => arch = Arch::from_java_arch(v),
                     _ => {}
                 }
             }
@@ -138,6 +143,8 @@ impl JavaInfo {
             vendor: vendor.map(|s| s.to_string()),
 
             is_64bit,
+
+            arch,
         })
     }
 }
@@ -536,6 +543,7 @@ Property settings:
                 major_version: major,
                 vendor: Some("TestVendor".to_string()),
                 is_64bit: true,
+                arch: None,
             },
             source,
         }
@@ -877,5 +885,75 @@ Property settings:
             other => panic!("Unexpected error variant: {other:?}"),
         }
         assert!(outside_bin.is_file());
+    }
+
+    #[test]
+    fn test_parse_java_output_os_arch() {
+        let path = Path::new("/mock/jvm/bin/java");
+
+        let amd64_output = r#"
+Property settings:
+    java.specification.version = 21
+    java.version = 21.0.4
+    os.arch = amd64
+    sun.arch.data.model = 64
+"#;
+        let amd64 = JavaInfo::parse_from_output(path, amd64_output).expect("parse amd64");
+        assert_eq!(amd64.arch, Some(Arch::X64));
+
+        let aarch64_output = r#"
+Property settings:
+    java.specification.version = 21
+    java.version = 21.0.4
+    os.arch = aarch64
+    sun.arch.data.model = 64
+"#;
+        let aarch64 = JavaInfo::parse_from_output(path, aarch64_output).expect("parse aarch64");
+        assert_eq!(aarch64.arch, Some(Arch::Aarch64));
+
+        let unsupported_output = r#"
+Property settings:
+    java.specification.version = 17
+    java.version = 17.0.1
+    os.arch = i386
+    sun.arch.data.model = 32
+"#;
+        let unsupported =
+            JavaInfo::parse_from_output(path, unsupported_output).expect("parse i386");
+        assert_eq!(unsupported.arch, None);
+
+        let missing_arch_output = r#"
+Property settings:
+    java.specification.version = 21
+    java.version = 21.0.4
+    sun.arch.data.model = 64
+"#;
+        let missing =
+            JavaInfo::parse_from_output(path, missing_arch_output).expect("parse missing os.arch");
+        assert_eq!(missing.arch, None);
+    }
+
+    #[test]
+    fn test_java_info_toml_arch_serde_and_backwards_compat() {
+        let legacy_toml = r#"
+version = "21.0.2"
+major_version = 21
+vendor = "Eclipse Adoptium"
+is_64bit = true
+"#;
+        let legacy: JavaInfo = toml::from_str(legacy_toml).expect("deserialize legacy JavaInfo");
+        assert_eq!(legacy.arch, None);
+
+        let modern = JavaInfo {
+            version: "21.0.4".to_string(),
+            major_version: 21,
+            vendor: Some("Eclipse Adoptium".to_string()),
+            is_64bit: true,
+            arch: Some(Arch::Aarch64),
+        };
+        let serialized = toml::to_string(&modern).expect("serialize JavaInfo");
+        assert!(serialized.contains("arch = \"aarch64\""));
+        let roundtrip: JavaInfo = toml::from_str(&serialized).expect("deserialize JavaInfo");
+        assert_eq!(roundtrip, modern);
     }
 }

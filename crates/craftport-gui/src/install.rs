@@ -4,6 +4,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use craftport_common::{
+    arch::Arch,
     download::{Checksum, download_file},
     fs::TempDirGuard,
 };
@@ -24,11 +25,12 @@ use craftport_minecraft::{
     VersionEntry, VersionManifest, VersionMetadata,
     download::{DownloadProgress, DownloadTask, download_file_with_progress},
     forge::{self, ForgeManifest, ModernInstallProfile, NeoForgeManifest},
+    native_patch::NativePatchTable,
 };
 
 use parking_lot::Mutex;
 use relm4::{SharedState, tokio};
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::{app::AppMsg, i18n::LocalizeError, pages::installer::asset_config::InstallTarget, t};
 
@@ -328,6 +330,21 @@ async fn install_game_core(
             )
             .await?
         }
+    }
+
+    let target_arch = launch::select_java(instance, &env.global_config, &metadata)
+        .ok()
+        .and_then(|selection| selection.into_java().info.arch)
+        .or_else(Arch::current);
+
+    if let Some(arch) = target_arch
+        && let Some(table) = NativePatchTable::for_arch(arch).map_err(|e| e.to_i18n())?
+    {
+        info!(
+            "Applying native library patch for {}",
+            arch.linux_platform_id()
+        );
+        metadata.apply_native_patch(table);
     }
 
     // Fetch asset index

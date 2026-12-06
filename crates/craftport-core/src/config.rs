@@ -174,13 +174,16 @@ impl LauncherConfig {
 
         let mut changed = false;
 
-        if self
-            .default_java
-            .as_ref()
-            .is_some_and(|j| !j.path.is_file())
-        {
-            self.default_java = None;
-            changed = true;
+        if let Some(default_java) = &self.default_java {
+            if !default_java.path.is_file() {
+                self.default_java = None;
+                changed = true;
+            } else if let Some(updated) = java_list.iter().find(|j| j.path == default_java.path)
+                && updated != default_java
+            {
+                self.default_java = Some(updated.clone());
+                changed = true;
+            }
         }
 
         if self.java_list != java_list {
@@ -265,6 +268,7 @@ mod tests {
                 major_version: 21,
                 vendor: Some("Eclipse Adoptium".to_string()),
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -456,6 +460,7 @@ mod tests {
                 major_version: 17,
                 vendor: Some("CustomVendor".to_string()),
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -477,6 +482,7 @@ mod tests {
                 major_version: 17,
                 vendor: Some("CustomVendor".to_string()),
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -502,6 +508,7 @@ mod tests {
                 major_version: major,
                 vendor: Some("MockVendor".to_string()),
                 is_64bit: true,
+                arch: None,
             },
             source,
         }
@@ -543,6 +550,38 @@ mod tests {
         ));
         assert!(config.apply_discovered_java(vec![discovered]));
         assert_eq!(config.default_java, None);
+    }
+
+    #[test]
+    fn test_apply_discovered_java_refreshes_default_java_info() {
+        use craftport_common::arch::Arch;
+
+        let temp = TempDirGuard::create_in_temp("refresh_default_java")
+            .expect("failed to create temp test dir");
+        let java_path = temp.path().join("java21");
+        fs::write(&java_path, b"").expect("create java file");
+
+        let old_default = mock_java_entry(
+            java_path.clone(),
+            21,
+            "21.0.2",
+            java::JavaSource::Discovered,
+        );
+        let mut refreshed = mock_java_entry(java_path, 21, "21.0.2", java::JavaSource::Discovered);
+        refreshed.info.arch = Some(Arch::Aarch64);
+
+        let mut config = LauncherConfig {
+            java_list: vec![old_default.clone()],
+            default_java: Some(old_default),
+            ..Default::default()
+        };
+
+        assert!(config.apply_discovered_java(vec![refreshed.clone()]));
+        assert_eq!(config.default_java, Some(refreshed.clone()));
+        assert_eq!(config.java_list, vec![refreshed.clone()]);
+
+        // Applying the same refreshed discovery again reports no change.
+        assert!(!config.apply_discovered_java(vec![refreshed]));
     }
 
     #[test]

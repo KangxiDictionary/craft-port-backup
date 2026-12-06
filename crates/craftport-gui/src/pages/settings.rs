@@ -911,6 +911,7 @@ mod tests {
                 major_version,
                 vendor: Some("MockVendor".to_string()),
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         }

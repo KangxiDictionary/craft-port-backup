@@ -813,10 +813,16 @@ minecraft-error-modpack-unsupported-dependency = 不支持的整合包依赖：'
 minecraft-error-modpack-unsupported-format-version = 不支持的整合包格式版本：{ $version }
 # Source: Unsupported modpack game: '{ $game }'
 minecraft-error-modpack-unsupported-game = 不支持的整合包游戏类型：'{ $game }'
+# Source: Invalid native patch table: { $reason }
+minecraft-error-native-patch-invalid = 无效的原生补丁表：{ $reason }
+# Source: Unsupported native patch schema version: { $version }
+minecraft-error-native-patch-unsupported-schema = 不支持的原生补丁格式版本：{ $version }
 # Source: Forge processor '{ $jar }' failed with exit code { $exit_code }
 minecraft-error-processor-failed = Forge 处理器 '{ $jar }' 执行失败，退出码：{ $exit_code }
 # Source: System clock error: { $arg0 }
 minecraft-error-system-time = 系统时钟错误：{ $arg0 }
+# Source: Failed to parse TOML: { $arg0 }
+minecraft-error-toml = 解析 TOML 失败：{ $arg0 }
 # Source: Minecraft version '{ $version_id }' not found in manifest
 minecraft-error-version-not-found = 清单中未找到 Minecraft 版本 '{ $version_id }'
 # Source: Zip archive error at path '{ $path }': { $source }

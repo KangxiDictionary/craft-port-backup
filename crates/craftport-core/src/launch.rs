@@ -651,6 +651,15 @@ pub fn select_java(
         global_config.default_java.as_ref()
     };
 
+    // TODO: Refactor Java storage later to only keep a single info copy; handle it this way for now.
+    let preferred_java = preferred_java.map(|saved| {
+        global_config
+            .java_list
+            .iter()
+            .find(|j| j.path == saved.path)
+            .unwrap_or(saved)
+    });
+
     let skip_java_check = instance.config.skip_java_compatibility_check;
 
     if let Some(java) = preferred_java
@@ -791,6 +800,7 @@ mod tests {
                 major_version: major,
                 vendor: Some("Adoptium".to_string()),
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         }
@@ -894,6 +904,7 @@ mod tests {
                 major_version: 17,
                 vendor: None,
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -986,6 +997,7 @@ mod tests {
                 major_version: 17,
                 vendor: None,
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -1048,6 +1060,7 @@ mod tests {
                 major_version: 8,
                 vendor: None,
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -1118,6 +1131,7 @@ mod tests {
                 major_version: 17,
                 vendor: None,
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -1187,6 +1201,7 @@ mod tests {
                 major_version: 17,
                 vendor: None,
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -1229,6 +1244,7 @@ mod tests {
                 major_version: 17,
                 vendor: None,
                 is_64bit: true,
+                arch: None,
             },
             source: java::JavaSource::Discovered,
         };
@@ -1303,6 +1319,53 @@ mod tests {
         let selected =
             select_java(&instance, &global_config, &metadata).expect("should select default Java");
         assert_eq!(selected, JavaSelection::Matched(default_java));
+    }
+
+    #[test]
+    fn test_select_java_resolves_preferred_java_from_java_list() {
+        use craftport_common::arch::Arch;
+
+        // Instance-level saved copy lacks arch, while global java_list has refreshed entry.
+        let mut instance = mock_instance("inst");
+        instance.config.custom_settings = true;
+        let saved_instance_java = mock_java("/mock/shared/java21", 21);
+        instance.config.java = Some(saved_instance_java);
+
+        let mut refreshed_java = mock_java("/mock/shared/java21", 21);
+        refreshed_java.info.arch = Some(Arch::Aarch64);
+
+        let global_config = LauncherConfig {
+            java_list: vec![refreshed_java.clone()],
+            ..Default::default()
+        };
+        let metadata = mock_version_metadata("1.21", false, Some(21));
+
+        let selected =
+            select_java(&instance, &global_config, &metadata).expect("should select refreshed");
+        assert_eq!(selected, JavaSelection::Matched(refreshed_java.clone()));
+
+        // Global default_java saved copy also resolves to refreshed java_list entry.
+        let default_instance = mock_instance("inst-default");
+        let saved_default_java = mock_java("/mock/shared/java21", 21);
+        let global_with_default = LauncherConfig {
+            default_java: Some(saved_default_java),
+            java_list: vec![refreshed_java.clone()],
+            ..Default::default()
+        };
+        let selected_default = select_java(&default_instance, &global_with_default, &metadata)
+            .expect("should select refreshed default");
+        assert_eq!(selected_default, JavaSelection::Matched(refreshed_java));
+
+        // Falls back to saved copy when java_list has no matching path.
+        let saved_only = mock_java("/mock/unlisted/java21", 21);
+        let global_without_match = LauncherConfig {
+            default_java: Some(saved_only.clone()),
+            java_list: vec![mock_java("/mock/other/java17", 17)],
+            ..Default::default()
+        };
+        let selected_fallback = select_java(&default_instance, &global_without_match, &metadata)
+            .expect("should keep saved copy when unlisted");
+        assert_eq!(selected_fallback, JavaSelection::Matched(saved_only));
     }
 
     #[test]

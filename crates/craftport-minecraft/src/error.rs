@@ -99,6 +99,15 @@ pub enum MinecraftError {
 
     #[error("Keyring error: {0}")]
     Keyring(#[from] craftport_common::keyring::KeyringError),
+
+    #[error("Failed to parse TOML: {0}")]
+    Toml(#[from] toml::de::Error),
+
+    #[error("Unsupported native patch schema version: {version}")]
+    NativePatchUnsupportedSchema { version: u32 },
+
+    #[error("Invalid native patch table: {reason}")]
+    NativePatchInvalid { reason: String },
 }
 
 pub type Result<T> = std::result::Result<T, MinecraftError>;

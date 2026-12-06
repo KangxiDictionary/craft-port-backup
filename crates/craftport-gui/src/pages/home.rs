@@ -16,6 +16,7 @@ use craftport_core::launch::{JavaSelection, LaunchCommand};
 use craftport_core::manager::InstanceManager;
 use craftport_core::native_libs::{NativeLibKind, SystemNativeLibs};
 use craftport_core::{CoreError, LauncherConfig, LauncherDirs, launch};
+use craftport_minecraft::native_patch::NativePatchTable;
 use craftport_minecraft::{AssetIndex, download};
 use gtk::prelude::*;
 use relm4::tokio::time::MissedTickBehavior;
@@ -344,7 +345,7 @@ impl HomePage {
         // Falls back to local cache when offline
         // Skip refreshing metadata if `skip_integrity_check` is enabled.
         let _ = out.send(HomeCmdOutput::StageChanged(LaunchStage::LoadingMetadata));
-        let metadata = if instance.config.skip_integrity_check {
+        let mut metadata = if instance.config.skip_integrity_check {
             instance.load_metadata().map_err(|e| {
                 t!(
                     "launch-error-metadata",
@@ -405,6 +406,23 @@ impl HomePage {
             }
             Err(e) => return Err(LaunchError::Other(e.to_i18n())),
         };
+
+        if let Some(arch) = java.info.arch {
+            if let Some(table) =
+                NativePatchTable::for_arch(arch).map_err(|e| LaunchError::Other(e.to_i18n()))?
+            {
+                info!(
+                    "Applying native library patch for {}",
+                    arch.linux_platform_id()
+                );
+                metadata.apply_native_patch(table);
+            }
+        } else {
+            warn!(
+                "Failed to detect architecture for Java runtime at {}",
+                java.path.display()
+            );
+        }
 
         // Validate and concurrently compare all files (client.jar, libraries, assets).
         // Skip this stage if `skip_integrity_check` is enabled.

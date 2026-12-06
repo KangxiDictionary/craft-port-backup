@@ -15,6 +15,7 @@ pub mod modpack;
 pub mod modrinth;
 pub mod mrpack;
 pub mod native;
+pub mod native_patch;
 pub mod project;
 pub mod rule;
 pub mod version;

@@ -367,6 +367,21 @@ impl LocalizeError for craftport_minecraft::MinecraftError {
                 "Keyring error: {arg0}",
                 arg0 = arg0
             ),
+            Self::Toml(arg0) => crate::t!(
+                "minecraft-error-toml",
+                "Failed to parse TOML: {arg0}",
+                arg0 = arg0
+            ),
+            Self::NativePatchUnsupportedSchema { version } => crate::t!(
+                "minecraft-error-native-patch-unsupported-schema",
+                "Unsupported native patch schema version: {version}",
+                version = version
+            ),
+            Self::NativePatchInvalid { reason } => crate::t!(
+                "minecraft-error-native-patch-invalid",
+                "Invalid native patch table: {reason}",
+                reason = reason
+            ),
         }
     }
 }

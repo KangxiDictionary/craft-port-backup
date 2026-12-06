@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::{path::PathBuf, str::FromStr, sync::Arc, time::Duration};
+use std::{collections::HashSet, path::PathBuf, str::FromStr, sync::Arc, time::Duration};
 
 use crate::{
     i18n::{LocalizeError, apply_language},
@@ -43,7 +43,7 @@ use craftport_auth::AccountStore;
 use craftport_core::{
     Instance, LauncherConfig, LauncherDirs,
     crash::CrashContext,
-    java::{JavaInstallation, ManagedJavaVersion, download::JavaProvider},
+    java::{JavaInstallation, JavaSource, ManagedJavaVersion, download::JavaProvider},
     manager::InstanceManager,
     task::TaskManager,
 };
@@ -687,11 +687,36 @@ impl SimpleComponent for AppModel {
             }
         });
 
+        // Collect saved Java entries whose arch is still None (from older config files)
+        let javas_without_arch: Vec<(PathBuf, JavaSource)> = model
+            .config
+            .read()
+            .java_list
+            .iter()
+            .filter(|java| java.info.arch.is_none())
+            .map(|java| (java.path.clone(), java.source))
+            .collect();
+
         // Start the async task for Java scanning
         let runtimes_dir = model.dirs.runtimes_dir();
         let sender_bg = sender.input_sender().clone();
         relm4::tokio::task::spawn_blocking(move || {
-            let discovered = craftport_core::java::discover_java_installations(Some(&runtimes_dir));
+            let mut discovered =
+                craftport_core::java::discover_java_installations(Some(&runtimes_dir));
+
+            if !javas_without_arch.is_empty() {
+                let mut seen_paths: HashSet<PathBuf> =
+                    discovered.iter().map(|j| j.path.clone()).collect();
+                for (path, source) in javas_without_arch {
+                    if !path.is_file() || !seen_paths.insert(path.clone()) {
+                        continue;
+                    }
+                    if let Ok(java) = craftport_core::java::probe_java_with_source(&path, source) {
+                        discovered.push(java);
+                    }
+                }
+            }
+
             let _ = sender_bg.send(AppMsg::JavaScanFinished(discovered));
         });
 
