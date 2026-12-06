@@ -3,7 +3,7 @@
 
 use crate::{i18n::LocalizeError, t};
 use adw::prelude::*;
-use craftport_core::crash::{CrashContext, ExitReason};
+use craftport_core::crash::{CrashContext, CrashHint, ExitReason};
 use relm4::adw;
 use tracing::error;
 
@@ -45,17 +45,24 @@ fn build_description(ctx: &CrashContext) -> String {
         "If you need help from others, please export and send the logs instead of sending a screenshot of this window."
     );
 
-    if ctx.exit_reason.is_sigkill() {
-        let sigkill_hint = t!(
+    let hint = match ctx.detect_hint() {
+        Some(CrashHint::OutOfMemory) => Some(t!(
             "crash-dialog-sigkill-hint",
             "The process may have been killed by the system due to running out of memory."
-        );
-        format!(
-            "{} · {reason_text}\n{sigkill_hint}\n\n{notice}",
+        )),
+        Some(CrashHint::MuslNativeCompat) => Some(t!(
+            "crash-dialog-musl-compat-hint",
+            "Failed to load native libraries under musl. Make sure gcompat and system native libraries (GLFW, OpenAL, FreeType, SDL3) are installed, and that \"Use System Native Libraries\" and \"Use System Memory Allocator\" are enabled."
+        )),
+        None => None,
+    };
+
+    match hint {
+        Some(hint_text) => format!(
+            "{} · {reason_text}\n{hint_text}\n\n{notice}",
             ctx.instance_name
-        )
-    } else {
-        format!("{} · {reason_text}\n\n{notice}", ctx.instance_name)
+        ),
+        None => format!("{} · {reason_text}\n\n{notice}", ctx.instance_name),
     }
 }
 
@@ -347,5 +354,47 @@ mod tests {
             sigkill_desc,
             format!("Fabric 1.21 · Terminated by signal 9 (SIGKILL)\n{sigkill_hint}\n\n{notice}")
         );
+    }
+
+    #[test]
+    fn test_build_description_musl_compat_log() {
+        use craftport_common::{
+            fs::TempDirGuard,
+            platform::{Libc, is_flatpak},
+        };
+        use std::io::Write;
+        use std::time::Duration;
+
+        let temp =
+            TempDirGuard::create_in_temp("craftport-crash-dialog-musl").expect("create temp dir");
+        let game_dir = temp.path().join("game");
+        let logs_dir = game_dir.join("logs");
+        std::fs::create_dir_all(&logs_dir).expect("create logs dir");
+
+        let spawn_time = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let output_log = logs_dir.join("game-output.log");
+        let mut file = std::fs::File::create(&output_log).expect("create game-output.log");
+        file.write_all(b"Error loading shared library libc.so.6: No such file or directory\n")
+            .expect("write musl compat error");
+        file.set_modified(spawn_time + Duration::from_secs(1))
+            .expect("set mtime");
+
+        let mut ctx = mock_crash_context(ExitReason::Code(1));
+        ctx.game_dir = game_dir;
+        ctx.spawn_time = spawn_time;
+
+        let notice = "If you need help from others, please export and send the logs instead of sending a screenshot of this window.";
+        let musl_hint = "Failed to load native libraries under musl. Make sure gcompat and system native libraries (GLFW, OpenAL, FreeType, SDL3) are installed, and that \"Use System Native Libraries\" and \"Use System Memory Allocator\" are enabled.";
+
+        let desc = strip_bidi_isolates(&build_description(&ctx));
+        if Libc::current().is_musl() && !is_flatpak() {
+            assert_eq!(
+                desc,
+                format!("Fabric 1.21 · Exit code 1\n{musl_hint}\n\n{notice}")
+            );
+        } else {
+            assert_eq!(desc, format!("Fabric 1.21 · Exit code 1\n\n{notice}"));
+            assert!(!desc.contains(musl_hint));
+        }
     }
 }

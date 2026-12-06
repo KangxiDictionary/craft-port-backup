@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use craftport_common::arch::Arch;
+use craftport_common::{arch::Arch, platform::Libc};
 use craftport_minecraft::VersionMetadata;
 use tracing::{debug, info, warn};
 
@@ -23,6 +23,8 @@ const EM_386: u16 = 3;
 const EM_ARM: u16 = 40;
 const EM_X86_64: u16 = 62;
 const EM_AARCH64: u16 = 183;
+
+const GCOMPAT_CANDIDATES: &[&str] = &["libgcompat.so.0", "libgcompat.so"];
 
 /// Directly inspect the 20-byte ELF header to determine if it is compatible.
 fn is_compatible_elf_so(path: &Path, arch: Option<Arch>, is_64bit: bool) -> bool {
@@ -139,18 +141,23 @@ pub fn build_search_dirs(
     }
 
     // multiarch (Debian / Ubuntu)
-    let multiarch_dirs: &[&str] = match (arch, is_64bit) {
-        (Some(Arch::X64), true) => &["/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu"],
-        (Some(Arch::X64), false) => &["/usr/lib/i386-linux-gnu", "/lib/i386-linux-gnu"],
-        (Some(Arch::Aarch64), true) => &["/usr/lib/aarch64-linux-gnu", "/lib/aarch64-linux-gnu"],
-        (Some(Arch::Aarch64), false) => {
-            &["/usr/lib/arm-linux-gnueabihf", "/lib/arm-linux-gnueabihf"]
-        }
-        (None, _) => &[],
-    };
+    // Prevent glibc pollution under musl
+    if !Libc::current().is_musl() {
+        let multiarch_dirs: &[&str] = match (arch, is_64bit) {
+            (Some(Arch::X64), true) => &["/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu"],
+            (Some(Arch::X64), false) => &["/usr/lib/i386-linux-gnu", "/lib/i386-linux-gnu"],
+            (Some(Arch::Aarch64), true) => {
+                &["/usr/lib/aarch64-linux-gnu", "/lib/aarch64-linux-gnu"]
+            }
+            (Some(Arch::Aarch64), false) => {
+                &["/usr/lib/arm-linux-gnueabihf", "/lib/arm-linux-gnueabihf"]
+            }
+            (None, _) => &[],
+        };
 
-    for dir in multiarch_dirs {
-        push_unique(PathBuf::from(dir));
+        for dir in multiarch_dirs {
+            push_unique(PathBuf::from(dir));
+        }
     }
 
     // Fedora / openSUSE / Arch / Alpine / Void / Gentoo etc.
@@ -194,15 +201,24 @@ pub struct SystemNativeLibs {
     libs: BTreeMap<NativeLibKind, PathBuf>,
 }
 
+fn find_candidates_in_dirs(
+    candidates: &[&str],
+    dirs: &[PathBuf],
+    arch: Option<Arch>,
+    is_64bit: bool,
+) -> Option<PathBuf> {
+    dirs.iter()
+        .flat_map(|dir| candidates.iter().map(move |name| dir.join(name)))
+        .find(|path| path.is_file() && is_compatible_elf_so(path, arch, is_64bit))
+}
+
 fn find_in_dirs(
     kind: NativeLibKind,
     dirs: &[PathBuf],
     arch: Option<Arch>,
     is_64bit: bool,
 ) -> Option<PathBuf> {
-    dirs.iter()
-        .flat_map(|dir| kind.candidates().iter().map(move |name| dir.join(name)))
-        .find(|path| path.is_file() && is_compatible_elf_so(path, arch, is_64bit))
+    find_candidates_in_dirs(kind.candidates(), dirs, arch, is_64bit)
 }
 
 impl SystemNativeLibs {
@@ -218,10 +234,14 @@ impl SystemNativeLibs {
                 );
                 libs.insert(*lib, path);
             } else {
-                debug!(
-                    "System {} library not found; falling back to bundled library",
-                    lib.name()
-                );
+                if Libc::current().is_musl() {
+                    warn!("System {} library not found", lib.name());
+                } else {
+                    debug!(
+                        "System {} library not found; falling back to bundled library",
+                        lib.name()
+                    );
+                }
             }
         }
 
@@ -232,6 +252,26 @@ impl SystemNativeLibs {
         let dirs = library_search_dirs(is_64bit);
 
         Self::detect_in_dirs(&dirs, Arch::current(), is_64bit)
+    }
+
+    pub fn detect_gcompat_in_dirs(
+        dirs: &[PathBuf],
+        arch: Option<Arch>,
+        is_64bit: bool,
+    ) -> Option<PathBuf> {
+        let found = find_candidates_in_dirs(GCOMPAT_CANDIDATES, dirs, arch, is_64bit);
+
+        match &found {
+            Some(path) => info!("Detected system gcompat library at {}", path.display()),
+            None => warn!("System gcompat library not found"),
+        }
+
+        found
+    }
+
+    pub fn detect_gcompat(is_64bit: bool) -> Option<PathBuf> {
+        let dirs = library_search_dirs(is_64bit);
+        Self::detect_gcompat_in_dirs(&dirs, Arch::current(), is_64bit)
     }
 
     pub fn get(&self, kind: NativeLibKind) -> Option<&PathBuf> {
@@ -532,57 +572,76 @@ mod tests {
 
     #[test]
     fn test_build_search_dirs() {
+        let is_musl = Libc::current().is_musl();
+
         let ld_path = OsString::from("/custom/first::/usr/lib64:/custom/first:/custom/second");
         let dirs = build_search_dirs(Some(ld_path.as_os_str()), Some(Arch::X64), true);
 
-        assert_eq!(
-            dirs,
-            vec![
-                PathBuf::from("/custom/first"),
-                PathBuf::from("/usr/lib64"),
-                PathBuf::from("/custom/second"),
+        let mut expected_x64 = vec![
+            PathBuf::from("/custom/first"),
+            PathBuf::from("/usr/lib64"),
+            PathBuf::from("/custom/second"),
+        ];
+        if !is_musl {
+            expected_x64.extend([
                 PathBuf::from("/usr/lib/x86_64-linux-gnu"),
                 PathBuf::from("/lib/x86_64-linux-gnu"),
-                PathBuf::from("/lib64"),
-                PathBuf::from("/usr/lib"),
-                PathBuf::from("/lib"),
-                PathBuf::from("/usr/local/lib64"),
-                PathBuf::from("/usr/local/lib"),
-            ]
-        );
+            ]);
+        }
+        expected_x64.extend([
+            PathBuf::from("/lib64"),
+            PathBuf::from("/usr/lib"),
+            PathBuf::from("/lib"),
+            PathBuf::from("/usr/local/lib64"),
+            PathBuf::from("/usr/local/lib"),
+        ]);
+        assert_eq!(dirs, expected_x64);
 
         let dirs_x86_32 = build_search_dirs(None, Some(Arch::X64), false);
-        assert_eq!(
-            dirs_x86_32,
-            vec![
+        let mut expected_x86_32 = Vec::new();
+        if !is_musl {
+            expected_x86_32.extend([
                 PathBuf::from("/usr/lib/i386-linux-gnu"),
                 PathBuf::from("/lib/i386-linux-gnu"),
-                PathBuf::from("/usr/lib32"),
-                PathBuf::from("/lib32"),
-                PathBuf::from("/usr/lib"),
-                PathBuf::from("/lib"),
-                PathBuf::from("/usr/local/lib32"),
-                PathBuf::from("/usr/local/lib"),
-            ]
-        );
+            ]);
+        }
+        expected_x86_32.extend([
+            PathBuf::from("/usr/lib32"),
+            PathBuf::from("/lib32"),
+            PathBuf::from("/usr/lib"),
+            PathBuf::from("/lib"),
+            PathBuf::from("/usr/local/lib32"),
+            PathBuf::from("/usr/local/lib"),
+        ]);
+        assert_eq!(dirs_x86_32, expected_x86_32);
 
         let dirs_arm64 = build_search_dirs(None, Some(Arch::Aarch64), true);
-        assert_eq!(
-            &dirs_arm64[..2],
-            &[
-                PathBuf::from("/usr/lib/aarch64-linux-gnu"),
-                PathBuf::from("/lib/aarch64-linux-gnu"),
-            ]
-        );
+        if is_musl {
+            assert!(!dirs_arm64.contains(&PathBuf::from("/usr/lib/aarch64-linux-gnu")));
+            assert!(!dirs_arm64.contains(&PathBuf::from("/lib/aarch64-linux-gnu")));
+        } else {
+            assert_eq!(
+                &dirs_arm64[..2],
+                &[
+                    PathBuf::from("/usr/lib/aarch64-linux-gnu"),
+                    PathBuf::from("/lib/aarch64-linux-gnu"),
+                ]
+            );
+        }
 
         let dirs_arm32 = build_search_dirs(None, Some(Arch::Aarch64), false);
-        assert_eq!(
-            &dirs_arm32[..2],
-            &[
-                PathBuf::from("/usr/lib/arm-linux-gnueabihf"),
-                PathBuf::from("/lib/arm-linux-gnueabihf"),
-            ]
-        );
+        if is_musl {
+            assert!(!dirs_arm32.contains(&PathBuf::from("/usr/lib/arm-linux-gnueabihf")));
+            assert!(!dirs_arm32.contains(&PathBuf::from("/lib/arm-linux-gnueabihf")));
+        } else {
+            assert_eq!(
+                &dirs_arm32[..2],
+                &[
+                    PathBuf::from("/usr/lib/arm-linux-gnueabihf"),
+                    PathBuf::from("/lib/arm-linux-gnueabihf"),
+                ]
+            );
+        }
 
         let dirs_unknown = build_search_dirs(None, None, true);
         assert_eq!(
@@ -789,6 +848,94 @@ mod tests {
                 .expect("untouched openal64 metadata")
                 .file_type()
                 .is_symlink()
+        );
+    }
+
+    #[test]
+    fn test_detect_gcompat_in_dirs_priority_and_filtering() {
+        let temp = TempDirGuard::create_in_temp("native-libs-gcompat").expect("create temp dir");
+        let dir1 = temp.path().join("dir1");
+        let dir2 = temp.path().join("dir2");
+        fs::create_dir_all(&dir1).expect("create dir1");
+        fs::create_dir_all(&dir2).expect("create dir2");
+
+        let x64_elf = make_elf_header(ELFCLASS64, ELFDATA2LSB, ET_DYN, EM_X86_64);
+        let i386_elf = make_elf_header(ELFCLASS32, ELFDATA2LSB, ET_DYN, EM_386);
+        let aarch64_elf = make_elf_header(ELFCLASS64, ELFDATA2LSB, ET_DYN, EM_AARCH64);
+
+        // 1. Empty directories and unknown architecture return None
+        assert_eq!(
+            SystemNativeLibs::detect_gcompat_in_dirs(
+                &[dir1.clone(), dir2.clone()],
+                Some(Arch::X64),
+                true
+            ),
+            None
+        );
+
+        // 2. Priority: libgcompat.so.0 in dir1 wins over libgcompat.so in dir1 and dir2
+        let expected_v0 = dir1.join("libgcompat.so.0");
+        write_bytes(&expected_v0, &x64_elf);
+        write_bytes(&dir1.join("libgcompat.so"), &x64_elf);
+        write_bytes(&dir2.join("libgcompat.so.0"), &x64_elf);
+
+        assert_eq!(
+            SystemNativeLibs::detect_gcompat_in_dirs(
+                &[dir1.clone(), dir2.clone()],
+                Some(Arch::X64),
+                true
+            ),
+            Some(expected_v0)
+        );
+        assert_eq!(
+            SystemNativeLibs::detect_gcompat_in_dirs(&[dir1.clone(), dir2.clone()], None, true),
+            None
+        );
+
+        // 3. Filtering: skips decoy dir, non-ELF text file, and incompatible arch/bitness;
+        // falls back to compatible libgcompat.so in later directory.
+        let filter_dir1 = temp.path().join("filter_dir1");
+        let filter_dir2 = temp.path().join("filter_dir2");
+        fs::create_dir_all(filter_dir1.join("libgcompat.so.0")).expect("create decoy dir");
+        write_bytes(&filter_dir1.join("libgcompat.so"), b"not an elf");
+        write_bytes(&filter_dir2.join("libgcompat.so.0"), &i386_elf);
+        let fallback_so = filter_dir2.join("libgcompat.so");
+        write_bytes(&fallback_so, &x64_elf);
+
+        assert_eq!(
+            SystemNativeLibs::detect_gcompat_in_dirs(
+                &[filter_dir1.clone(), filter_dir2.clone()],
+                Some(Arch::X64),
+                true
+            ),
+            Some(fallback_so)
+        );
+
+        // 4. 32-bit x86 matches the i386 libgcompat.so.0
+        assert_eq!(
+            SystemNativeLibs::detect_gcompat_in_dirs(
+                &[filter_dir1, filter_dir2.clone()],
+                Some(Arch::X64),
+                false
+            ),
+            Some(filter_dir2.join("libgcompat.so.0"))
+        );
+
+        // 5. aarch64 matches only aarch64 ELF
+        let arm_dir = temp.path().join("arm_dir");
+        let arm_gcompat = arm_dir.join("libgcompat.so.0");
+        write_bytes(&arm_gcompat, &aarch64_elf);
+        assert_eq!(
+            SystemNativeLibs::detect_gcompat_in_dirs(
+                std::slice::from_ref(&arm_dir),
+                Some(Arch::X64),
+                true
+            ),
+            None
+        );
+        assert_eq!(
+            SystemNativeLibs::detect_gcompat_in_dirs(&[arm_dir], Some(Arch::Aarch64), true),
+            Some(arm_gcompat)
         );
     }
 }

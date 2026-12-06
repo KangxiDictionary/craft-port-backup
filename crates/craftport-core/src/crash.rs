@@ -5,13 +5,13 @@
 use std::os::unix::process::ExitStatusExt;
 use std::{
     fmt, fs,
-    io::{self, Seek, Write},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     process::ExitStatus,
     time::{Duration, SystemTime},
 };
 
-use craftport_common::platform::is_flatpak;
+use craftport_common::platform::{Libc, is_flatpak};
 use zip::ZipWriter;
 
 use crate::{CoreError, ModLoader, mods::list_mods};
@@ -19,6 +19,7 @@ use crate::{Result, system::memory_info};
 use std::fmt::Write as _;
 
 const MAX_LOG_BYTES: u64 = 20 * 1024 * 1024; // 20 MiB
+const HINT_TAIL_BYTES: u64 = 64 * 1024; // 64 KiB
 
 fn add_file_to_zip(
     zip: &mut zip::ZipWriter<fs::File>,
@@ -149,6 +150,49 @@ pub struct CrashContext {
     pub exit_reason: ExitReason,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CrashHint {
+    OutOfMemory,
+    MuslNativeCompat,
+}
+
+fn read_tail_lossy(path: &Path, max_bytes: u64) -> Option<String> {
+    if max_bytes == 0 {
+        return None;
+    }
+
+    let mut file = fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+
+    if len == 0 {
+        return None;
+    }
+
+    if len > max_bytes {
+        file.seek(io::SeekFrom::Start(len - max_bytes)).ok()?;
+    }
+
+    let cap = usize::try_from(len.min(max_bytes)).ok()?;
+    let mut buf = Vec::with_capacity(cap);
+    file.take(max_bytes).read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn is_musl_native_compat_error(log: &str) -> bool {
+    let has_musl_relocation_error = log
+        .lines()
+        .any(|line| line.contains("Error relocating ") && line.contains("symbol not found"));
+
+    log.contains("Error loading shared library ld-linux-")
+        || log.contains("Error loading shared library libc.so.6")
+        || has_musl_relocation_error
+        // LWJGL native library load failure
+        || (log.contains("java.lang.UnsatisfiedLinkError")
+            && log.contains("Failed to dynamically load library:"))
+        // Bundled OpenAL Soft C++ runtime failure under musl
+        || (log.contains("std::system_error") && log.contains("No error information"))
+}
+
 fn is_modified_since(path: &Path, since: SystemTime) -> bool {
     fs::metadata(path)
         .ok()
@@ -200,6 +244,41 @@ impl CrashContext {
         self.spawn_time
             .checked_sub(MTIME_GRACE_PERIOD)
             .unwrap_or(self.spawn_time)
+    }
+
+    fn detect_hint_with(
+        exit_reason: ExitReason,
+        output_log_tail: Option<&str>,
+        is_musl: bool,
+    ) -> Option<CrashHint> {
+        if exit_reason.is_sigkill() {
+            return Some(CrashHint::OutOfMemory);
+        }
+
+        if is_musl && output_log_tail.is_some_and(is_musl_native_compat_error) {
+            return Some(CrashHint::MuslNativeCompat);
+        }
+
+        None
+    }
+
+    pub fn detect_hint(&self) -> Option<CrashHint> {
+        let is_musl = Libc::current().is_musl() && !is_flatpak();
+
+        if self.exit_reason.is_sigkill() {
+            return Some(CrashHint::OutOfMemory);
+        }
+
+        if !is_musl {
+            return None;
+        }
+
+        let output_log = self.game_dir.join("logs").join("game-output.log");
+        let tail = is_modified_since(&output_log, self.mtime_cutoff())
+            .then(|| read_tail_lossy(&output_log, HINT_TAIL_BYTES))
+            .flatten();
+
+        Self::detect_hint_with(self.exit_reason, tail.as_deref(), is_musl)
     }
 
     pub fn primary_log_path(&self) -> PathBuf {
@@ -259,6 +338,7 @@ impl CrashContext {
             std::env::consts::OS,
             std::env::consts::ARCH
         );
+        let _ = writeln!(out, "Libc: {}", Libc::current().as_str());
         let _ = writeln!(out, "Flatpak: {}", is_flatpak());
         let _ = writeln!(out, "Session: {session}");
         let _ = writeln!(out, "System Memory: {total_mem_mib} MiB");
@@ -576,6 +656,7 @@ mod tests {
             env!("CARGO_PKG_VERSION")
         )));
         assert!(summary_no_mods.contains("OS: "));
+        assert!(summary_no_mods.contains(&format!("Libc: {}\n", Libc::current().as_str())));
         assert!(summary_no_mods.contains("Flatpak: "));
         assert!(summary_no_mods.contains("Session: "));
         assert!(summary_no_mods.contains("System Memory: "));
@@ -814,5 +895,159 @@ mod tests {
             .export_crash_bundle(temp.path())
             .expect_err("directory destination should fail");
         assert!(matches!(err, CoreError::Io { path, .. } if path == temp.path()));
+    }
+
+    #[test]
+    fn test_read_tail_lossy() {
+        let temp = TempDirGuard::create_in_temp("craftport-crash-tail").expect("create temp dir");
+
+        // 1. Missing file returns None
+        assert_eq!(read_tail_lossy(&temp.path().join("missing.log"), 64), None);
+
+        // 2. Empty file returns None
+        let empty = temp.path().join("empty.log");
+        fs::write(&empty, b"").expect("write empty file");
+        assert_eq!(read_tail_lossy(&empty, 64), None);
+
+        // 3. max_bytes == 0 returns None even for non-empty file
+        let small = temp.path().join("small.log");
+        fs::write(&small, b"hello world").expect("write small file");
+        assert_eq!(read_tail_lossy(&small, 0), None);
+
+        // 4. File smaller than or equal to max_bytes returns full contents
+        assert_eq!(read_tail_lossy(&small, 64).as_deref(), Some("hello world"));
+        assert_eq!(read_tail_lossy(&small, 11).as_deref(), Some("hello world"));
+
+        // 5. File larger than max_bytes returns only the last max_bytes
+        assert_eq!(read_tail_lossy(&small, 5).as_deref(), Some("world"));
+
+        // 6. Truncating in the middle of a multi-byte UTF-8 character decodes lossily
+        let utf8_path = temp.path().join("utf8.log");
+        // "abc" (3 bytes) + "中" (3 bytes: E4 B8 AD) + "ok" (2 bytes) = 8 bytes
+        fs::write(&utf8_path, "abc中ok".as_bytes()).expect("write utf8 file");
+        // Last 4 bytes = [B8, AD, b'o', b'k'] -> replacement chars followed by "ok"
+        let tail = read_tail_lossy(&utf8_path, 4).expect("should read lossy tail");
+        assert!(tail.ends_with("ok"));
+        assert!(tail.contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn test_is_musl_native_compat_error() {
+        // Positive cases
+        assert!(is_musl_native_compat_error(
+            "Error loading shared library ld-linux-x86-64.so.2: No such file or directory"
+        ));
+        assert!(is_musl_native_compat_error(
+            "Error loading shared library libc.so.6: No such file or directory (needed by libglfw.so)"
+        ));
+        assert!(is_musl_native_compat_error(
+            "Error relocating /tmp/libglfw.so: __printf_chk: symbol not found"
+        ));
+        assert!(is_musl_native_compat_error(
+            "Failed to dynamically load library: /tmp/libopenal.so\njava.lang.UnsatisfiedLinkError: dlopen failed"
+        ));
+        assert!(is_musl_native_compat_error(
+            "terminate called after throwing an instance of 'std::system_error'\n  what():  No error information"
+        ));
+
+        // Negative cases
+        assert!(!is_musl_native_compat_error(""));
+        assert!(!is_musl_native_compat_error(
+            "[main/ERROR]: java.lang.NullPointerException"
+        ));
+        // "Error relocating " and "symbol not found" on different lines must not match
+        assert!(!is_musl_native_compat_error(
+            "Error relocating something\nunrelated line: symbol not found"
+        ));
+        // Only one half of paired patterns must not match
+        assert!(!is_musl_native_compat_error(
+            "java.lang.UnsatisfiedLinkError: no foo in java.library.path"
+        ));
+        assert!(!is_musl_native_compat_error(
+            "Failed to dynamically load library: /tmp/libfoo.so"
+        ));
+        assert!(!is_musl_native_compat_error(
+            "terminate called after throwing an instance of 'std::system_error'"
+        ));
+        assert!(!is_musl_native_compat_error("No error information"));
+    }
+
+    #[test]
+    fn test_detect_hint_with() {
+        let musl_err = Some("Error loading shared library libc.so.6: No such file or directory");
+
+        // SIGKILL takes precedence over musl native compat error
+        assert_eq!(
+            CrashContext::detect_hint_with(ExitReason::Signal(9), musl_err, true),
+            Some(CrashHint::OutOfMemory)
+        );
+        assert_eq!(
+            CrashContext::detect_hint_with(ExitReason::Signal(9), None, false),
+            Some(CrashHint::OutOfMemory)
+        );
+
+        // musl + non-SIGKILL + compat error -> MuslNativeCompat
+        assert_eq!(
+            CrashContext::detect_hint_with(ExitReason::Code(1), musl_err, true),
+            Some(CrashHint::MuslNativeCompat)
+        );
+        assert_eq!(
+            CrashContext::detect_hint_with(ExitReason::Signal(6), musl_err, true),
+            Some(CrashHint::MuslNativeCompat)
+        );
+
+        // Non-musl suppresses MuslNativeCompat even if log matches
+        assert_eq!(
+            CrashContext::detect_hint_with(ExitReason::Code(1), musl_err, false),
+            None
+        );
+
+        // musl with normal or missing log -> None
+        assert_eq!(
+            CrashContext::detect_hint_with(ExitReason::Code(1), Some("normal crash"), true),
+            None
+        );
+        assert_eq!(
+            CrashContext::detect_hint_with(ExitReason::Code(1), None, true),
+            None
+        );
+    }
+
+    #[test]
+    fn test_detect_hint_end_to_end() {
+        let temp = TempDirGuard::create_in_temp("craftport-crash-hint").expect("create temp dir");
+        let game_dir = temp.path().join("game");
+        let launcher_logs_dir = temp.path().join("launcher-logs");
+        let spawn_time = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let stale_time = spawn_time - Duration::from_secs(10);
+        let fresh_time = spawn_time + Duration::from_secs(1);
+
+        // 1. SIGKILL always returns OutOfMemory regardless of libc or logs
+        let mut sigkill_ctx = mock_context(game_dir.clone(), launcher_logs_dir.clone(), spawn_time);
+        sigkill_ctx.exit_reason = ExitReason::Signal(9);
+        assert_eq!(sigkill_ctx.detect_hint(), Some(CrashHint::OutOfMemory));
+
+        // 2. Stale game-output.log with musl error is ignored
+        let output_log = game_dir.join("logs").join("game-output.log");
+        write_file_with_mtime(
+            &output_log,
+            b"Error loading shared library libc.so.6: No such file or directory\n",
+            stale_time,
+        );
+        let ctx = mock_context(game_dir, launcher_logs_dir, spawn_time);
+        assert_eq!(ctx.detect_hint(), None);
+
+        // 3. Fresh game-output.log with musl error returns MuslNativeCompat iff musl & non-Flatpak
+        write_file_with_mtime(
+            &output_log,
+            b"Error loading shared library libc.so.6: No such file or directory\n",
+            fresh_time,
+        );
+        let expected = if Libc::current().is_musl() && !is_flatpak() {
+            Some(CrashHint::MuslNativeCompat)
+        } else {
+            None
+        };
+        assert_eq!(ctx.detect_hint(), expected);
     }
 }

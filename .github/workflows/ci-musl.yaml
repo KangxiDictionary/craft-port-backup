@@ -1,0 +1,59 @@
+name: CI (musl / Alpine)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-musl:
+    name: Check (Alpine musl)
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Alpine APK packages
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/apk
+          key: alpine-edge-apk-x86_64-${{ hashFiles('.github/scripts/ci-alpine-musl.sh') }}
+          restore-keys: |
+            alpine-edge-apk-x86_64-
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            .ci-cache/cargo-home/registry/index
+            .ci-cache/cargo-home/registry/cache
+            .ci-cache/cargo-home/git/db
+            .ci-cache/target
+          key: alpine-musl-cargo-x86_64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            alpine-musl-cargo-x86_64-
+
+      - name: Build and test in Alpine (musl)
+        run: |
+          mkdir -p .ci-cache/apk .ci-cache/cargo-home .ci-cache/target
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -v "${{ github.workspace }}/.ci-cache/apk:/etc/apk/cache" \
+            -w /workspace \
+            -e HOST_UID="$(id -u)" \
+            -e HOST_GID="$(id -g)" \
+            -e CARGO_TERM_COLOR=always \
+            -e CARGO_HOME=/workspace/.ci-cache/cargo-home \
+            -e CARGO_TARGET_DIR=/workspace/.ci-cache/target \
+            -e CARGO_INCREMENTAL=0 \
+            -e RUSTFLAGS="-Dwarnings -C target-feature=-crt-static" \
+            alpine:edge sh /workspace/.github/scripts/ci-alpine-musl.sh

@@ -187,6 +187,8 @@ crash-dialog-export-title = 导出崩溃日志
 crash-dialog-heading = 游戏异常退出
 # Source: If you need help from others, please export and send the logs instead of sending a screenshot of this window.
 crash-dialog-help-notice = 如果你要向他人求助，请导出并发送日志，而不是发送此窗口的截图。
+# Source: Failed to load native libraries under musl. Make sure gcompat and system native libraries (GLFW, OpenAL, FreeType, SDL3) are installed, and that "Use System Native Libraries" and "Use System Memory Allocator" are enabled.
+crash-dialog-musl-compat-hint = 在 musl 环境下加载原生库失败。请确认已安装 gcompat 及系统原生库（GLFW、OpenAL、FreeType、SDL3），并已开启“使用系统原生库”和“使用系统内存分配器”。
 # Source: The process may have been killed by the system due to running out of memory.
 crash-dialog-sigkill-hint = 进程可能因内存不足而被系统强制终止。
 # Source: Game Crashed

@@ -94,6 +94,7 @@ crash-dialog-export-success = Crash logs exported successfully.
 crash-dialog-export-title = Export Crash Logs
 crash-dialog-heading = Game Exited Abnormally
 crash-dialog-help-notice = If you need help from others, please export and send the logs instead of sending a screenshot of this window.
+crash-dialog-musl-compat-hint = Failed to load native libraries under musl. Make sure gcompat and system native libraries (GLFW, OpenAL, FreeType, SDL3) are installed, and that "Use System Native Libraries" and "Use System Memory Allocator" are enabled.
 crash-dialog-sigkill-hint = The process may have been killed by the system due to running out of memory.
 crash-dialog-window-title = Game Crashed
 crash-exit-code = Exit code { $code }

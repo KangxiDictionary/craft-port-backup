@@ -18,8 +18,42 @@ impl Libc {
             Self::Glibc
         }
     }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Glibc => "glibc",
+            Self::Musl => "musl",
+        }
+    }
+
+    pub fn is_musl(self) -> bool {
+        matches!(self, Libc::Musl)
+    }
 }
 
 pub fn is_flatpak() -> bool {
     Path::new("/.flatpak-info").exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_libc_as_str_and_is_musl() {
+        assert_eq!(Libc::Glibc.as_str(), "glibc");
+        assert_eq!(Libc::Musl.as_str(), "musl");
+        assert!(!Libc::Glibc.is_musl());
+        assert!(Libc::Musl.is_musl());
+    }
+
+    #[test]
+    fn test_libc_current_matches_target_env() {
+        let expected = if cfg!(target_env = "musl") {
+            Libc::Musl
+        } else {
+            Libc::Glibc
+        };
+        assert_eq!(Libc::current(), expected);
+        assert_eq!(Libc::current().is_musl(), cfg!(target_env = "musl"));
+    }
 }
