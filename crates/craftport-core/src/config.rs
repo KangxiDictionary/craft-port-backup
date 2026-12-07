@@ -4,7 +4,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use craftport_common::{
@@ -29,8 +29,12 @@ pub struct LauncherConfig {
     pub min_memory_mb: u32,
     /// Maximum JVM memory allocation in megabytes (MB).
     pub max_memory_mb: u32,
-    /// Default java
-    pub default_java: Option<JavaInstallation>,
+    /// Default Java executable path, resolved against `java_list`.
+    #[serde(
+        default,
+        deserialize_with = "crate::java::deserialize_optional_java_path"
+    )]
+    pub default_java: Option<PathBuf>,
     /// Discovered or configured Java installations.
     pub java_list: Vec<JavaInstallation>,
     /// Maximum number of concurrent file downloads.
@@ -174,16 +178,11 @@ impl LauncherConfig {
 
         let mut changed = false;
 
-        if let Some(default_java) = &self.default_java {
-            if !default_java.path.is_file() {
-                self.default_java = None;
-                changed = true;
-            } else if let Some(updated) = java_list.iter().find(|j| j.path == default_java.path)
-                && updated != default_java
-            {
-                self.default_java = Some(updated.clone());
-                changed = true;
-            }
+        if let Some(default_java) = &self.default_java
+            && !java_list.iter().any(|j| j.path == *default_java)
+        {
+            self.default_java = None;
+            changed = true;
         }
 
         if self.java_list != java_list {
@@ -223,12 +222,20 @@ impl LauncherConfig {
         self.java_list.retain(|j| j.path != path);
         let mut changed = self.java_list.len() != old_len;
 
-        if self.default_java.as_ref().is_some_and(|j| j.path == path) {
+        if self.default_java.as_deref() == Some(path) {
             self.default_java = None;
             changed = true;
         }
 
         changed
+    }
+
+    pub fn find_java(&self, path: &Path) -> Option<&JavaInstallation> {
+        self.java_list.iter().find(|j| j.path == path)
+    }
+
+    pub fn default_java(&self) -> Option<&JavaInstallation> {
+        self.default_java.as_deref().and_then(|p| self.find_java(p))
     }
 }
 
@@ -285,7 +292,7 @@ mod tests {
                 let config = LauncherConfig {
                     min_memory_mb: 2048,
                     max_memory_mb: 8192,
-                    default_java: Some(java.clone()),
+                    default_java: Some(java.path.clone()),
                     java_list: vec![java.clone()],
                     max_concurrent_downloads: 8,
                     close_launcher_on_launch: true,
@@ -303,6 +310,7 @@ mod tests {
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");
+                assert!(toml_str.contains("default_java = \"/usr/bin/java\""));
                 let deserialized: LauncherConfig =
                     toml::from_str(&toml_str).expect("failed to deserialize config");
                 assert_eq!(config, deserialized);
@@ -447,6 +455,79 @@ mod tests {
     }
 
     #[test]
+    fn test_legacy_default_java_table_deserialization() {
+        let legacy_toml = r#"
+            [default_java]
+            path = "/usr/lib/jvm/java-21/bin/java"
+            source = "discovered"
+
+            [default_java.info]
+            version = "21.0.2"
+            major_version = 21
+            vendor = "Eclipse Adoptium"
+            is_64bit = true
+        "#;
+
+        let config: LauncherConfig =
+            toml::from_str(legacy_toml).expect("failed to parse legacy default_java table");
+        assert_eq!(
+            config.default_java,
+            Some(PathBuf::from("/usr/lib/jvm/java-21/bin/java"))
+        );
+
+        // Re-serializing upgrades the config to the new path-only string format.
+        let serialized = toml::to_string_pretty(&config).expect("failed to serialize config");
+        assert!(serialized.contains("default_java = \"/usr/lib/jvm/java-21/bin/java\""));
+        assert!(!serialized.contains("[default_java]"));
+
+        // Minimal legacy table without optional `source`/`arch` fields still parses.
+        let minimal_legacy_toml = r#"
+            [default_java]
+            path = "/opt/jdk17/bin/java"
+        "#;
+        let minimal: LauncherConfig = toml::from_str(minimal_legacy_toml)
+            .expect("failed to parse minimal legacy default_java table");
+        assert_eq!(
+            minimal.default_java,
+            Some(PathBuf::from("/opt/jdk17/bin/java"))
+        );
+    }
+
+    #[test]
+    fn test_find_java_and_default_java_lookup() {
+        let java17 = mock_java_entry(
+            PathBuf::from("/jvm/java17/bin/java"),
+            17,
+            "17.0.12",
+            java::JavaSource::Imported,
+        );
+        let java21 = mock_java_entry(
+            PathBuf::from("/jvm/java21/bin/java"),
+            21,
+            "21.0.5",
+            java::JavaSource::Discovered,
+        );
+
+        let mut config = LauncherConfig {
+            java_list: vec![java21.clone(), java17.clone()],
+            default_java: None,
+            ..Default::default()
+        };
+
+        assert_eq!(config.find_java(&java17.path), Some(&java17));
+        assert_eq!(config.find_java(&java21.path), Some(&java21));
+        assert_eq!(config.find_java(Path::new("/jvm/missing/bin/java")), None);
+        assert_eq!(config.default_java(), None);
+
+        config.default_java = Some(java21.path.clone());
+        assert_eq!(config.default_java(), Some(&java21));
+
+        // Dangling path not present in java_list resolves to None.
+        config.default_java = Some(PathBuf::from("/jvm/dangling/bin/java"));
+        assert_eq!(config.default_java(), None);
+    }
+
+    #[test]
     fn test_search_java_preserves_existing_default_java() {
         let temp = TempDirGuard::create_in_temp("preserve_default_java")
             .expect("failed to create temp test dir");
@@ -454,7 +535,7 @@ mod tests {
         fs::write(&fake_java, b"").expect("failed to create mock java file");
 
         let mock_java = JavaInstallation {
-            path: fake_java,
+            path: fake_java.clone(),
             info: crate::java::JavaInfo {
                 version: "17.0.1".to_string(),
                 major_version: 17,
@@ -462,32 +543,23 @@ mod tests {
                 is_64bit: true,
                 arch: None,
             },
-            source: java::JavaSource::Discovered,
+            source: java::JavaSource::Imported,
         };
         let mut config = LauncherConfig {
-            default_java: Some(mock_java.clone()),
+            java_list: vec![mock_java.clone()],
+            default_java: Some(fake_java.clone()),
             ..Default::default()
         };
 
         config.search_java(None);
-        assert_eq!(config.default_java, Some(mock_java));
+        assert_eq!(config.default_java, Some(fake_java));
+        assert_eq!(config.default_java(), Some(&mock_java));
     }
 
     #[test]
     fn test_search_java_clears_missing_default_java() {
-        let mock_java = JavaInstallation {
-            path: PathBuf::from("/mock/nonexistent/custom/java"),
-            info: crate::java::JavaInfo {
-                version: "17.0.1".to_string(),
-                major_version: 17,
-                vendor: Some("CustomVendor".to_string()),
-                is_64bit: true,
-                arch: None,
-            },
-            source: java::JavaSource::Discovered,
-        };
         let mut config = LauncherConfig {
-            default_java: Some(mock_java),
+            default_java: Some(PathBuf::from("/mock/nonexistent/custom/java")),
             ..Default::default()
         };
 
@@ -520,34 +592,42 @@ mod tests {
             .expect("failed to create temp test dir");
         let imported_path = temp.path().join("imported_java");
         let discovered_path = temp.path().join("discovered_java");
+        let orphan_existing_path = temp.path().join("orphan_existing_java");
         fs::write(&imported_path, b"").expect("create imported java file");
         fs::write(&discovered_path, b"").expect("create discovered java file");
+        fs::write(&orphan_existing_path, b"").expect("create orphan java file");
 
-        let imported = mock_java_entry(imported_path, 17, "17.0.10", java::JavaSource::Imported);
+        let imported = mock_java_entry(
+            imported_path.clone(),
+            17,
+            "17.0.10",
+            java::JavaSource::Imported,
+        );
         let discovered =
             mock_java_entry(discovered_path, 21, "21.0.5", java::JavaSource::Discovered);
 
         let mut config = LauncherConfig {
             java_list: vec![imported.clone()],
-            default_java: Some(imported.clone()),
+            default_java: Some(imported_path.clone()),
             ..Default::default()
         };
 
         // First apply merges discovered Java and persists it into self.java_list.
         assert!(config.apply_discovered_java(vec![discovered.clone()]));
         assert_eq!(config.java_list, vec![discovered.clone(), imported.clone()]);
-        assert_eq!(config.default_java, Some(imported.clone()));
+        assert_eq!(config.default_java, Some(imported_path));
+        assert_eq!(config.default_java(), Some(&imported));
 
         // Re-applying identical discovered list reports no change.
         assert!(!config.apply_discovered_java(vec![discovered.clone()]));
 
         // Missing default_java is cleared and reported as a change.
-        config.default_java = Some(mock_java_entry(
-            temp.path().join("deleted_java"),
-            8,
-            "1.8.0_402",
-            java::JavaSource::Discovered,
-        ));
+        config.default_java = Some(temp.path().join("deleted_java"));
+        assert!(config.apply_discovered_java(vec![discovered.clone()]));
+        assert_eq!(config.default_java, None);
+
+        // Existing file that is not present in merged java_list is also cleared.
+        config.default_java = Some(orphan_existing_path);
         assert!(config.apply_discovered_java(vec![discovered]));
         assert_eq!(config.default_java, None);
     }
@@ -567,17 +647,23 @@ mod tests {
             "21.0.2",
             java::JavaSource::Discovered,
         );
-        let mut refreshed = mock_java_entry(java_path, 21, "21.0.2", java::JavaSource::Discovered);
+        let mut refreshed = mock_java_entry(
+            java_path.clone(),
+            21,
+            "21.0.2",
+            java::JavaSource::Discovered,
+        );
         refreshed.info.arch = Some(Arch::Aarch64);
 
         let mut config = LauncherConfig {
-            java_list: vec![old_default.clone()],
-            default_java: Some(old_default),
+            java_list: vec![old_default],
+            default_java: Some(java_path.clone()),
             ..Default::default()
         };
 
         assert!(config.apply_discovered_java(vec![refreshed.clone()]));
-        assert_eq!(config.default_java, Some(refreshed.clone()));
+        assert_eq!(config.default_java, Some(java_path));
+        assert_eq!(config.default_java(), Some(&refreshed));
         assert_eq!(config.java_list, vec![refreshed.clone()]);
 
         // Applying the same refreshed discovery again reports no change.
@@ -629,23 +715,18 @@ mod tests {
             "21.0.5",
             java::JavaSource::Managed,
         );
-        let orphan_default = mock_java_entry(
-            PathBuf::from("/jvm/orphan/bin/java"),
-            8,
-            "1.8.0_402",
-            java::JavaSource::Imported,
-        );
+        let orphan_default_path = PathBuf::from("/jvm/orphan/bin/java");
 
         let mut config = LauncherConfig {
             java_list: vec![java21.clone(), java17.clone()],
-            default_java: Some(java21.clone()),
+            default_java: Some(java21.path.clone()),
             ..Default::default()
         };
 
         // Removing a non-default entry preserves default_java and remaining list entries.
         assert!(config.remove_java(&java17.path));
         assert_eq!(config.java_list, vec![java21.clone()]);
-        assert_eq!(config.default_java, Some(java21.clone()));
+        assert_eq!(config.default_java, Some(java21.path.clone()));
 
         // Removing the current default_java removes it from java_list and resets default_java.
         assert!(config.remove_java(&java21.path));
@@ -653,15 +734,15 @@ mod tests {
         assert_eq!(config.default_java, None);
 
         // Removing a path that only exists in default_java still reports a change and clears it.
-        config.default_java = Some(orphan_default.clone());
-        assert!(config.remove_java(&orphan_default.path));
+        config.default_java = Some(orphan_default_path.clone());
+        assert!(config.remove_java(&orphan_default_path));
         assert_eq!(config.default_java, None);
 
         // Removing an absent path returns false and leaves state untouched.
         config.java_list = vec![java17.clone()];
-        config.default_java = Some(java17.clone());
+        config.default_java = Some(java17.path.clone());
         assert!(!config.remove_java(Path::new("/jvm/nonexistent/bin/java")));
         assert_eq!(config.java_list, vec![java17.clone()]);
-        assert_eq!(config.default_java, Some(java17));
+        assert_eq!(config.default_java, Some(java17.path));
     }
 }

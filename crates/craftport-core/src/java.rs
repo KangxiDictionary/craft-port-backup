@@ -19,6 +19,29 @@ use crate::{
     java::download::JavaProvider,
 };
 
+/// Deserializes an optional Java path while remaining backward-compatible with
+/// legacy TOML tables (`[default_java]` / `[java]`) that stored a full
+/// `JavaInstallation`.
+pub(crate) fn deserialize_optional_java_path<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<PathBuf>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum JavaPathCompat {
+        Path(PathBuf),
+        Legacy { path: PathBuf },
+    }
+
+    Ok(
+        Option::<JavaPathCompat>::deserialize(deserializer)?.map(|v| match v {
+            JavaPathCompat::Path(path) | JavaPathCompat::Legacy { path } => path,
+        }),
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ManagedJavaVersion {
     Java8 = 8,

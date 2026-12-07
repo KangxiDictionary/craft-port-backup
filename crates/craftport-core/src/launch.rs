@@ -645,20 +645,13 @@ pub fn select_java(
     );
 
     // Try to obtain it from the game-configured Java or the global Java.
-    let preferred_java = if instance.config.custom_settings {
+    let preferred_path = if instance.config.custom_settings {
         instance.config.java.as_ref()
     } else {
         global_config.default_java.as_ref()
     };
 
-    // TODO: Refactor Java storage later to only keep a single info copy; handle it this way for now.
-    let preferred_java = preferred_java.map(|saved| {
-        global_config
-            .java_list
-            .iter()
-            .find(|j| j.path == saved.path)
-            .unwrap_or(saved)
-    });
+    let preferred_java = preferred_path.and_then(|path| global_config.find_java(path));
 
     let skip_java_check = instance.config.skip_java_compatibility_check;
 
@@ -1271,10 +1264,12 @@ mod tests {
         let mut instance = mock_instance("inst");
         instance.config.custom_settings = true;
         let inst_java = mock_java("/mock/instance/java", 17);
-        instance.config.java = Some(inst_java.clone());
+        let default_java = mock_java("/mock/default/java", 21);
+        instance.config.java = Some(inst_java.path.clone());
 
         let global_config = LauncherConfig {
-            default_java: Some(mock_java("/mock/default/java", 21)),
+            default_java: Some(default_java.path.clone()),
+            java_list: vec![inst_java.clone(), default_java],
             ..Default::default()
         };
 
@@ -1290,11 +1285,12 @@ mod tests {
         let mut instance = mock_instance("inst");
         instance.config.custom_settings = false;
         let inst_java = mock_java("/mock/instance/java", 17);
-        instance.config.java = Some(inst_java);
+        instance.config.java = Some(inst_java.path.clone());
 
         let default_java = mock_java("/mock/default/java", 17);
         let global_config = LauncherConfig {
-            default_java: Some(default_java.clone()),
+            default_java: Some(default_java.path.clone()),
+            java_list: vec![inst_java, default_java.clone()],
             ..Default::default()
         };
 
@@ -1310,7 +1306,8 @@ mod tests {
         let instance = mock_instance("inst");
         let default_java = mock_java("/mock/default/java", 21);
         let global_config = LauncherConfig {
-            default_java: Some(default_java.clone()),
+            default_java: Some(default_java.path.clone()),
+            java_list: vec![default_java.clone()],
             ..Default::default()
         };
 
@@ -1325,11 +1322,11 @@ mod tests {
     fn test_select_java_resolves_preferred_java_from_java_list() {
         use craftport_common::arch::Arch;
 
-        // Instance-level saved copy lacks arch, while global java_list has refreshed entry.
+        // Instance-level path resolves to refreshed java_list entry.
         let mut instance = mock_instance("inst");
         instance.config.custom_settings = true;
-        let saved_instance_java = mock_java("/mock/shared/java21", 21);
-        instance.config.java = Some(saved_instance_java);
+        let shared_path = PathBuf::from("/mock/shared/java21");
+        instance.config.java = Some(shared_path.clone());
 
         let mut refreshed_java = mock_java("/mock/shared/java21", 21);
         refreshed_java.info.arch = Some(Arch::Aarch64);
@@ -1344,11 +1341,10 @@ mod tests {
             select_java(&instance, &global_config, &metadata).expect("should select refreshed");
         assert_eq!(selected, JavaSelection::Matched(refreshed_java.clone()));
 
-        // Global default_java saved copy also resolves to refreshed java_list entry.
+        // Global default_java path also resolves to refreshed java_list entry.
         let default_instance = mock_instance("inst-default");
-        let saved_default_java = mock_java("/mock/shared/java21", 21);
         let global_with_default = LauncherConfig {
-            default_java: Some(saved_default_java),
+            default_java: Some(shared_path),
             java_list: vec![refreshed_java.clone()],
             ..Default::default()
         };
@@ -1356,31 +1352,28 @@ mod tests {
             .expect("should select refreshed default");
         assert_eq!(selected_default, JavaSelection::Matched(refreshed_java));
 
-        // Falls back to saved copy when java_list has no matching path.
-        let saved_only = mock_java("/mock/unlisted/java21", 21);
+        // Falls back to matching from java_list when preferred path is unlisted.
+        let listed_java21 = mock_java("/mock/other/java21", 21);
         let global_without_match = LauncherConfig {
-            default_java: Some(saved_only.clone()),
-            java_list: vec![mock_java("/mock/other/java17", 17)],
+            default_java: Some(PathBuf::from("/mock/unlisted/java21")),
+            java_list: vec![mock_java("/mock/other/java17", 17), listed_java21.clone()],
             ..Default::default()
         };
         let selected_fallback = select_java(&default_instance, &global_without_match, &metadata)
-            .expect("should keep saved copy when unlisted");
-        assert_eq!(selected_fallback, JavaSelection::Matched(saved_only));
+            .expect("should fall back to matching java_list entry when preferred path is unlisted");
+        assert_eq!(selected_fallback, JavaSelection::Matched(listed_java21));
     }
 
     #[test]
     fn test_select_java_exact_match_fallback() {
         let instance = mock_instance("inst");
+        let java8 = mock_java("/mock/discovered/java8", 8);
         let java17 = mock_java("/mock/discovered/java17", 17);
         let java21 = mock_java("/mock/discovered/java21", 21);
         let global_config = LauncherConfig {
             // default_java is incompatible (Java 8 < 17)
-            default_java: Some(mock_java("/mock/default/java8", 8)),
-            java_list: vec![
-                mock_java("/mock/discovered/java8", 8),
-                java17.clone(),
-                java21,
-            ],
+            default_java: Some(java8.path.clone()),
+            java_list: vec![java8, java17.clone(), java21],
             ..Default::default()
         };
 
@@ -1520,11 +1513,12 @@ mod tests {
         custom_instance.config.custom_settings = true;
         custom_instance.config.skip_java_compatibility_check = true;
         let inst_java8 = mock_java("/mock/instance/java8", 8);
-        custom_instance.config.java = Some(inst_java8.clone());
+        let default_java21 = mock_java("/mock/default/java21", 21);
+        custom_instance.config.java = Some(inst_java8.path.clone());
 
         let global_config = LauncherConfig {
-            default_java: Some(mock_java("/mock/default/java21", 21)),
-            java_list: vec![mock_java("/mock/discovered/java21", 21)],
+            default_java: Some(default_java21.path.clone()),
+            java_list: vec![inst_java8.clone(), default_java21],
             ..Default::default()
         };
 
@@ -1538,8 +1532,11 @@ mod tests {
         global_instance.config.skip_java_compatibility_check = true;
         let default_java11 = mock_java("/mock/default/java11", 11);
         let global_with_old_default = LauncherConfig {
-            default_java: Some(default_java11.clone()),
-            java_list: vec![mock_java("/mock/discovered/java21", 21)],
+            default_java: Some(default_java11.path.clone()),
+            java_list: vec![
+                default_java11.clone(),
+                mock_java("/mock/discovered/java21", 21),
+            ],
             ..Default::default()
         };
 

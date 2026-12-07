@@ -610,25 +610,24 @@ impl SimpleComponent for SettingsPage {
                 self.update_field(val, |c| &mut c.close_launcher_on_launch, &sender);
             }
             SettingsInput::SelectDefaultJava(path) => {
-                let selected = {
-                    let cfg = self.config.read();
-                    let selected = match path {
-                        None => None,
-                        Some(ref p) => match cfg.java_list.iter().find(|j| j.path == *p).cloned() {
-                            Some(java) => Some(java),
-                            None => return,
-                        },
-                    };
-                    if cfg.default_java == selected {
-                        return;
-                    }
-                    selected
-                };
+                let mut cfg = self.config.write();
 
-                self.config.write().default_java = selected.clone();
+                if let Some(p) = path.as_deref()
+                    && cfg.find_java(p).is_none()
+                {
+                    return;
+                }
+
+                if cfg.default_java == path {
+                    return;
+                }
+
+                cfg.default_java = path.clone();
+                drop(cfg);
+
                 self.save_config(&sender);
                 self.java_selector
-                    .emit(JavaSelectorInput::UpdateSelected(selected));
+                    .emit(JavaSelectorInput::UpdateSelected(path));
             }
             SettingsInput::ScanJava => {
                 let runtimes_dir = self.dirs.runtimes_dir();
@@ -940,22 +939,20 @@ mod tests {
 
         let mut cfg = LauncherConfig {
             java_list: vec![java1.clone(), java2.clone()],
-            default_java: Some(java1.clone()),
+            default_java: Some(java1.path.clone()),
             ..Default::default()
         };
 
         let select_by_path = |cfg: &mut LauncherConfig, path: Option<PathBuf>| -> bool {
-            let selected = match path {
-                None => None,
-                Some(ref p) => match cfg.java_list.iter().find(|j| j.path == *p).cloned() {
-                    Some(java) => Some(java),
-                    None => return false,
-                },
-            };
-            if cfg.default_java == selected {
+            if let Some(p) = path.as_deref()
+                && cfg.find_java(p).is_none()
+            {
                 return false;
             }
-            cfg.default_java = selected;
+            if cfg.default_java == path {
+                return false;
+            }
+            cfg.default_java = path;
             true
         };
 
@@ -967,16 +964,17 @@ mod tests {
         assert!(!select_by_path(&mut cfg, None));
         assert_eq!(cfg.default_java, None);
 
-        // Selecting a listed path updates default_java to the matching entry.
+        // Selecting a listed path updates default_java to that path.
         assert!(select_by_path(&mut cfg, Some(java2.path.clone())));
-        assert_eq!(cfg.default_java, Some(java2.clone()));
+        assert_eq!(cfg.default_java, Some(java2.path.clone()));
+        assert_eq!(cfg.default_java(), Some(&java2));
 
         // Selecting an unlisted path ignores the change and preserves default_java.
         assert!(!select_by_path(
             &mut cfg,
             Some(PathBuf::from("/path/unknown"))
         ));
-        assert_eq!(cfg.default_java, Some(java2));
+        assert_eq!(cfg.default_java, Some(java2.path));
     }
 
     #[test]

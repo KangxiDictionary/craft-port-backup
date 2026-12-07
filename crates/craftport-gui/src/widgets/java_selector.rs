@@ -19,11 +19,11 @@ pub struct JavaSelectorInit {
 pub enum JavaSelectorInput {
     Sync {
         java_list: Vec<JavaInstallation>,
-        selected: Option<JavaInstallation>,
+        selected: Option<PathBuf>,
         language: Language,
     },
     /// Only updates the subtitle; requires Sync to update the selected state.
-    UpdateSelected(Option<JavaInstallation>),
+    UpdateSelected(Option<PathBuf>),
     SetExpanded(bool),
 }
 
@@ -44,13 +44,17 @@ pub struct JavaSelectorRow {
     expander: adw::ExpanderRow,
     rows: Vec<adw::ActionRow>,
     snapshot: Option<JavaRowsSnapshot>,
-    selected: Option<JavaInstallation>,
     allow_remove: bool,
 }
 
 impl JavaSelectorRow {
     fn summary(&self) -> String {
-        match &self.selected {
+        let selected = self.snapshot.as_ref().and_then(|snap| {
+            let path = snap.selected_path.as_deref()?;
+            snap.java_list.iter().find(|j| j.path == path)
+        });
+
+        match selected {
             None => t!("settings-java-auto-detect", "Auto-detect (Recommended)"),
             Some(j) => {
                 let vendor = j.info.vendor.as_deref().unwrap_or("Java");
@@ -62,13 +66,13 @@ impl JavaSelectorRow {
     fn rebuild_rows(
         &mut self,
         java_list: Vec<JavaInstallation>,
-        selected: Option<JavaInstallation>,
+        selected: Option<PathBuf>,
         language: Language,
         sender: &ComponentSender<Self>,
     ) {
-        let valid_selected = selected.filter(|def| java_list.iter().any(|j| j.path == def.path));
+        let selected_path = selected.filter(|p| java_list.iter().any(|j| j.path == *p));
         let snapshot = JavaRowsSnapshot {
-            selected_path: valid_selected.as_ref().map(|j| j.path.clone()),
+            selected_path,
             java_list,
             language,
         };
@@ -76,8 +80,6 @@ impl JavaSelectorRow {
         if self.snapshot.as_ref() == Some(&snapshot) {
             return;
         }
-
-        self.selected = valid_selected;
 
         for row in self.rows.drain(..) {
             self.expander.remove(&row);
@@ -202,7 +204,6 @@ impl SimpleComponent for JavaSelectorRow {
             expander: root.clone(),
             rows: Vec::new(),
             snapshot: None,
-            selected: None,
             allow_remove: init.allow_remove,
         };
 
@@ -222,9 +223,9 @@ impl SimpleComponent for JavaSelectorRow {
 
             JavaSelectorInput::UpdateSelected(selected) => {
                 if let Some(snap) = &mut self.snapshot {
-                    snap.selected_path = selected.as_ref().map(|j| j.path.clone());
+                    snap.selected_path =
+                        selected.filter(|p| snap.java_list.iter().any(|j| j.path == *p));
                 }
-                self.selected = selected;
             }
             JavaSelectorInput::SetExpanded(expanded) => {
                 self.expander.set_expanded(expanded);

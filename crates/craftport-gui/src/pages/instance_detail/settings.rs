@@ -8,7 +8,6 @@ use craftport_common::platform::is_flatpak;
 use craftport_common::string::{
     format_env_vars, format_shell_args, parse_env_vars, parse_shell_args,
 };
-use craftport_core::java::JavaInstallation;
 use craftport_core::manager::InstanceManager;
 use craftport_core::{InstanceConfig, LauncherConfig};
 
@@ -90,7 +89,7 @@ impl InstanceSettings {
         }
     }
 
-    fn effective_java(&self) -> Option<JavaInstallation> {
+    fn effective_java(&self) -> Option<PathBuf> {
         let instance_java = self.current.as_deref().and_then(|id| {
             let instances = self.instances.read();
             let ins = instances.instance(id)?;
@@ -779,27 +778,20 @@ impl SimpleComponent for InstanceSettings {
                 let Some(current) = self.current.as_deref() else {
                     return;
                 };
-                let selected = match path {
-                    None => None,
-                    Some(ref p) => match self
-                        .config
-                        .read()
-                        .java_list
-                        .iter()
-                        .find(|j| j.path == *p)
-                        .cloned()
-                    {
-                        Some(java) => Some(java),
-                        None => return,
-                    },
-                };
+
+                if let Some(p) = path.as_deref()
+                    && self.config.read().find_java(p).is_none()
+                {
+                    return;
+                }
+
                 let changed = {
                     let mut instances = self.instances.write();
                     if let Some(ins) = instances.instance_mut(current) {
-                        if ins.config.java == selected {
+                        if ins.config.java == path {
                             false
                         } else {
-                            ins.config.java = selected.clone();
+                            ins.config.java = path.clone();
                             true
                         }
                     } else {
@@ -808,7 +800,7 @@ impl SimpleComponent for InstanceSettings {
                 };
                 if changed {
                     self.java_selector
-                        .emit(JavaSelectorInput::UpdateSelected(selected));
+                        .emit(JavaSelectorInput::UpdateSelected(path));
                     self.save_config(&sender);
                 }
             }

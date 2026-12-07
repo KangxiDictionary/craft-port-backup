@@ -9,7 +9,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use crate::{CoreError, LauncherDirs, Result, java::JavaInstallation};
+use crate::{CoreError, LauncherDirs, Result};
 use craftport_common::Language;
 use craftport_minecraft::{
     AssetIndex, DownloadSource, ProjectType, VERSION_MANIFEST_URL, VersionEntry, VersionManifest,
@@ -73,9 +73,12 @@ pub struct InstanceConfig {
     /// Version of the mod loader; None if vanilla
     #[serde(default)]
     pub mod_loader_version: Option<String>,
-    /// Instance-level Java; falls back to the global configuration if absent
-    #[serde(default)]
-    pub java: Option<JavaInstallation>,
+    /// Instance-level Java executable path; falls back to the global configuration if absent.
+    #[serde(
+        default,
+        deserialize_with = "crate::java::deserialize_optional_java_path"
+    )]
+    pub java: Option<PathBuf>,
     /// Instance-level minimum memory; falls back to the global configuration if absent
     #[serde(default)]
     pub min_memory_mb: Option<u32>,
@@ -844,6 +847,61 @@ mod tests {
 
         let err = InstanceConfig::new("../invalid", "Invalid", "1.21");
         assert!(matches!(err, Err(CoreError::InvalidInstanceId { .. })));
+    }
+
+    #[test]
+    fn test_instance_config_java_path_toml_serde_and_legacy_compat() {
+        // New path-only format roundtrips as a string.
+        let mut config = InstanceConfig::new("java-inst", "Java Instance", "1.21.4")
+            .expect("should create config");
+        config.java = Some(PathBuf::from("/usr/lib/jvm/java-21/bin/java"));
+
+        let serialized = toml::to_string_pretty(&config).expect("should serialize config");
+        assert!(serialized.contains("java = \"/usr/lib/jvm/java-21/bin/java\""));
+        assert!(!serialized.contains("[java]"));
+
+        let deserialized: InstanceConfig =
+            toml::from_str(&serialized).expect("should deserialize config");
+        assert_eq!(
+            deserialized.java,
+            Some(PathBuf::from("/usr/lib/jvm/java-21/bin/java"))
+        );
+
+        // Missing `java` field defaults to None.
+        let without_java = r#"
+id = "no-java-inst"
+name = "No Java"
+game_version = "1.21.4"
+"#;
+        let parsed_none: InstanceConfig =
+            toml::from_str(without_java).expect("config without java should parse");
+        assert_eq!(parsed_none.java, None);
+
+        // Legacy `[java]` table with full JavaInstallation fields extracts only `path`.
+        let legacy_toml = r#"
+id = "legacy-java-inst"
+name = "Legacy Java"
+game_version = "1.21.4"
+custom_settings = true
+
+[java]
+path = "/opt/jdk21/bin/java"
+source = "imported"
+
+[java.info]
+version = "21.0.5"
+major_version = 21
+vendor = "Eclipse Adoptium"
+is_64bit = true
+"#;
+        let legacy: InstanceConfig =
+            toml::from_str(legacy_toml).expect("legacy java table should parse");
+        assert_eq!(legacy.java, Some(PathBuf::from("/opt/jdk21/bin/java")));
+
+        // Re-serializing upgrades legacy table to the string path format.
+        let upgraded = toml::to_string_pretty(&legacy).expect("should serialize upgraded config");
+        assert!(upgraded.contains("java = \"/opt/jdk21/bin/java\""));
+        assert!(!upgraded.contains("[java]"));
     }
 
     #[test]

@@ -917,7 +917,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::JavaRemoved(path) => {
                 self.instances.write().instances.iter_mut().for_each(|ins| {
-                    if ins.config.java.as_ref().is_some_and(|j| j.path == path) {
+                    if ins.config.java.as_deref() == Some(path.as_path()) {
                         ins.config.java = None;
                         if let Err(err) = ins.save_config() {
                             warn!(
