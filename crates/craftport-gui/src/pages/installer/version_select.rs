@@ -122,6 +122,10 @@ impl SimpleComponent for VersionSelectPage {
         #[root]
         adw::ToolbarView {
             add_top_bar = &adw::HeaderBar {
+                        set_show_start_title_buttons: false,
+                        set_show_end_title_buttons: false,
+                        set_show_back_button: false,
+
                 #[wrap(Some)]
                 set_title_widget = &adw::WindowTitle {
                     #[watch]

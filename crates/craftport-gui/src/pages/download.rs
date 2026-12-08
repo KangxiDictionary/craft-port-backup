@@ -12,12 +12,10 @@ use crate::pages::download::browser::{BrowserInit, BrowserInput, BrowserOutput, 
 use crate::pages::download::game::{GameInit, GameInput, GameOutput, GamePage};
 use crate::pages::download::java::{JavaInit, JavaOutput, JavaPage};
 use crate::t;
-use adw::prelude::*;
 use craftport_core::java::ManagedJavaVersion;
 use craftport_core::java::download::JavaProvider;
 use craftport_core::{LauncherConfig, manager::InstanceManager};
 use craftport_minecraft::{AssetItemData, ProjectHost, ProjectType, VersionEntry};
-use libadwaita::NavigationPage;
 use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent};
 
@@ -135,7 +133,6 @@ pub enum DownloadInput {
 #[derive(Debug)]
 pub enum DownloadOutput {
     ShowToast(String),
-    Back,
     SelectGameVersion(VersionEntry),
     InstallResources {
         items: Vec<AssetItemData>,
@@ -155,100 +152,33 @@ impl SimpleComponent for DownloadPage {
 
     view! {
         #[root]
-        adw::NavigationSplitView {
-            #[wrap(Some)]
-            set_sidebar = &adw::NavigationPage {
-
-                #[watch]
-                set_title: &t!("download-page-title", "Download Center"),
+        adw::ToolbarView {
+            add_top_bar = &adw::HeaderBar {
+                set_show_start_title_buttons: false,
+                set_show_end_title_buttons: false,
 
                 #[wrap(Some)]
-                set_child = &adw::ToolbarView {
-                    add_top_bar = &adw::HeaderBar {
-                        // This header only spans the sidebar, so showing the
-                        // window title here just truncates it between the
-                        // window controls and the edge of the sidebar. The page
-                        // title is shown in the content header instead.
-                        set_show_title: false,
-                    },
-                    #[wrap(Some)]
-                    set_content = &gtk::Box {
-                        set_orientation: gtk::Orientation::Vertical,
-
-                        adw::ViewSwitcherSidebar {
-                            set_vexpand: true,
-                            set_stack: Some(stack),
-                        },
-
-                        gtk::Separator {},
-
-                        // Leaving the download centre mirrors the "Download
-                        // Center" entry at the bottom of the main sidebar, and
-                        // keeps the header free of extra buttons.
-                        gtk::Button {
-                            add_css_class: "flat",
-                            set_margin_all: 6,
-                            connect_clicked[sender] => move |_| {
-                                let _ = sender.output(DownloadOutput::Back);
-                            },
-
-                            gtk::Box {
-                                set_orientation: gtk::Orientation::Horizontal,
-                                set_spacing: 12,
-                                set_margin_start: 6,
-                                set_margin_end: 6,
-                                set_margin_top: 6,
-                                set_margin_bottom: 6,
-
-                                gtk::Image {
-                                    set_icon_name: Some(PageIcon::Home.name()),
-                                },
-
-                                gtk::Label {
-                                    set_hexpand: true,
-                                    set_halign: gtk::Align::Start,
-                                    #[watch]
-                                    set_label: &t!("download-page-back-to-main", "Main Menu"),
-                                },
-
-                                gtk::Image {
-                                    set_icon_name: Some("go-next-symbolic"),
-                                    add_css_class: "dim-label",
-                                },
-                            }
-                        },
-                    },
+                set_title_widget = &adw::ViewSwitcher {
+                    set_policy: adw::ViewSwitcherPolicy::Wide,
+                    set_stack: Some(stack),
                 },
             },
 
             #[wrap(Some)]
-            set_content = &NavigationPage {
+            #[local_ref]
+            set_content = stack ->adw::ViewStack {
+                set_enable_transitions: true,
+
+                add_titled_with_icon: (model.game_page.widget(), Some(NavPage::Game.as_str()), &NavPage::Game.title(), PageIcon::Game.name()),
+                add_titled_with_icon: (model.modpack_page.widget(), Some(NavPage::Modpack.as_str()), &NavPage::Modpack.title(), PageIcon::Modpacks.name()),
+                add_titled_with_icon: (model.mod_page.widget(), Some(NavPage::Mod.as_str()), &NavPage::Mod.title(), PageIcon::Mods.name()),
+                add_titled_with_icon: (model.resource_pack_page.widget(), Some(NavPage::ResourcePack.as_str()), &NavPage::ResourcePack.title(), PageIcon::ResourcePacks.name()),
+                add_titled_with_icon: (model.shader_page.widget(), Some(NavPage::Shader.as_str()), &NavPage::Shader.title(), PageIcon::ShaderPacks.name()),
+                add_titled_with_icon: (model.java_page.widget(), Some(NavPage::Java.as_str()), &NavPage::Java.title(), PageIcon::Java.name()),
 
                 #[watch]
-                set_title: &model.current_page.title(),
-
-                #[wrap(Some)]
-                set_child = &adw::ToolbarView {
-
-                    add_top_bar = &adw::HeaderBar {},
-
-                    #[wrap(Some)]
-                    #[local_ref]
-                    set_content = stack ->adw::ViewStack {
-
-                        add_titled_with_icon: (model.game_page.widget(), Some(NavPage::Game.as_str()), &NavPage::Game.title(), PageIcon::Game.name()),
-                        add_titled_with_icon: (model.modpack_page.widget(), Some(NavPage::Modpack.as_str()), &NavPage::Modpack.title(), PageIcon::Modpacks.name()),
-                        add_titled_with_icon: (model.mod_page.widget(), Some(NavPage::Mod.as_str()), &NavPage::Mod.title(), PageIcon::Mods.name()),
-                        add_titled_with_icon: (model.resource_pack_page.widget(), Some(NavPage::ResourcePack.as_str()), &NavPage::ResourcePack.title(), PageIcon::ResourcePacks.name()),
-                        add_titled_with_icon: (model.shader_page.widget(), Some(NavPage::Shader.as_str()), &NavPage::Shader.title(), PageIcon::ShaderPacks.name()),
-                        add_titled_with_icon: (model.java_page.widget(), Some(NavPage::Java.as_str()), &NavPage::Java.title(), PageIcon::Java.name()),
-
-                        #[watch]
-                        set_visible_child_name: model.current_page.as_str(),
-                    },
-                }
-            }
-
+                set_visible_child_name: model.current_page.as_str(),
+            },
         },
     }
 
@@ -322,14 +252,12 @@ impl SimpleComponent for DownloadPage {
 
         model.stack.connect_visible_child_name_notify({
             let sender = sender.clone();
-            let split_view = root.clone();
             move |stack| {
                 if let Some(name) = stack.visible_child_name()
                     && let Ok(page) = name.parse::<NavPage>()
                 {
                     sender.input(DownloadInput::Navigate(page));
                 }
-                split_view.set_show_content(true);
             }
         });
 

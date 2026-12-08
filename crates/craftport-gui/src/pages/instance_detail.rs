@@ -9,7 +9,6 @@ use std::sync::Arc;
 use adw::prelude::*;
 use craftport_core::LauncherConfig;
 use craftport_core::manager::InstanceManager;
-use libadwaita::NavigationPage;
 use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent};
 use tracing::error;
@@ -150,6 +149,7 @@ pub struct InstanceDetailInit {
 }
 
 #[relm4::component(pub)]
+#[allow(deprecated)]
 impl SimpleComponent for InstanceDetail {
     type Init = InstanceDetailInit;
     type Input = InstanceDetailInput;
@@ -157,98 +157,37 @@ impl SimpleComponent for InstanceDetail {
 
     view! {
         #[root]
-        adw::NavigationSplitView {
-            #[wrap(Some)]
-            set_sidebar = &adw::NavigationPage {
-
-                #[watch]
-                set_title: &model.current_name(),
+        adw::ToolbarView {
+            add_top_bar = &adw::HeaderBar {
+                set_show_start_title_buttons: false,
+                set_show_end_title_buttons: false,
 
                 #[wrap(Some)]
-                set_child = &adw::ToolbarView {
-                    add_top_bar = &adw::HeaderBar {
-                        // The sidebar header is narrow; a window title would be
-                        // truncated between the window controls and the menu.
-                        set_show_title: false,
+                set_title_widget = &adw::ViewSwitcherTitle {
+                    #[watch]
+                    set_title: &model.current_name(),
+                    set_stack: Some(stack),
+                },
 
-                        pack_end = &gtk::MenuButton {
-                            set_icon_name: "folder-symbolic",
-                            #[watch]
-                            set_tooltip_text: Some(&t!("instance-detail-tooltip-open-folder", "Open Folder")),
-                            set_popover: Some(&folder_popover),
-                        },
-                    },
-                    #[wrap(Some)]
-                    set_content = &gtk::Box {
-                        set_orientation: gtk::Orientation::Vertical,
-
-                        adw::ViewSwitcherSidebar {
-                            set_vexpand: true,
-                            set_stack: Some(stack),
-                        },
-
-                        gtk::Separator {},
-
-                        gtk::Button {
-                            add_css_class: "flat",
-                            set_margin_all: 6,
-                            connect_clicked[sender] => move |_| {
-                                let _ = sender.output(InstanceDetailOutput::Back);
-                            },
-
-                            gtk::Box {
-                                set_orientation: gtk::Orientation::Horizontal,
-                                set_spacing: 12,
-                                set_margin_start: 6,
-                                set_margin_end: 6,
-                                set_margin_top: 6,
-                                set_margin_bottom: 6,
-
-                                gtk::Image {
-                                    set_icon_name: Some(PageIcon::Instances.name()),
-                                },
-
-                                gtk::Label {
-                                    set_hexpand: true,
-                                    set_halign: gtk::Align::Start,
-                                    #[watch]
-                                    set_label: &t!("instance-detail-back-to-instances", "All Instances"),
-                                },
-
-                                gtk::Image {
-                                    set_icon_name: Some("go-next-symbolic"),
-                                    add_css_class: "dim-label",
-                                },
-                            }
-                        },
-                    },
+                pack_end = &gtk::MenuButton {
+                    set_icon_name: "folder-symbolic",
+                    #[watch]
+                    set_tooltip_text: Some(&t!("instance-detail-tooltip-open-folder", "Open Folder")),
+                    set_popover: Some(&folder_popover),
                 },
             },
 
             #[wrap(Some)]
-            set_content = &NavigationPage {
+            #[local_ref]
+            set_content = stack ->adw::ViewStack {
+                set_enable_transitions: true,
+
+                add_titled_with_icon: (model.mods.widget(), Some(NavPage::Mods.as_str()), &NavPage::Mods.title(), PageIcon::Mods.name()),
+                add_titled_with_icon: (model.settings.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), PageIcon::Settings.name()),
 
                 #[watch]
-                set_title: &model.current_page.title(),
-
-                #[wrap(Some)]
-                set_child = &adw::ToolbarView {
-
-                    add_top_bar = &adw::HeaderBar {},
-
-                    #[wrap(Some)]
-                    #[local_ref]
-                    set_content = stack ->adw::ViewStack {
-
-                        add_titled_with_icon: (model.settings.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), PageIcon::Settings.name()),
-                        add_titled_with_icon: (model.mods.widget(), Some(NavPage::Mods.as_str()), &NavPage::Mods.title(), PageIcon::Mods.name()),
-
-                        #[watch]
-                        set_visible_child_name: model.current_page.as_str(),
-                    },
-                }
-            }
-
+                set_visible_child_name: model.current_page.as_str(),
+            },
         },
 
         #[name = "folder_popover"]
@@ -419,14 +358,12 @@ impl SimpleComponent for InstanceDetail {
 
         model.stack.connect_visible_child_name_notify({
             let sender = sender.clone();
-            let split_view = root.clone();
             move |stack| {
                 if let Some(name) = stack.visible_child_name()
                     && let Ok(page) = name.parse::<NavPage>()
                 {
                     sender.input(InstanceDetailInput::Navigate(page));
                 }
-                split_view.set_show_content(true);
             }
         });
 

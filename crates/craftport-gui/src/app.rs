@@ -66,10 +66,11 @@ pub enum AppView {
     Updates,
 }
 impl AppView {
-    fn as_str(self) -> &'static str {
+    /// Tag of the navigation page for this view.
+    const fn tag(self) -> &'static str {
         match self {
             Self::Main => "main",
-            Self::InstanceDetail => "instance-detail",
+            Self::InstanceDetail => "instance",
             Self::Download => "download",
             Self::Installer => "installer",
             Self::Updates => "updates",
@@ -126,8 +127,12 @@ impl FromStr for NavPage {
 
 pub struct AppModel {
     current_page: NavPage,
-    current_view: AppView,
-    installer_return_to: AppView,
+    /// Navigation stack of the window: one sidebar, everything else pushed.
+    nav_view: adw::NavigationView,
+    instance_page: adw::NavigationPage,
+    download_view: adw::NavigationPage,
+    installer_view: adw::NavigationPage,
+    updates_view: adw::NavigationPage,
     /// Used to pop up hint messages or errors below.
     toast_overlay: adw::ToastOverlay,
     home_page: Controller<HomePage>,
@@ -161,6 +166,29 @@ pub struct AppModel {
 }
 
 impl AppModel {
+    /// Whether a navigation page is currently visible.
+    fn shows(&self, page: AppView) -> bool {
+        self.nav_view.visible_page_tag().as_deref() == Some(page.tag())
+    }
+
+    /// Push a page, or return to it when it is already visible.
+    fn open_page(&mut self, page: AppView) {
+        if self.shows(page) {
+            return;
+        }
+
+        if matches!(page, AppView::Main) {
+            self.nav_view.pop_to_tag(page.tag());
+        } else {
+            self.nav_view.push_by_tag(page.tag());
+        }
+    }
+
+    /// Pop the current page (header bar back button behaviour).
+    fn back(&mut self) {
+        self.nav_view.pop();
+    }
+
     fn install_context(&self) -> InstallContext {
         InstallContext {
             mgr: Arc::clone(&self.instances),
@@ -295,11 +323,14 @@ impl SimpleComponent for AppModel {
            #[local_ref]
             toast_overlay -> adw::ToastOverlay {
 
-                gtk::Stack  {
-                    set_transition_type: gtk::StackTransitionType::Crossfade,
-                    set_transition_duration: 150,
-                    #[name = "split_view"]
-                    add_named[Some(AppView::Main.as_str())] = &adw::NavigationSplitView {
+                #[name = "nav_view"]
+                adw::NavigationView {
+                    // Root page: the persistent sidebar + content split view.
+                    adw::NavigationPage {
+                        set_tag: Some("main"),
+                        set_title: "Craft Port",
+                        #[wrap(Some)]
+                        set_child = &adw::NavigationSplitView {
                         #[wrap(Some)]
                         set_sidebar = &adw::NavigationPage {
 
@@ -397,15 +428,8 @@ impl SimpleComponent for AppModel {
                             }
                         }
 
+                    }
                     },
-
-                    add_named[Some(AppView::InstanceDetail.as_str())] = model.instance_detail.widget(),
-                    add_named[Some(AppView::Download.as_str())] = model.download_page.widget(),
-                    add_named[Some(AppView::Installer.as_str())] = model.installer_page.widget(),
-                    add_named[Some(AppView::Updates.as_str())] = model.update_page.widget(),
-
-                    #[watch]
-                    set_visible_child_name: model.current_view.as_str(),
                 },
             },
         },
@@ -634,7 +658,6 @@ impl SimpleComponent for AppModel {
                 icon_cache,
             })
             .forward(sender.input_sender(), |msg| match msg {
-                DownloadOutput::Back => AppMsg::CloseDownload,
                 DownloadOutput::SelectGameVersion(entry) => AppMsg::OpenVanillaInstaller(entry),
                 DownloadOutput::ShowToast(m) => AppMsg::ShowToast(m),
                 DownloadOutput::InstallResources { items, instance } => {
@@ -686,10 +709,25 @@ impl SimpleComponent for AppModel {
         Self::populate_primary_menu(&primary_menu);
 
         let toast_overlay = adw::ToastOverlay::new();
-        let model = AppModel {
+        let instance_page = adw::NavigationPage::new(instance_detail.widget(), "");
+        instance_page.set_tag(Some(AppView::InstanceDetail.tag()));
+
+        let download_view = adw::NavigationPage::new(download_page.widget(), "");
+        download_view.set_tag(Some(AppView::Download.tag()));
+
+        let installer_view = adw::NavigationPage::new(installer_page.widget(), "");
+        installer_view.set_tag(Some(AppView::Installer.tag()));
+
+        let updates_view = adw::NavigationPage::new(update_page.widget(), "");
+        updates_view.set_tag(Some(AppView::Updates.tag()));
+
+        let mut model = AppModel {
             current_page: NavPage::Home,
-            current_view: AppView::Main,
-            installer_return_to: AppView::Main,
+            nav_view: adw::NavigationView::new(),
+            instance_page,
+            download_view,
+            installer_view,
+            updates_view,
             toast_overlay,
             home_page,
             instances_page,
@@ -717,16 +755,25 @@ impl SimpleComponent for AppModel {
         let stack = &model.stack;
         let widgets = view_output!();
 
+        model.nav_view = widgets.nav_view.clone();
+
+        for page in [
+            &model.instance_page,
+            &model.download_view,
+            &model.installer_view,
+            &model.updates_view,
+        ] {
+            model.nav_view.add(page);
+        }
+
         model.stack.connect_visible_child_name_notify({
             let sender = sender.clone();
-            let split_view = widgets.split_view.clone();
             move |stack| {
                 if let Some(name) = stack.visible_child_name()
                     && let Ok(page) = name.parse::<NavPage>()
                 {
                     sender.input(AppMsg::Navigate(page));
                 }
-                split_view.set_show_content(true);
             }
         });
 
@@ -810,16 +857,16 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenInstanceDetail(id) => {
                 self.instance_detail
                     .emit(InstanceDetailInput::SetCurrentInstance(id));
-                self.current_view = AppView::InstanceDetail;
+                self.open_page(AppView::InstanceDetail);
             }
-            AppMsg::CloseInstanceDetail => self.current_view = AppView::Main,
+            AppMsg::CloseInstanceDetail => self.open_page(AppView::Main),
             AppMsg::OpenDownload => {
-                self.current_view = AppView::Download;
+                self.open_page(AppView::Download);
                 self.download_page.emit(DownloadInput::BindInstance(None));
                 self.download_page.emit(DownloadInput::Activate);
             }
             AppMsg::OpenGameDownload => {
-                self.current_view = AppView::Download;
+                self.open_page(AppView::Download);
                 self.download_page.emit(DownloadInput::BindInstance(None));
                 self.download_page.emit(DownloadInput::Navigate(
                     crate::pages::download::NavPage::Game,
@@ -827,11 +874,11 @@ impl SimpleComponent for AppModel {
                 self.download_page.emit(DownloadInput::Activate);
             }
             AppMsg::OpenUpdates(instance_id) => {
-                self.current_view = AppView::Updates;
+                self.open_page(AppView::Updates);
                 self.update_page.emit(UpdateInput::Open(instance_id));
             }
             AppMsg::CloseUpdates => {
-                self.current_view = AppView::InstanceDetail;
+                self.open_page(AppView::InstanceDetail);
             }
             AppMsg::OpenDownloadForInstance(instance_id) => {
                 let instance = self.instances.read().instance(&instance_id).cloned();
@@ -853,7 +900,7 @@ impl SimpleComponent for AppModel {
                         .map(str::to_string),
                 });
 
-                self.current_view = AppView::Download;
+                self.open_page(AppView::Download);
                 self.download_page
                     .emit(DownloadInput::BindInstance(binding));
                 self.download_page
@@ -864,23 +911,21 @@ impl SimpleComponent for AppModel {
                 self.download_page.emit(DownloadInput::Activate);
             }
 
-            AppMsg::CloseDownload => self.current_view = AppView::Main,
-            AppMsg::CloseInstaller => self.current_view = self.installer_return_to,
+            AppMsg::CloseDownload => self.open_page(AppView::Main),
+            AppMsg::CloseInstaller => self.back(),
             AppMsg::InstanceCreated(instance, entry) => {
                 spawn_install(&self.tasks, *instance, entry, self.install_context());
                 self.current_page = NavPage::Tasks;
-                self.current_view = AppView::Main;
+                self.open_page(AppView::Main);
             }
             AppMsg::OpenVanillaInstaller(entry) => {
-                self.installer_return_to = self.current_view;
                 self.installer_page.emit(InstallerInput::OpenVanilla(entry));
-                self.current_view = AppView::Installer
+                self.open_page(AppView::Installer);
             }
             AppMsg::OpenResourceReview { items, instance } => {
-                self.installer_return_to = self.current_view;
                 self.installer_page
                     .emit(InstallerInput::OpenReview { items, instance });
-                self.current_view = AppView::Installer;
+                self.open_page(AppView::Installer);
             }
             AppMsg::ResourceInstall { items, target } => {
                 spawn_resource_install(
@@ -891,7 +936,7 @@ impl SimpleComponent for AppModel {
                     sender.input_sender().clone(),
                 );
                 self.current_page = NavPage::Tasks;
-                self.current_view = AppView::Main;
+                self.open_page(AppView::Main);
             }
             AppMsg::ResourcesChanged(instance_id) => {
                 self.instance_detail
@@ -906,7 +951,7 @@ impl SimpleComponent for AppModel {
                     sender.input_sender().clone(),
                 );
                 self.current_page = NavPage::Tasks;
-                self.current_view = AppView::Main;
+                self.open_page(AppView::Main);
             }
             AppMsg::ImportLocalModpack(path) => {
                 let is_modpack = path
@@ -934,15 +979,10 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::LocalModpackParsed { path, result } => match result {
                 Ok(manifest) => {
-                    // Avoid overwriting the return target if the user drops another pack while already on Installer.
-                    if self.current_view != AppView::Installer {
-                        self.installer_return_to = self.current_view;
-                    }
-
                     self.installer_page
                         .emit(InstallerInput::OpenLocalModpack { path, manifest });
 
-                    self.current_view = AppView::Installer;
+                    self.open_page(AppView::Installer);
                 }
                 Err(err) => {
                     sender.input(AppMsg::ShowToast(err));
@@ -955,16 +995,12 @@ impl SimpleComponent for AppModel {
                 // When triggered in the background upon installation completion,
                 // show a toast instead of forcefully switching views
                 // if the user is configuring other items in the Installer.
-                if !launch_after && self.current_view == AppView::Installer {
+                if !launch_after && self.shows(AppView::Installer) {
                     sender.input(AppMsg::ShowToast(t!(
                         "app-manual-downloads-required-toast",
                         "Some modpack files require manual download before launching"
                     )));
                     return;
-                }
-
-                if self.current_view != AppView::Installer {
-                    self.installer_return_to = self.current_view;
                 }
 
                 self.installer_page
@@ -973,10 +1009,10 @@ impl SimpleComponent for AppModel {
                         launch_after,
                     });
 
-                self.current_view = AppView::Installer;
+                self.open_page(AppView::Installer);
             }
             AppMsg::LaunchBypass(id) => {
-                self.current_view = AppView::Main;
+                self.open_page(AppView::Main);
                 self.current_page = NavPage::Home;
                 self.home_page.emit(HomeInput::LaunchBypass(id));
             }
@@ -997,11 +1033,11 @@ impl SimpleComponent for AppModel {
                     sender.input_sender().clone(),
                 );
                 self.current_page = NavPage::Tasks;
-                self.current_view = AppView::Main;
+                self.open_page(AppView::Main);
             }
             AppMsg::OpenJavaDownload => {
                 self.download_page.emit(DownloadInput::OpenJava);
-                self.current_view = AppView::Download;
+                self.open_page(AppView::Download);
             }
             AppMsg::JavaRemoved(path) => {
                 self.instances.write().instances.iter_mut().for_each(|ins| {
@@ -1065,13 +1101,14 @@ mod tests {
 
         let cases = [
             (AppView::Main, "main"),
-            (AppView::InstanceDetail, "instance-detail"),
+            (AppView::InstanceDetail, "instance"),
             (AppView::Download, "download"),
             (AppView::Installer, "installer"),
+            (AppView::Updates, "updates"),
         ];
 
         for (view, expected_str) in cases {
-            assert_eq!(view.as_str(), expected_str);
+            assert_eq!(view.tag(), expected_str);
         }
     }
 

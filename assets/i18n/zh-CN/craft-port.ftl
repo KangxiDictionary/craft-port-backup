@@ -311,10 +311,6 @@ download-navigation-page-modpack = 整合包
 download-navigation-page-resource-pack = 资源包
 # Source: Shaders
 download-navigation-page-shader = 光影
-# Source: Main Menu
-download-page-back-to-main = 主菜单
-# Source: Download Center
-download-page-title = 下载中心
 # Source: Start Game
 home-page-button-start-game = 启动游戏
 # Source: Please select an instance
@@ -523,8 +519,6 @@ installer-review-warnings-title = 警告
 installer-toolbar-title = 安装配置
 # Source: Manual download
 installer-version-manual-only = 仅支持手动下载
-# Source: All Instances
-instance-detail-back-to-instances = 所有实例
 # Source: Failed to create directory: { $err }
 instance-detail-error-create-directory = 创建目录失败：{ $err }
 # Source: Failed to open directory: { $err }
