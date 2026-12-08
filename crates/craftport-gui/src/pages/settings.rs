@@ -346,7 +346,7 @@ impl SimpleComponent for SettingsPage {
                     #[watch]
                     set_subtitle: &t!(
                         "settings-graphics-force-wayland-subtitle",
-                        "Force native Wayland (Minecraft 26.3+)"
+                        "Off uses XWayland (window icons and IME work better); on uses native Wayland (no window icon)"
                     ),
                     #[watch]
                     set_active: model.config.read().force_wayland,

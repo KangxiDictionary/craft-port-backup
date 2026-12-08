@@ -265,6 +265,8 @@ pub enum InstanceDetailInput {
     ResourcesChanged(String),
     /// The instance directory changed; re-evaluate the optional tabs.
     RefreshTabs,
+    /// Reload the currently visible page.
+    ReloadPage,
     /// The header "Download Mods" action was activated.
     OpenDownload,
     /// The header "Check for Updates" action was activated.
@@ -336,6 +338,21 @@ impl SimpleComponent for InstanceDetail {
                 set_margin_bottom: 6,
                 set_margin_start: 6,
                 set_margin_end: 6,
+
+                gtk::Button {
+                    add_css_class: "flat",
+                    connect_clicked[sender, folder_popover] => move |_| {
+                        folder_popover.popdown();
+                        sender.input(InstanceDetailInput::ReloadPage);
+                    },
+                    adw::ButtonContent {
+                        set_icon_name: "view-refresh-symbolic",
+                        #[watch]
+                        set_label: &t!("instance-detail-refresh-page", "Refresh"),
+                    }
+                },
+
+                gtk::Separator {},
 
                 gtk::Button {
                     add_css_class: "flat",
@@ -586,6 +603,25 @@ impl SimpleComponent for InstanceDetail {
                     let _ = sender.output(InstanceDetailOutput::ShowToast(err));
                 }
             }
+            InstanceDetailInput::ReloadPage => match self.current_page {
+                NavPage::Mods => self.mods.emit(ModsInput::Reload),
+                NavPage::Logs => self.logs.emit(LogsInput::Refresh),
+                NavPage::Settings => {}
+                page => {
+                    let kind = match page {
+                        NavPage::ResourcePacks => FilesKind::ResourcePacks,
+                        NavPage::ShaderPacks => FilesKind::ShaderPacks,
+                        NavPage::Worlds => FilesKind::Worlds,
+                        NavPage::Schematics => FilesKind::Schematics,
+                        NavPage::Mods | NavPage::Logs | NavPage::Settings => return,
+                    };
+                    if let Some((_, controller)) =
+                        self.files.iter().find(|(page_kind, _)| *page_kind == kind)
+                    {
+                        controller.emit(FilesInput::Reload);
+                    }
+                }
+            },
             InstanceDetailInput::RefreshTabs => {
                 if self.stack.is_transition_running() {
                     let sender = sender.clone();

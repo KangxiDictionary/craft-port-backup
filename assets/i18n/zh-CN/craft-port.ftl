@@ -569,6 +569,8 @@ installer-version-manual-only = 仅支持手动下载
 instance-detail-error-create-directory = 创建目录失败：{ $err }
 # Source: Failed to open directory: { $err }
 instance-detail-error-open-directory = 打开目录失败：{ $err }
+# Source: Refresh
+instance-detail-refresh-page = 刷新
 # Source: Open Folder
 instance-detail-tooltip-open-folder = 打开文件夹
 # Source: Delete
@@ -593,10 +595,6 @@ instance-files-enabled = 已启用
 instance-files-error-delete = 删除文件失败：{ $err }
 # Source: Failed to rename the file: { $err }
 instance-files-error-rename = 重命名文件失败：{ $err }
-# Source: Open Folder
-instance-files-open-folder-tooltip = 打开文件夹
-# Source: Reload
-instance-files-reload-tooltip = 刷新
 # Source: Show in Files
 instance-files-reveal = 在文件管理器中显示
 # Source: Logs
@@ -1047,8 +1045,8 @@ settings-graphics-discrete-gpu-subtitle = 优先使用独立显卡运行游戏
 settings-graphics-discrete-gpu-title = 使用独立显卡
 # Source: Environment Variables
 settings-graphics-env-vars-title = 环境变量
-# Source: Force native Wayland (Minecraft 26.3+)
-settings-graphics-force-wayland-subtitle = 强制使用原生 Wayland（Minecraft 26.3+）
+# Source: Off uses XWayland (window icons and IME work better); on uses native Wayland (no window icon)
+settings-graphics-force-wayland-subtitle = 关闭时使用 XWayland（窗口图标、输入法兼容性更好）；开启时使用原生 Wayland（没有窗口图标）
 # Source: Force Wayland
 settings-graphics-force-wayland-title = 强制 Wayland
 # Source: Use the system memory allocator instead of bundled jemalloc (LWJGL 3+)

@@ -128,7 +128,6 @@ pub enum FilesInput {
     Reveal(String),
     RequestDelete(String),
     ConfirmDelete(PathBuf),
-    OpenFolder,
     Refresh,
 }
 
@@ -313,31 +312,6 @@ impl Component for FilesPage {
         gtk::Box {
             set_orientation: gtk::Orientation::Vertical,
 
-            gtk::Box {
-                set_spacing: 6,
-                set_halign: gtk::Align::End,
-                set_margin_top: 6,
-                set_margin_bottom: 6,
-                set_margin_start: 6,
-                set_margin_end: 6,
-
-                gtk::Button {
-                    set_icon_name: "view-refresh-symbolic",
-                    add_css_class: "flat",
-                    set_tooltip_text: Some(&t!("instance-files-reload-tooltip", "Reload")),
-                    connect_clicked => FilesInput::Reload,
-                },
-
-                gtk::Button {
-                    set_icon_name: "folder-symbolic",
-                    add_css_class: "flat",
-                    set_tooltip_text: Some(&t!("instance-files-open-folder-tooltip", "Open Folder")),
-                    connect_clicked => FilesInput::OpenFolder,
-                },
-            },
-
-            gtk::Separator {},
-
             gtk::Stack {
                 set_vexpand: true,
                 set_transition_type: gtk::StackTransitionType::Crossfade,
@@ -443,13 +417,6 @@ impl Component for FilesPage {
             }
             FilesInput::Reveal(path) => {
                 if let Err(err) = crate::open::open_directory(&PathBuf::from(path)) {
-                    let _ = sender.output(FilesOutput::ShowToast(err));
-                }
-            }
-            FilesInput::OpenFolder => {
-                if let Some(dir) = self.directory()
-                    && let Err(err) = crate::open::open_directory(&dir)
-                {
                     let _ = sender.output(FilesOutput::ShowToast(err));
                 }
             }
