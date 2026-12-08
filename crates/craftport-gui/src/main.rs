@@ -11,6 +11,7 @@ pub mod open;
 pub mod pages;
 pub mod skin;
 pub mod widgets;
+mod window_icon;
 
 mod cache;
 use std::{

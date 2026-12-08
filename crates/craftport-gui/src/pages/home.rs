@@ -580,6 +580,12 @@ impl HomePage {
             )
         })?;
 
+        // Give the game window a proper X11 icon when the compositor would
+        // otherwise show the empty property published by SDL3.
+        if let Some(pid) = process.id {
+            crate::window_icon::install_game_icon(pid, &instance, &dirs);
+        }
+
         // A background standalone task monitors the process exit.
         let pid = process.id;
         let inst_name = instance.config.name.clone();
