@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::icons::PageIcon;
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
 
 use adw::prelude::*;
+use craftport_core::LauncherConfig;
 use craftport_core::manager::InstanceManager;
-use craftport_core::{LauncherConfig, ModLoader};
 use libadwaita::NavigationPage;
 use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent};
@@ -114,19 +115,6 @@ impl InstanceDetail {
 
         Ok(())
     }
-
-    fn show_import_mods(&self) -> bool {
-        if self.current_page != NavPage::Mods {
-            return false;
-        }
-        let Some(id) = self.current.as_deref() else {
-            return false;
-        };
-        self.instances
-            .read()
-            .instance(id)
-            .is_some_and(|ins| ins.config.mod_loader != ModLoader::Vanilla)
-    }
 }
 
 #[derive(Debug)]
@@ -136,6 +124,12 @@ pub enum InstanceDetailInput {
     OpenFolder(FolderKind),
     Navigate(NavPage),
     ImportMods,
+    /// A batch install finished and touched this instance's resources.
+    ResourcesChanged(String),
+    /// The header "Download Mods" action was activated.
+    OpenDownload,
+    /// The header "Check for Updates" action was activated.
+    CheckUpdates,
     Refresh,
 }
 
@@ -143,11 +137,16 @@ pub enum InstanceDetailInput {
 pub enum InstanceDetailOutput {
     ShowToast(String),
     Back,
+    /// Open the download centre bound to this instance.
+    OpenDownload(String),
+    /// Check this instance's resources for updates.
+    CheckUpdates(String),
 }
 
 pub struct InstanceDetailInit {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub instances: Arc<SharedState<InstanceManager>>,
+    pub icon_cache: Arc<crate::icon_cache::IconCache>,
 }
 
 #[relm4::component(pub)]
@@ -168,14 +167,10 @@ impl SimpleComponent for InstanceDetail {
                 #[wrap(Some)]
                 set_child = &adw::ToolbarView {
                     add_top_bar = &adw::HeaderBar {
-                        pack_start = &gtk::Button {
-                            set_icon_name: "go-previous-symbolic",
-                            #[watch]
-                            set_tooltip_text: Some(&t!("instance-detail-button-back", "Back")),
-                            connect_clicked[sender] => move |_|{
-                                let _ = sender.output(InstanceDetailOutput::Back);
-                            }
-                        },
+                        // The sidebar header is narrow; a window title would be
+                        // truncated between the window controls and the menu.
+                        set_show_title: false,
+
                         pack_end = &gtk::MenuButton {
                             set_icon_name: "folder-symbolic",
                             #[watch]
@@ -184,8 +179,48 @@ impl SimpleComponent for InstanceDetail {
                         },
                     },
                     #[wrap(Some)]
-                    set_content = &adw::ViewSwitcherSidebar {
-                        set_stack: Some(stack),
+                    set_content = &gtk::Box {
+                        set_orientation: gtk::Orientation::Vertical,
+
+                        adw::ViewSwitcherSidebar {
+                            set_vexpand: true,
+                            set_stack: Some(stack),
+                        },
+
+                        gtk::Separator {},
+
+                        gtk::Button {
+                            add_css_class: "flat",
+                            set_margin_all: 6,
+                            connect_clicked[sender] => move |_| {
+                                let _ = sender.output(InstanceDetailOutput::Back);
+                            },
+
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 12,
+                                set_margin_start: 6,
+                                set_margin_end: 6,
+                                set_margin_top: 6,
+                                set_margin_bottom: 6,
+
+                                gtk::Image {
+                                    set_icon_name: Some(PageIcon::Instances.name()),
+                                },
+
+                                gtk::Label {
+                                    set_hexpand: true,
+                                    set_halign: gtk::Align::Start,
+                                    #[watch]
+                                    set_label: &t!("instance-detail-back-to-instances", "All Instances"),
+                                },
+
+                                gtk::Image {
+                                    set_icon_name: Some("go-next-symbolic"),
+                                    add_css_class: "dim-label",
+                                },
+                            }
+                        },
                     },
                 },
             },
@@ -199,32 +234,14 @@ impl SimpleComponent for InstanceDetail {
                 #[wrap(Some)]
                 set_child = &adw::ToolbarView {
 
-                    add_top_bar = &adw::HeaderBar {
-                        pack_end = &gtk::Button {
-                            #[watch]
-                            set_visible: model.show_import_mods(),
-                            #[watch]
-                            set_tooltip_text: Some(&t!(
-                                "instance-mods-import-tooltip",
-                                "Import local mods (.jar, .jar.disabled)"
-                            )),
-                            connect_clicked => InstanceDetailInput::ImportMods,
-
-                            adw::ButtonContent {
-                                set_icon_name: "document-open-symbolic",
-                                #[watch]
-                                set_label: &t!("instance-mods-import", "Import"),
-                            },
-
-                        },
-                    },
+                    add_top_bar = &adw::HeaderBar {},
 
                     #[wrap(Some)]
                     #[local_ref]
                     set_content = stack ->adw::ViewStack {
 
-                        add_titled_with_icon: (model.settings.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), "emblem-system-symbolic"),
-                        add_titled_with_icon: (model.mods.widget(), Some(NavPage::Mods.as_str()), &NavPage::Mods.title(), "application-x-addon-symbolic"),
+                        add_titled_with_icon: (model.settings.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), PageIcon::Settings.name()),
+                        add_titled_with_icon: (model.mods.widget(), Some(NavPage::Mods.as_str()), &NavPage::Mods.title(), PageIcon::Mods.name()),
 
                         #[watch]
                         set_visible_child_name: model.current_page.as_str(),
@@ -291,7 +308,7 @@ impl SimpleComponent for InstanceDetail {
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::Mods));
                     },
                     adw::ButtonContent {
-                        set_icon_name: "application-x-addon-symbolic",
+                        set_icon_name: PageIcon::Mods.name(),
                         #[watch]
                         set_label: &t!("instance-folder-mods", "Mods"),
                     }
@@ -304,7 +321,7 @@ impl SimpleComponent for InstanceDetail {
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::ResourcePacks));
                     },
                     adw::ButtonContent {
-                        set_icon_name: "package-x-generic-symbolic",
+                        set_icon_name: PageIcon::ResourcePacks.name(),
                         #[watch]
                         set_label: &t!("instance-folder-resourcepacks", "Resource Packs"),
                     }
@@ -317,7 +334,7 @@ impl SimpleComponent for InstanceDetail {
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::ShaderPacks));
                     },
                     adw::ButtonContent {
-                        set_icon_name: "weather-clear-symbolic",
+                        set_icon_name: PageIcon::ShaderPacks.name(),
                         #[watch]
                         set_label: &t!("instance-folder-shaderpacks", "Shader Packs"),
                     }
@@ -379,9 +396,12 @@ impl SimpleComponent for InstanceDetail {
             .launch(ModsInit {
                 config: init.config,
                 instances: Arc::clone(&init.instances),
+                icon_cache: Arc::clone(&init.icon_cache),
             })
             .forward(sender.input_sender(), |msg| match msg {
                 ModsOutput::ShowToast(message) => InstanceDetailInput::ShowToast(message),
+                ModsOutput::OpenDownload => InstanceDetailInput::OpenDownload,
+                ModsOutput::OpenUpdates => InstanceDetailInput::CheckUpdates,
             });
 
         let model = Self {
@@ -465,6 +485,21 @@ impl SimpleComponent for InstanceDetail {
             }
             InstanceDetailInput::ImportMods => {
                 self.mods.emit(ModsInput::OpenImportDialog);
+            }
+            InstanceDetailInput::OpenDownload => {
+                if let Some(id) = self.current.clone() {
+                    let _ = sender.output(InstanceDetailOutput::OpenDownload(id));
+                }
+            }
+            InstanceDetailInput::CheckUpdates => {
+                if let Some(id) = self.current.clone() {
+                    let _ = sender.output(InstanceDetailOutput::CheckUpdates(id));
+                }
+            }
+            InstanceDetailInput::ResourcesChanged(id) => {
+                if self.current.as_deref() == Some(id.as_str()) {
+                    self.mods.emit(ModsInput::Reload);
+                }
             }
         }
     }

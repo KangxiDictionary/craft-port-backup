@@ -1,29 +1,30 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::icons::PageIcon;
 use std::{collections::HashSet, path::PathBuf, str::FromStr, sync::Arc, time::Duration};
 
 use crate::{
     i18n::{LocalizeError, apply_language},
     icon_cache::IconCache,
     install::{
-        InstallContext, ModpackInstallSource, spawn_asset_download, spawn_install,
-        spawn_java_install, spawn_modpack_install,
+        InstallContext, InstallTarget, ModpackInstallSource, ResourceInstallItem, spawn_install,
+        spawn_java_install, spawn_modpack_install, spawn_resource_install,
     },
     pages::{
         accounts::{AccountsInit, AccountsOutput, AccountsPage},
-        download::{DownloadInit, DownloadInput, DownloadOutput, DownloadPage},
-        home::{HomeInit, HomeInput, HomeOutput, HomePage},
-        installer::{
-            InstallerInit, InstallerInput, InstallerOutput, InstallerPage,
-            asset_config::InstallTarget,
+        download::{
+            DownloadInit, DownloadInput, DownloadOutput, DownloadPage, browser::TargetInstance,
         },
+        home::{HomeInit, HomeInput, HomeOutput, HomePage},
+        installer::{InstallerInit, InstallerInput, InstallerOutput, InstallerPage},
         instance_detail::{
             InstanceDetail, InstanceDetailInit, InstanceDetailInput, InstanceDetailOutput,
         },
         instances::{InstancesInit, InstancesPage, InstancesPageOutput},
         settings::{SettingsInit, SettingsOutput, SettingsPage},
         tasks::{TasksInit, TasksPage},
+        updates::{UpdateInit, UpdateInput, UpdateOutput, UpdatePage},
     },
     skin::SkinCache,
     t,
@@ -33,7 +34,7 @@ use crate::{
     },
 };
 use adw::prelude::*;
-use craftport_minecraft::{AssetItemData, AssetVersion, ModpackManifest, VersionEntry};
+use craftport_minecraft::{AssetItemData, ModpackManifest, VersionEntry};
 use gtk::prelude::*;
 use libadwaita::NavigationPage;
 use parking_lot::Mutex;
@@ -62,6 +63,7 @@ pub enum AppView {
     InstanceDetail,
     Download,
     Installer,
+    Updates,
 }
 impl AppView {
     fn as_str(self) -> &'static str {
@@ -70,6 +72,7 @@ impl AppView {
             Self::InstanceDetail => "instance-detail",
             Self::Download => "download",
             Self::Installer => "installer",
+            Self::Updates => "updates",
         }
     }
 }
@@ -133,6 +136,7 @@ pub struct AppModel {
     settings_page: Controller<SettingsPage>,
     tasks_page: Controller<TasksPage>,
     download_page: Controller<DownloadPage>,
+    update_page: Controller<UpdatePage>,
     installer_page: Controller<InstallerPage>,
     ms_login: Controller<MsLoginDialog>,
 
@@ -195,16 +199,28 @@ pub enum AppMsg {
     OpenInstanceDetail(String),
     CloseInstanceDetail,
     OpenDownload,
+    /// Open the download centre on the "Game" page (install a new instance).
+    OpenGameDownload,
+    /// Open the download centre with the catalogue bound to an instance.
+    OpenDownloadForInstance(String),
+    /// Check the installed resources of an instance for updates.
+    OpenUpdates(String),
+    CloseUpdates,
     CloseDownload,
     OpenVanillaInstaller(VersionEntry),
     CloseInstaller,
     InstanceCreated(Box<Instance>, VersionEntry),
-    OpenAssetInstaller(Box<AssetItemData>),
-    AssetInstall {
-        item: Box<AssetItemData>,
-        version: Box<AssetVersion>,
+    /// Open the review page with the resources chosen in the download centre.
+    OpenResourceReview {
+        items: Vec<AssetItemData>,
+        instance: Option<String>,
+    },
+    ResourceInstall {
+        items: Vec<ResourceInstallItem>,
         target: InstallTarget,
     },
+    /// A batch install finished; refresh the affected instance's resource list.
+    ResourcesChanged(String),
     InstallModpack {
         name: String,
         source: ModpackInstallSource,
@@ -292,6 +308,13 @@ impl SimpleComponent for AppModel {
                             #[wrap(Some)]
                             set_child = &adw::ToolbarView {
                                 add_top_bar = &adw::HeaderBar {
+                                    // The sidebar header is narrow; showing the
+                                    // window title there just truncates it to
+                                    // "Craf…" between the window controls and the
+                                    // menu button. The page title lives in the
+                                    // content header instead.
+                                    set_show_title: false,
+
                                     pack_end = &gtk::MenuButton {
                                         set_icon_name: "open-menu-symbolic",
                                         set_primary: true,
@@ -325,7 +348,7 @@ impl SimpleComponent for AppModel {
                                             set_margin_bottom: 6,
 
                                             gtk::Image {
-                                                set_icon_name: Some("folder-download-symbolic"),
+                                                set_icon_name: Some(PageIcon::Downloads.name()),
                                             },
 
                                             gtk::Label {
@@ -362,11 +385,11 @@ impl SimpleComponent for AppModel {
                                 #[local_ref]
                                 set_content = stack ->adw::ViewStack {
                                     set_enable_transitions: true,
-                                    add_titled_with_icon: (model.home_page.widget(), Some(NavPage::Home.as_str()), &NavPage::Home.title(), "go-home-symbolic"),
-                                    add_titled_with_icon: (model.instances_page.widget(), Some(NavPage::Instances.as_str()), &NavPage::Instances.title(), "view-grid-symbolic"),
-                                    add_titled_with_icon: (model.tasks_page.widget(), Some(NavPage::Tasks.as_str()), &NavPage::Tasks.title(), "view-list-symbolic"),
-                                    add_titled_with_icon: (model.accounts_page.widget(), Some(NavPage::Accounts.as_str()), &NavPage::Accounts.title(), "avatar-default-symbolic"),
-                                    add_titled_with_icon: (model.settings_page.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), "emblem-system-symbolic"),
+                                    add_titled_with_icon: (model.home_page.widget(), Some(NavPage::Home.as_str()), &NavPage::Home.title(), PageIcon::Home.name()),
+                                    add_titled_with_icon: (model.instances_page.widget(), Some(NavPage::Instances.as_str()), &NavPage::Instances.title(), PageIcon::Instances.name()),
+                                    add_titled_with_icon: (model.tasks_page.widget(), Some(NavPage::Tasks.as_str()), &NavPage::Tasks.title(), PageIcon::Tasks.name()),
+                                    add_titled_with_icon: (model.accounts_page.widget(), Some(NavPage::Accounts.as_str()), &NavPage::Accounts.title(), PageIcon::Accounts.name()),
+                                    add_titled_with_icon: (model.settings_page.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), PageIcon::Settings.name()),
 
                                     #[watch]
                                     set_visible_child_name: model.current_page.as_str(),
@@ -379,6 +402,7 @@ impl SimpleComponent for AppModel {
                     add_named[Some(AppView::InstanceDetail.as_str())] = model.instance_detail.widget(),
                     add_named[Some(AppView::Download.as_str())] = model.download_page.widget(),
                     add_named[Some(AppView::Installer.as_str())] = model.installer_page.widget(),
+                    add_named[Some(AppView::Updates.as_str())] = model.update_page.widget(),
 
                     #[watch]
                     set_visible_child_name: model.current_view.as_str(),
@@ -508,10 +532,30 @@ impl SimpleComponent for AppModel {
             .launch(InstanceDetailInit {
                 config: Arc::clone(&config_state),
                 instances: Arc::clone(&instances_state),
+                icon_cache: Arc::clone(&icon_cache),
             })
             .forward(sender.input_sender(), |msg| match msg {
                 InstanceDetailOutput::ShowToast(message) => AppMsg::ShowToast(message),
                 InstanceDetailOutput::Back => AppMsg::CloseInstanceDetail,
+                InstanceDetailOutput::OpenDownload(instance_id) => {
+                    AppMsg::OpenDownloadForInstance(instance_id)
+                }
+                InstanceDetailOutput::CheckUpdates(instance_id) => AppMsg::OpenUpdates(instance_id),
+            });
+
+        let update_page = UpdatePage::builder()
+            .launch(UpdateInit {
+                mgr: Arc::clone(&instances_state),
+                config: Arc::clone(&config_state),
+                client: client.clone(),
+                cache_dir: dirs.cache_dir().to_path_buf(),
+            })
+            .forward(sender.input_sender(), |msg| match msg {
+                UpdateOutput::Back => AppMsg::CloseUpdates,
+                UpdateOutput::Install { items, target } => {
+                    AppMsg::ResourceInstall { items, target }
+                }
+                UpdateOutput::ShowToast(message) => AppMsg::ShowToast(message),
             });
 
         let home_page = HomePage::builder()
@@ -546,6 +590,8 @@ impl SimpleComponent for AppModel {
             .forward(sender.input_sender(), |msg| match msg {
                 InstancesPageOutput::ShowToast(message) => AppMsg::ShowToast(message),
                 InstancesPageOutput::OpenDetail(id) => AppMsg::OpenInstanceDetail(id),
+                InstancesPageOutput::ImportModpack(path) => AppMsg::ImportLocalModpack(path),
+                InstancesPageOutput::OpenGameDownload => AppMsg::OpenGameDownload,
             });
 
         let accounts_page = AccountsPage::builder()
@@ -581,6 +627,7 @@ impl SimpleComponent for AppModel {
         let download_page = DownloadPage::builder()
             .launch(DownloadInit {
                 config: Arc::clone(&config_state),
+                mgr: Arc::clone(&instances_state),
                 client: client.clone(),
                 cache_dir: dirs.cache_dir().to_path_buf(),
                 runtimes_dir: dirs.runtimes_dir(),
@@ -590,11 +637,12 @@ impl SimpleComponent for AppModel {
                 DownloadOutput::Back => AppMsg::CloseDownload,
                 DownloadOutput::SelectGameVersion(entry) => AppMsg::OpenVanillaInstaller(entry),
                 DownloadOutput::ShowToast(m) => AppMsg::ShowToast(m),
-                DownloadOutput::SelectAsset(item) => AppMsg::OpenAssetInstaller(item),
+                DownloadOutput::InstallResources { items, instance } => {
+                    AppMsg::OpenResourceReview { items, instance }
+                }
                 DownloadOutput::InstallJava { version, provider } => {
                     AppMsg::InstallJava { version, provider }
                 }
-                DownloadOutput::ImportModpack(path) => AppMsg::ImportLocalModpack(path),
             });
 
         let installer_page = InstallerPage::builder()
@@ -609,15 +657,9 @@ impl SimpleComponent for AppModel {
                 InstallerOutput::Cancel => AppMsg::CloseInstaller,
                 InstallerOutput::ShowToast(m) => AppMsg::ShowToast(m),
                 InstallerOutput::Created(ins, entry) => AppMsg::InstanceCreated(ins, entry),
-                InstallerOutput::InstallAsset {
-                    item,
-                    version,
-                    target,
-                } => AppMsg::AssetInstall {
-                    item,
-                    version,
-                    target,
-                },
+                InstallerOutput::InstallResources { items, target } => {
+                    AppMsg::ResourceInstall { items, target }
+                }
                 InstallerOutput::InstallModpack { name, source } => {
                     AppMsg::InstallModpack { name, source }
                 }
@@ -655,6 +697,7 @@ impl SimpleComponent for AppModel {
             settings_page,
             tasks_page,
             download_page,
+            update_page,
             installer_page,
             ms_login,
             instance_detail,
@@ -772,6 +815,52 @@ impl SimpleComponent for AppModel {
             AppMsg::CloseInstanceDetail => self.current_view = AppView::Main,
             AppMsg::OpenDownload => {
                 self.current_view = AppView::Download;
+                self.download_page.emit(DownloadInput::BindInstance(None));
+                self.download_page.emit(DownloadInput::Activate);
+            }
+            AppMsg::OpenGameDownload => {
+                self.current_view = AppView::Download;
+                self.download_page.emit(DownloadInput::BindInstance(None));
+                self.download_page.emit(DownloadInput::Navigate(
+                    crate::pages::download::NavPage::Game,
+                ));
+                self.download_page.emit(DownloadInput::Activate);
+            }
+            AppMsg::OpenUpdates(instance_id) => {
+                self.current_view = AppView::Updates;
+                self.update_page.emit(UpdateInput::Open(instance_id));
+            }
+            AppMsg::CloseUpdates => {
+                self.current_view = AppView::InstanceDetail;
+            }
+            AppMsg::OpenDownloadForInstance(instance_id) => {
+                let instance = self.instances.read().instance(&instance_id).cloned();
+
+                let installed = instance
+                    .as_ref()
+                    .map(|instance| {
+                        craftport_core::resources::installed_projects(&instance.mods_dir())
+                    })
+                    .unwrap_or_default();
+
+                let binding = instance.as_ref().map(|instance| TargetInstance {
+                    id: instance.id().to_string(),
+                    game_version: instance.config.game_version.clone(),
+                    loader: instance
+                        .config
+                        .mod_loader
+                        .as_modrinth_loader()
+                        .map(str::to_string),
+                });
+
+                self.current_view = AppView::Download;
+                self.download_page
+                    .emit(DownloadInput::BindInstance(binding));
+                self.download_page
+                    .emit(DownloadInput::SetInstalled(installed));
+                self.download_page.emit(DownloadInput::Navigate(
+                    crate::pages::download::NavPage::Mod,
+                ));
                 self.download_page.emit(DownloadInput::Activate);
             }
 
@@ -787,27 +876,26 @@ impl SimpleComponent for AppModel {
                 self.installer_page.emit(InstallerInput::OpenVanilla(entry));
                 self.current_view = AppView::Installer
             }
-            AppMsg::OpenAssetInstaller(item) => {
+            AppMsg::OpenResourceReview { items, instance } => {
                 self.installer_return_to = self.current_view;
-                self.installer_page.emit(InstallerInput::OpenAsset(item));
+                self.installer_page
+                    .emit(InstallerInput::OpenReview { items, instance });
                 self.current_view = AppView::Installer;
             }
-            AppMsg::AssetInstall {
-                item,
-                version,
-                target,
-            } => {
-                // Use the HTTP/1.1 client directly for standalone mods, resource packs, and shaders
-                spawn_asset_download(
+            AppMsg::ResourceInstall { items, target } => {
+                spawn_resource_install(
                     &self.tasks,
-                    *item,
-                    *version,
+                    items,
                     target,
-                    self.bulk_client.clone(),
-                    Arc::clone(&self.config),
+                    self.install_context(),
+                    sender.input_sender().clone(),
                 );
                 self.current_page = NavPage::Tasks;
                 self.current_view = AppView::Main;
+            }
+            AppMsg::ResourcesChanged(instance_id) => {
+                self.instance_detail
+                    .emit(InstanceDetailInput::ResourcesChanged(instance_id));
             }
             AppMsg::InstallModpack { name, source } => {
                 spawn_modpack_install(

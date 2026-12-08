@@ -625,7 +625,7 @@ impl Component for ManualPage {
                             "You can finish and launch the instance now"
                         ),
                         add_prefix = &gtk::Image {
-                            set_icon_name: Some("emblem-ok-symbolic"),
+                            set_icon_name: Some("object-select-symbolic"),
                             add_css_class: "success",
                         },
                     },

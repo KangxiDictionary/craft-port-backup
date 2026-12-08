@@ -9,6 +9,7 @@ pub mod instance_detail;
 pub mod instances;
 pub mod settings;
 pub mod tasks;
+pub mod updates;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 enum LoadState {

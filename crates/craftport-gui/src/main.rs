@@ -5,18 +5,22 @@ pub mod app;
 pub mod i18n;
 pub mod i18n_errors_gen;
 pub mod icon_cache;
+pub mod icons;
 pub mod install;
 pub mod pages;
 pub mod skin;
 pub mod widgets;
 
 mod cache;
-use std::{path::Path, process::ExitCode};
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use craftport_core::LauncherDirs;
 use relm4::adw;
 
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use tracing_appender::{
     non_blocking::WorkerGuard,
     rolling::{RollingFileAppender, Rotation},
@@ -72,6 +76,87 @@ fn init_logging(logs_dir: &Path) -> Option<WorkerGuard> {
     guard
 }
 
+/// Symbolic icons the UI expects from the host icon theme.
+///
+/// If any of them is missing the theme is considered unusable and the launcher
+/// falls back to Adwaita (see `register_icons`).
+const THEME_ICONS: &[&str] = &[
+    "action-unavailable-symbolic",
+    "dialog-error-symbolic",
+    "dialog-warning-symbolic",
+    "document-open-symbolic",
+    "document-save-symbolic",
+    "edit-clear-symbolic",
+    "edit-copy-symbolic",
+    "edit-find-symbolic",
+    "folder-open-symbolic",
+    "folder-symbolic",
+    "go-next-symbolic",
+    "go-previous-symbolic",
+    "list-add-symbolic",
+    "mail-attachment-symbolic",
+    "media-playback-start-symbolic",
+    "object-select-symbolic",
+    "open-menu-symbolic",
+    "process-stop-symbolic",
+    "selection-mode-symbolic",
+    "software-update-available-symbolic",
+    "user-trash-symbolic",
+    "view-refresh-symbolic",
+];
+
+/// Whether `<name>/index.theme` exists in any of the icon directories.
+fn icon_theme_is_installed(name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+
+    let mut roots = vec![
+        PathBuf::from("/usr/share/icons"),
+        PathBuf::from("/usr/local/share/icons"),
+    ];
+
+    if let Ok(home) = std::env::var("HOME") {
+        roots.push(PathBuf::from(home).join(".local/share/icons"));
+    }
+
+    if let Ok(data_dirs) = std::env::var("XDG_DATA_DIRS") {
+        for dir in data_dirs.split(':').filter(|dir| !dir.is_empty()) {
+            roots.push(PathBuf::from(dir).join("icons"));
+        }
+    }
+
+    roots
+        .iter()
+        .any(|root| root.join(name).join("index.theme").is_file())
+}
+
+/// A few extra style classes on top of the Adwaita stylesheet.
+const CUSTOM_CSS: &str = r#"
+.installed-badge {
+    background-color: var(--success-bg-color);
+    color: var(--success-fg-color);
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-weight: 700;
+}
+"#;
+
+fn install_css() {
+    let Some(display) = gtk::gdk::Display::default() else {
+        return;
+    };
+
+    let provider = gtk::CssProvider::new();
+    provider.load_from_string(CUSTOM_CSS);
+
+    gtk::style_context_add_provider_for_display(
+        &display,
+        &provider,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+}
+
 fn register_icons() {
     let bytes = gtk::glib::Bytes::from_static(include_bytes!(concat!(
         env!("OUT_DIR"),
@@ -85,9 +170,50 @@ fn register_icons() {
         }
     }
 
-    if let Some(display) = gtk::gdk::Display::default() {
-        gtk::IconTheme::for_display(&display)
-            .add_resource_path("/io/github/craftportapp/CraftPort/icons");
+    let Some(display) = gtk::gdk::Display::default() else {
+        return;
+    };
+
+    let icon_theme = gtk::IconTheme::for_display(&display);
+    icon_theme.add_resource_path("/io/github/craftportapp/CraftPort/icons");
+
+    // Some desktops (and minimal distributions) point GTK at an icon theme that
+    // is not installed, for example "gnome" while only Adwaita is present, or a
+    // theme that is missing many of the standard symbolic icons. Every lookup
+    // that fails then renders as a missing-image placeholder, so fall back to
+    // Adwaita when any of the icons the UI actually uses cannot be resolved.
+    let theme_name = icon_theme.theme_name().to_string();
+    let installed = icon_theme_is_installed(&theme_name);
+
+    let missing: Vec<&str> = THEME_ICONS
+        .iter()
+        .copied()
+        .filter(|icon| !icon_theme.has_icon(icon))
+        .collect();
+
+    if !installed || !missing.is_empty() {
+        if installed {
+            warn!(
+                "Icon theme '{theme_name}' is missing {} icon(s) ({missing:?}), falling back to Adwaita",
+                missing.len(),
+            );
+        } else {
+            warn!("Icon theme '{theme_name}' is not installed, falling back to Adwaita");
+        }
+
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_icon_theme_name(Some("Adwaita"));
+        }
+
+        let still_missing: Vec<&str> = THEME_ICONS
+            .iter()
+            .copied()
+            .filter(|icon| !icon_theme.has_icon(icon))
+            .collect();
+
+        if !still_missing.is_empty() {
+            warn!("Icons still missing after falling back to Adwaita: {still_missing:?}");
+        }
     }
 }
 
@@ -111,6 +237,7 @@ fn main() -> ExitCode {
     }
 
     register_icons();
+    install_css();
 
     let app = relm4::RelmApp::new(APP_ID);
 
@@ -278,6 +405,30 @@ mod tests {
             "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-quilt.svg",
             "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-default-avatar.svg",
             "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-java-symbolic.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-home.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-instances.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-tasks.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-downloads.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-modpacks.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-mods.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-game.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-resourcepacks.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-shaderpacks.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-java.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-accounts.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-settings.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-home-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-instances-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-tasks-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-downloads-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-modpacks-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-mods-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-game-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-resourcepacks-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-shaderpacks-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-java-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-accounts-light.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-settings-light.svg",
         ];
 
         for path in expected_paths {

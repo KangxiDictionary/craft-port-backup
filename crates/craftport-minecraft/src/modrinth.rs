@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::{path::Path, time::Duration};
+use std::{collections::HashMap, path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DownloadSource, Result,
+    DownloadSource, MinecraftError, Result,
     cache::fetch_cached_json,
     project::{
         AssetDependency, AssetFile, AssetFilterState, AssetItemData, AssetVersion, DependencyType,
@@ -258,6 +258,101 @@ impl ProjectVersion {
         } else {
             base
         }
+    }
+
+    /// Construct the request URL of GET /v2/version/{id}
+    pub fn by_id_url(base_url: &str, version_id: &str) -> String {
+        format!("{}/version/{version_id}", base_url.trim_end_matches('/'))
+    }
+
+    /// Pull a single version by its identifier.
+    ///
+    /// A missing version is reported as `Ok(None)`, so callers can fall back to
+    /// resolving the project instead of treating it as a hard failure.
+    pub async fn fetch_by_id_with_cache(
+        client: &reqwest::Client,
+        version_id: &str,
+        cache_dir: &Path,
+        download_source: DownloadSource,
+        force_refresh: bool,
+    ) -> Result<Option<Self>> {
+        let upstream_url = Self::by_id_url(MODRINTH_API_BASE_URL, version_id);
+
+        match fetch_cached_json(
+            client,
+            &upstream_url,
+            cache_dir,
+            DEFAULT_SEARCH_TTL,
+            download_source,
+            force_refresh,
+        )
+        .await
+        {
+            Ok(version) => Ok(Some(version)),
+            Err(MinecraftError::Http(err))
+                if err.status() == Some(reqwest::StatusCode::NOT_FOUND) =>
+            {
+                Ok(None)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Construct the request URL of POST /v2/version_files/update
+    pub fn latest_for_hashes_url(base_url: &str) -> String {
+        format!("{}/version_files/update", base_url.trim_end_matches('/'))
+    }
+
+    /// Ask Modrinth which version supersedes each of `hashes`.
+    ///
+    /// The response is keyed by the hash that was sent, so callers can map the
+    /// answer back to the installed file they hashed.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn latest_for_hashes(
+        client: &reqwest::Client,
+        hashes: &[String],
+        algorithm: &str,
+        game_versions: &[&str],
+        loaders: &[&str],
+        cache_dir: &Path,
+        download_source: DownloadSource,
+        force_refresh: bool,
+    ) -> Result<HashMap<String, Self>> {
+        if hashes.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let url = download_source.rewrite_url(&Self::latest_for_hashes_url(MODRINTH_API_BASE_URL));
+
+        let mut body = serde_json::json!({
+            "hashes": hashes,
+            "algorithm": algorithm,
+        });
+
+        if !game_versions.is_empty() {
+            body["game_versions"] = serde_json::json!(game_versions);
+        }
+        if !loaders.is_empty() {
+            body["loaders"] = serde_json::json!(loaders);
+        }
+
+        let cache_seed = format!("POST:{url}:{body}");
+
+        let request = client
+            .post(&url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .json(&body);
+
+        let response: HashMap<String, Self> = crate::cache::fetch_cached_request(
+            request,
+            &cache_seed,
+            cache_dir,
+            DEFAULT_SEARCH_TTL,
+            force_refresh,
+        )
+        .await?;
+
+        Ok(response)
     }
 
     /// Pull the version list of the specified project (with cache)

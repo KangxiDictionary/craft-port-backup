@@ -161,6 +161,8 @@ core-error-mod-not-found = 未找到模组 { $name }
 core-error-process-spawn = 使用 Java '{ $java_path }' 启动游戏进程失败：{ $source }
 # Source: Failed to determine standard application directories
 core-error-project-dirs-unavailable = 无法确定标准应用目录
+# Source: Resource metadata error: { $arg0 }
+core-error-resource-metadata = 资源元数据错误：{ $arg0 }
 # Source: System clock error: { $arg0 }
 core-error-system-time = 系统时钟错误：{ $arg0 }
 # Source: Unsupported CPU architecture: { $arch }
@@ -209,6 +211,10 @@ delete-dialog-cancel = 取消
 delete-dialog-delete = 删除
 # Source: Delete Instance
 delete-dialog-heading = 删除实例
+# Source: All versions
+download-browser-all-versions = 全部版本
+# Source: Clear
+download-browser-clear-selection = 清除
 # Source: Try a different search term or filter
 download-browser-empty-description = 尝试更换搜索关键词或筛选条件
 # Source: No Results Found
@@ -217,6 +223,16 @@ download-browser-empty-title = 未找到结果
 download-browser-error-search-projects = 搜索项目失败：{ $err }
 # Source: Failed to Load Projects
 download-browser-error-title = 加载项目失败
+# Source: Filter by Minecraft version
+download-browser-game-version-tooltip = 按 Minecraft 版本筛选
+# Source: Review
+download-browser-install-selected = 检查并安装
+# Source: Installed
+download-browser-installed = 已安装
+# Source: No instance
+download-browser-instance-none = 不指定实例
+# Source: Show which resources are already installed in this instance
+download-browser-instance-tooltip = 显示哪些资源已安装到该实例
 # Source: All Loaders
 download-browser-loader-all = 全部加载器
 # Source: Searching projects...
@@ -225,6 +241,8 @@ download-browser-loading = 正在搜索项目...
 download-browser-refresh-list = 刷新列表
 # Source: Search projects...
 download-browser-search-projects = 搜索项目...
+# Source: { $count } selected
+download-browser-selection-count = 已选 { $count } 项
 # Source: Downloads
 download-browser-sort-downloads = 下载量
 # Source: Follows
@@ -277,14 +295,10 @@ download-java-subtitle-21 = Minecraft 1.20.5 – 1.21.x
 download-java-subtitle-25 = Minecraft 26.1+
 # Source: Minecraft 1.16.5 and earlier
 download-java-subtitle-8 = Minecraft 1.16.5 及更早版本
-# Source: Import
-download-modpack-import = 导入
 # Source: Import Modpack
 download-modpack-import-dialog-title = 导入整合包
 # Source: Modpack Files (*.mrpack, *.zip)
 download-modpack-import-filter = 整合包文件 (*.mrpack, *.zip)
-# Source: Import local modpack (.mrpack, .zip)
-download-modpack-import-tooltip = 导入本地整合包（.mrpack、.zip）
 # Source: Game
 download-navigation-page-game = 游戏
 # Source: Java
@@ -297,6 +311,8 @@ download-navigation-page-modpack = 整合包
 download-navigation-page-resource-pack = 资源包
 # Source: Shaders
 download-navigation-page-shader = 光影
+# Source: Main Menu
+download-page-back-to-main = 主菜单
 # Source: Download Center
 download-page-title = 下载中心
 # Source: Start Game
@@ -311,6 +327,8 @@ home-page-no-instance = 未选择实例
 home-page-tooltip-instance-settings = 实例设置
 # Source: Another installation is already in progress
 install-error-already-in-progress = 已有另一个安装任务正在进行中
+# Source: None of the selected resources can be downloaded automatically
+install-error-nothing-downloadable = 所选资源都无法自动下载
 # Source: Failed to resolve forge version { $raw }
 install-error-resolve-forge-version = 解析 Forge 版本 { $raw } 失败
 # Source: Failed to resolve neoforge version { $raw }
@@ -347,12 +365,6 @@ installer-asset-choose-folder = 选择保存文件夹
 installer-asset-choose-manually = 点击手动选择版本
 # Source: Destination Folder
 installer-asset-custom-folder = 保存文件夹
-# Source: Failed to load dependencies
-installer-asset-dep-load-failed = 加载前置依赖失败
-# Source: Loading...
-installer-asset-dep-loading = 加载中...
-# Source: Optional
-installer-asset-dep-optional = 可选
 # Source: Required
 installer-asset-dep-required = 必需
 # Source: Dependencies
@@ -387,8 +399,6 @@ installer-asset-release = 正式版
 installer-asset-target-instance = 目标实例
 # Source: Install Destination
 installer-asset-target-title = 安装位置
-# Source: Vanilla instance does not support mods
-installer-asset-vanilla-unsupported = 原版实例不支持安装模组
 # Source: Version
 installer-asset-version-title = 版本
 # Source: CurseForge disabled automatic downloads for these files. Download them in your browser, then drag them here or import below.
@@ -495,12 +505,26 @@ installer-modpack-files-label = 整合包文件
 installer-modpack-info-title = 整合包信息
 # Source: Pack Version
 installer-modpack-version-label = 整合包版本
+# Source: Change
+installer-review-change = 更改
+# Source: Install { $count }
+installer-review-install-button = 安装 { $count } 项
+# Source: Selected Resources
+installer-review-items-title = 已选资源
+# Source: Remove from selection
+installer-review-remove = 从选择中移除
+# Source: Required by { $names }
+installer-review-required-by = 被 { $names } 依赖
+# Source: Review
+installer-review-title = 确认安装
+# Source: Warnings
+installer-review-warnings-title = 警告
 # Source: Installer
 installer-toolbar-title = 安装配置
 # Source: Manual download
 installer-version-manual-only = 仅支持手动下载
-# Source: Back
-instance-detail-button-back = 返回
+# Source: All Instances
+instance-detail-back-to-instances = 所有实例
 # Source: Failed to create directory: { $err }
 instance-detail-error-create-directory = 创建目录失败：{ $err }
 # Source: Failed to open directory: { $err }
@@ -551,6 +575,8 @@ instance-mods-delete-dialog-cancel = 取消
 instance-mods-delete-dialog-confirm = 删除
 # Source: Delete Mods
 instance-mods-delete-dialog-heading = 删除模组
+# Source: Download Mods
+instance-mods-download = 下载模组
 # Source: Import .jar files or drag and drop them here to install mods
 instance-mods-empty-description = 导入 .jar 文件或拖拽到此处以安装模组
 # Source: No Mods Installed
@@ -563,28 +589,40 @@ instance-mods-filter-all = 全部
 instance-mods-filter-disabled = 已禁用
 # Source: Enabled
 instance-mods-filter-enabled = 已启用
+# Source: Filter
+instance-mods-filter-title = 筛选
 # Source: Import
 instance-mods-import = 导入
 # Source: Import Mods
 instance-mods-import-dialog-title = 导入模组
 # Source: Mod Files (*.jar, *.jar.disabled)
 instance-mods-import-filter = 模组文件 (*.jar, *.jar.disabled)
-# Source: Import local mods (.jar, .jar.disabled)
-instance-mods-import-tooltip = 导入本地模组（.jar、.jar.disabled）
 # Source: Loading mods...
 instance-mods-loading = 正在加载模组...
 # Source: Try adjusting your search or filter
 instance-mods-no-match-description = 请尝试调整搜索词或筛选条件
 # Source: No Matching Mods
 instance-mods-no-match-title = 未找到匹配的模组
-# Source: Refresh mod list
-instance-mods-refresh-tooltip = 刷新模组列表
+# Source: Filter and sort
+instance-mods-options-tooltip = 筛选与排序
+# Source: Refresh
+instance-mods-refresh = 刷新
 # Source: Search mods...
 instance-mods-search-placeholder = 搜索模组...
 # Source: Select mods
 instance-mods-select-tooltip = 选择模组
 # Source: { $count } selected
 instance-mods-selected-count = 已选 { $count } 项
+# Source: Name (A–Z)
+instance-mods-sort-name-asc = 名称（A–Z）
+# Source: Name (Z–A)
+instance-mods-sort-name-desc = 名称（Z–A）
+# Source: Size (smallest first)
+instance-mods-sort-size-asc = 大小（从小到大）
+# Source: Size (largest first)
+instance-mods-sort-size-desc = 大小（从大到小）
+# Source: Sort by
+instance-mods-sort-title = 排序
 # Source: Selected mods are already disabled
 instance-mods-toast-already-disabled = 所选模组均已处于禁用状态
 # Source: Selected mods are already enabled
@@ -617,6 +655,8 @@ instance-mods-tooltip-delete = 删除模组
 instance-mods-unsupported-description = 原版实例不支持模组，请改用 Fabric、Quilt、Forge 或 NeoForge。
 # Source: Mods Not Supported
 instance-mods-unsupported-title = 不支持模组
+# Source: Check for Updates
+instance-mods-updates = 检查更新
 # Source: Mods
 instance-navigation-page-mods = 模组
 # Source: Settings
@@ -695,6 +735,10 @@ instances-create-settings-loader-title = 模组加载器
 instances-create-settings-title = 实例设置
 # Source: Select an instance to launch Minecraft
 instances-list-description = 选择一个用于启动 Minecraft 的实例
+# Source: Import Modpack
+instances-list-import-modpack = 导入整合包
+# Source: Install New Instance
+instances-list-new-instance = 安装新实例
 # Source: Instances
 instances-list-title = 实例
 # Source: Java { $major } installed
@@ -819,6 +863,8 @@ minecraft-error-native-patch-invalid = 无效的原生补丁表：{ $reason }
 minecraft-error-native-patch-unsupported-schema = 不支持的原生补丁格式版本：{ $version }
 # Source: Forge processor '{ $jar }' failed with exit code { $exit_code }
 minecraft-error-processor-failed = Forge 处理器 '{ $jar }' 执行失败，退出码：{ $exit_code }
+# Source: Resource metadata for '{ $slug }' is invalid: { $reason }
+minecraft-error-resource-metadata-invalid = { $slug } 的资源元数据无效：{ $reason }
 # Source: System clock error: { $arg0 }
 minecraft-error-system-time = 系统时钟错误：{ $arg0 }
 # Source: Failed to parse TOML: { $arg0 }
@@ -993,8 +1039,6 @@ tasks-action-remove = 移除
 tasks-action-retry = 重试
 # Source: Clear Finished
 tasks-button-clear = 清除已完成
-# Source: Download { $name }
-tasks-download-asset = 下载 { $name }
 # Source: Downloads and instance installations will appear here
 tasks-empty-description = 下载和实例安装任务将显示在这里
 # Source: No Tasks
@@ -1007,6 +1051,12 @@ tasks-group-running = 进行中
 tasks-install-instance = 安装 { $version }
 # Source: Install Java { $major } ({ $provider })
 tasks-install-java = 安装 Java { $major }（{ $provider }）
+# Source: Install { $count } resources
+tasks-install-resources = 安装 { $count } 个资源
+# Source: Installed { $count } resources
+tasks-install-resources-done = 已安装 { $count } 个资源
+# Source: Installed { $count } resources, { $manual } require a manual download
+tasks-install-resources-partial = 已安装 { $count } 个资源，另有 { $manual } 个需要手动下载
 # Source: Cancelled
 tasks-subtitle-cancelled = 已取消
 # Source: Completed
@@ -1019,6 +1069,22 @@ tasks-subtitle-failed = 失败
 tasks-subtitle-stage = 阶段 { $current }/{ $total } · { $label }
 # Source: Starting...
 tasks-subtitle-starting = 正在开始...
+# Source: Update { $count }
+updates-apply-button = 更新 { $count } 项
+# Source: Checking for updates...
+updates-checking = 正在检查更新…
+# Source: No newer versions were found for the installed resources
+updates-empty-description = 已安装的资源都没有找到更新的版本
+# Source: Everything is Up to Date
+updates-empty-title = 全部为最新版本
+# Source: The instance no longer exists
+updates-error-instance-missing = 实例已不存在
+# Source: Failed to Check for Updates
+updates-error-title = 检查更新失败
+# Source: Available Updates
+updates-list-title = 可用更新
+# Source: Updates
+updates-title = 更新
 # Source: Username (e.g. Steve)
 username-entry-placeholder-text = 用户名（例如 Steve）
 # Source: Old

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::icons::PageIcon;
 use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
@@ -862,7 +863,7 @@ impl Component for HomePage {
             set_vexpand: true,
             // Display compactly to prevent icons from becoming too large.
             add_css_class: "compact",
-            set_icon_name: Some("input-gaming-symbolic"),
+            set_icon_name: Some(PageIcon::Game.name()),
 
             #[wrap(Some)]
             set_child = &adw::Clamp {
@@ -902,14 +903,14 @@ impl Component for HomePage {
                             set_title: &t!("navigation-page-instances", "Instances"),
 
                             add_prefix = &gtk::Image {
-                                set_icon_name: Some("view-grid-symbolic"),
+                                set_icon_name: Some(PageIcon::Instances.name()),
                             },
 
 
                             add_suffix = &gtk::Button {
                                 set_valign: gtk::Align::Center,
                                 add_css_class: "flat",
-                                set_icon_name: "emblem-system-symbolic",
+                                set_icon_name: PageIcon::Settings.name(),
                                 #[watch]
                                 set_tooltip_text: Some(&t!("home-page-tooltip-instance-settings", "Instance settings")),
                                 #[watch]
@@ -946,7 +947,7 @@ impl Component for HomePage {
                             set_title: &t!("navigation-page-accounts", "Accounts"),
 
                             add_prefix = &gtk::Image {
-                                set_icon_name: Some("avatar-default-symbolic"),
+                                set_icon_name: Some(PageIcon::Accounts.name()),
                             },
 
                             #[name = "account_dropdown"]

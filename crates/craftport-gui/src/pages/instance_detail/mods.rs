@@ -5,7 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
     sync::Arc,
@@ -13,10 +13,11 @@ use std::{
 
 use craftport_common::string::format_bytes;
 use craftport_core::{
-    LauncherConfig, ModLoader,
+    LauncherConfig, ModLoader, jarmeta,
     manager::InstanceManager,
     mods::{BatchModResult, ModEntry},
 };
+use craftport_minecraft::ResourceMetadata;
 use gtk::{
     glib::{self},
     pango,
@@ -30,7 +31,13 @@ use relm4::{
 };
 use tracing::{error, warn};
 
-use crate::{i18n::LocalizeError, pages::LoadState, t};
+use crate::{
+    i18n::LocalizeError,
+    icon_cache::{CacheLookup, IconCache},
+    icons::PageIcon,
+    pages::LoadState,
+    t,
+};
 
 #[derive(Clone)]
 pub struct ModRowItem {
@@ -38,11 +45,20 @@ pub struct ModRowItem {
     sender: ComponentSender<ModsPage>,
     selection_toggle: gtk::ToggleButton,
     selected: Rc<RefCell<HashSet<String>>>,
+    /// Provenance metadata keyed by recorded file name.
+    metadata: Rc<RefCell<HashMap<String, ResourceMetadata>>>,
+    /// Display names read from the jar of unmanaged mods.
+    jar_names: Rc<RefCell<HashMap<String, String>>>,
+    /// Textures decoded from icons embedded in the jars.
+    textures: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
+    icon_cache: Arc<IconCache>,
 }
 
 pub struct ModRowWidgets {
     /// Checkbox for multi-select mode (hidden in single-select mode).
     check: gtk::CheckButton,
+    icon: gtk::Image,
+    icon_task: Option<glib::JoinHandle<()>>,
     title: gtk::Label,
     subtitle: gtk::Label,
 
@@ -78,6 +94,13 @@ impl RelmListItem for ModRowItem {
                     set_visible: false,
                     set_can_focus: false,
                     set_can_target: false,
+                },
+
+                #[name = "icon"]
+                gtk::Image {
+                    set_pixel_size: 32,
+                    set_valign: gtk::Align::Center,
+                    set_icon_name: Some(PageIcon::Mods.name()),
                 },
 
                 gtk::Box {
@@ -120,6 +143,8 @@ impl RelmListItem for ModRowItem {
             root,
             ModRowWidgets {
                 check,
+                icon,
+                icon_task: None,
                 title,
                 subtitle,
                 switch,
@@ -218,18 +243,87 @@ impl RelmListItem for ModRowItem {
         widgets.is_binding.set(true);
         *widgets.bound_file.borrow_mut() = Some(self.entry.file_name.clone());
 
-        widgets.title.set_label(&self.entry.display_name);
+        let file_name = self.entry.file_name.clone();
+        let disabled_name = self
+            .entry
+            .file_name
+            .strip_suffix(".disabled")
+            .map(str::to_string);
+
+        // Metadata is looked up by recorded file name, then by the name without
+        // the `.disabled` suffix.
+        let provenance = {
+            let metadata = self.metadata.borrow();
+            disabled_name
+                .as_deref()
+                .and_then(|name| metadata.get(name).cloned())
+                .or_else(|| metadata.get(&file_name).cloned())
+        };
+
+        let title = provenance
+            .as_ref()
+            .map(|document| document.name.clone())
+            .or_else(|| self.jar_names.borrow().get(&file_name).cloned())
+            .unwrap_or_else(|| self.entry.display_name.clone());
+
+        widgets.title.set_label(&title);
         if self.entry.enabled {
             widgets.title.remove_css_class("dim-label");
         } else {
             widgets.title.add_css_class("dim-label");
         }
 
-        widgets.subtitle.set_label(&format!(
-            "{} · {}",
-            self.entry.file_name,
-            format_bytes(self.entry.size)
-        ));
+        widgets.subtitle.set_label(&match provenance.as_ref() {
+            Some(document) => format!(
+                "{} · {} · {}",
+                document.version_number,
+                match document.provider {
+                    craftport_minecraft::ProjectHost::Modrinth => "Modrinth",
+                    craftport_minecraft::ProjectHost::CurseForge => "CurseForge",
+                },
+                format_bytes(self.entry.size)
+            ),
+            None => format!(
+                "{} · {}",
+                self.entry.file_name,
+                format_bytes(self.entry.size)
+            ),
+        });
+
+        if let Some(handle) = widgets.icon_task.take() {
+            handle.abort();
+        }
+
+        let icon_url = provenance
+            .as_ref()
+            .and_then(|document| document.icon_url.clone());
+
+        if let Some(texture) = self.textures.borrow().get(&file_name) {
+            widgets.icon.set_paintable(Some(texture));
+        } else if let Some(url) = icon_url {
+            match self.icon_cache.get(&url) {
+                CacheLookup::Hit(texture) => widgets.icon.set_paintable(Some(&texture)),
+                CacheLookup::Failed => widgets.icon.set_icon_name(Some(PageIcon::Mods.name())),
+                CacheLookup::Miss => {
+                    widgets.icon.set_icon_name(Some(PageIcon::Mods.name()));
+                    let cache = Arc::clone(&self.icon_cache);
+                    let icon_weak = widgets.icon.downgrade();
+
+                    widgets.icon_task = Some(glib::spawn_future_local(async move {
+                        let texture = relm4::spawn(async move { cache.load(&url).await })
+                            .await
+                            .ok()
+                            .flatten();
+
+                        if let (Some(icon), Some(texture)) = (icon_weak.upgrade(), texture) {
+                            icon.set_paintable(Some(&texture));
+                        }
+                    }));
+                }
+            }
+        } else {
+            widgets.icon.set_icon_name(Some(PageIcon::Mods.name()));
+        }
 
         let is_selected = self.selected.borrow().contains(&self.entry.file_name);
         widgets.check.set_active(is_selected);
@@ -245,8 +339,44 @@ impl RelmListItem for ModRowItem {
     }
 
     fn unbind(&mut self, widgets: &mut Self::Widgets, _root: &mut Self::Root) {
+        if let Some(handle) = widgets.icon_task.take() {
+            handle.abort();
+        }
         *widgets.bound_file.borrow_mut() = None;
+        widgets.icon.set_icon_name(Some(PageIcon::Mods.name()));
     }
+}
+
+/// Sort order of the installed mod list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModSort {
+    #[default]
+    NameAsc,
+    NameDesc,
+    SizeAsc,
+    SizeDesc,
+}
+
+impl ModSort {
+    pub fn title(self) -> String {
+        match self {
+            Self::NameAsc => t!("instance-mods-sort-name-asc", "Name (A–Z)"),
+            Self::NameDesc => t!("instance-mods-sort-name-desc", "Name (Z–A)"),
+            Self::SizeAsc => t!("instance-mods-sort-size-asc", "Size (smallest first)"),
+            Self::SizeDesc => t!("instance-mods-sort-size-desc", "Size (largest first)"),
+        }
+    }
+}
+
+/// Everything the mod list needs, produced by one background scan.
+#[derive(Debug)]
+pub struct ModsSnapshot {
+    pub entries: Vec<ModEntry>,
+    pub metadata: HashMap<String, ResourceMetadata>,
+    /// Display names read from jars without provenance metadata.
+    pub jar_names: HashMap<String, String>,
+    /// Icons embedded in jars, decoded into textures by the UI thread.
+    pub jar_icons: HashMap<String, Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -300,6 +430,7 @@ struct ModFilterState {
 pub struct ModsInit {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub instances: Arc<SharedState<InstanceManager>>,
+    pub icon_cache: Arc<IconCache>,
 }
 
 #[derive(Debug)]
@@ -330,6 +461,12 @@ pub enum ModsInput {
     /// Search & status filter bar.
     SearchChanged(String),
     FilterChanged(ModStatusFilter),
+    /// Sort order of the list changed.
+    SortChanged(ModSort),
+    /// The "download mods" action was activated.
+    RequestDownload,
+    /// The "check for updates" action was activated.
+    RequestUpdates,
 
     /// Local `.jar` / `.jar.disabled` import (file dialog or drag-and-drop).
     OpenImportDialog,
@@ -339,13 +476,17 @@ pub enum ModsInput {
 #[derive(Debug)]
 pub enum ModsOutput {
     ShowToast(String),
+    /// Open the download centre for the current instance.
+    OpenDownload,
+    /// Check the current instance's mods for updates.
+    OpenUpdates,
 }
 
 #[derive(Debug)]
 pub enum ModsCmdOutput {
     ModsLoaded {
         request_id: u64,
-        result: Result<Vec<ModEntry>, String>,
+        result: Result<ModsSnapshot, String>,
     },
 
     ModToggled {
@@ -382,6 +523,17 @@ pub struct ModsPage {
     filter_state: Rc<RefCell<ModFilterState>>,
     selection_toggle: gtk::ToggleButton,
     selected: Rc<RefCell<HashSet<String>>>,
+    /// Provenance metadata of the installed resources, keyed by file name.
+    metadata: Rc<RefCell<HashMap<String, ResourceMetadata>>>,
+    /// Display names read from jars without provenance metadata.
+    jar_names: Rc<RefCell<HashMap<String, String>>>,
+    /// Icons embedded in jars, decoded once per scan.
+    textures: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
+    icon_cache: Arc<IconCache>,
+    /// Current sort order of the list.
+    sort: ModSort,
+    /// "All" radio of the filter section, used to reset the menu.
+    filter_all: gtk::CheckButton,
     state: LoadState,
     /// Indicates a file operation is in progress (not loading).
     busy: bool,
@@ -494,13 +646,54 @@ impl ModsPage {
     }
 
     fn set_entries(&mut self, entries: Vec<ModEntry>, sender: &ComponentSender<Self>) {
+        let sort = self.sort;
+
+        // Sort by the name the row shows, not by the file name.
+        let keyed: Vec<(String, ModEntry)> = {
+            let metadata = self.metadata.borrow();
+            let jar_names = self.jar_names.borrow();
+
+            let mut keyed: Vec<(String, ModEntry)> = entries
+                .into_iter()
+                .map(|entry| {
+                    let name = entry
+                        .file_name
+                        .strip_suffix(".disabled")
+                        .unwrap_or(&entry.file_name);
+
+                    let title = metadata
+                        .get(name)
+                        .or_else(|| metadata.get(&entry.file_name))
+                        .map(|document| document.name.clone())
+                        .or_else(|| jar_names.get(&entry.file_name).cloned())
+                        .unwrap_or_else(|| entry.display_name.clone());
+
+                    (title, entry)
+                })
+                .collect();
+
+            keyed.sort_by(|(a_name, a), (b_name, b)| match sort {
+                ModSort::NameAsc => a_name.to_lowercase().cmp(&b_name.to_lowercase()),
+                ModSort::NameDesc => b_name.to_lowercase().cmp(&a_name.to_lowercase()),
+                ModSort::SizeAsc => a.size.cmp(&b.size).then_with(|| a_name.cmp(b_name)),
+                ModSort::SizeDesc => b.size.cmp(&a.size).then_with(|| a_name.cmp(b_name)),
+            });
+
+            keyed
+        };
+
         self.mod_list.clear();
-        for entry in entries {
+
+        for (_, entry) in keyed {
             self.mod_list.append(ModRowItem {
                 entry,
                 sender: sender.clone(),
                 selection_toggle: self.selection_toggle.clone(),
                 selected: Rc::clone(&self.selected),
+                metadata: Rc::clone(&self.metadata),
+                jar_names: Rc::clone(&self.jar_names),
+                textures: Rc::clone(&self.textures),
+                icon_cache: Arc::clone(&self.icon_cache),
             });
         }
     }
@@ -523,7 +716,60 @@ impl ModsPage {
 
         sender.oneshot_command(async move {
             let result = relm4::tokio::task::spawn_blocking(move || {
-                craftport_core::mods::list_mods(&mods_dir).map_err(|err| err.to_i18n())
+                let entries =
+                    craftport_core::mods::list_mods(&mods_dir).map_err(|err| err.to_i18n())?;
+
+                // Provenance metadata is read next to the files, so the rows can
+                // show the installed version and provider.
+                let metadata: HashMap<String, ResourceMetadata> =
+                    craftport_core::resources::installed_metadata(&mods_dir)
+                        .into_iter()
+                        .map(|document| (document.filename.clone(), document))
+                        .collect();
+
+                // Jars without (complete) metadata still carry a display name
+                // and often an icon; read those from the archive.
+                let mut jar_names = HashMap::new();
+                let mut jar_icons = HashMap::new();
+
+                for entry in &entries {
+                    let document = metadata.get(&entry.file_name).or_else(|| {
+                        entry
+                            .file_name
+                            .strip_suffix(".disabled")
+                            .and_then(|name| metadata.get(name))
+                    });
+
+                    let has_name = document.is_some_and(|document| !document.name.is_empty());
+                    let has_icon = document.is_some_and(|document| document.icon_url.is_some());
+
+                    if has_name && has_icon {
+                        continue;
+                    }
+
+                    match jarmeta::read_mod_info(&entry.path) {
+                        Ok(Some(info)) => {
+                            if !has_name && let Some(name) = info.name {
+                                jar_names.insert(entry.file_name.clone(), name);
+                            }
+                            if !has_icon && let Some(icon) = info.icon {
+                                jar_icons.insert(entry.file_name.clone(), icon);
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(err) => warn!(
+                            "Failed to read metadata from {}: {err}",
+                            entry.path.display()
+                        ),
+                    }
+                }
+
+                Ok(ModsSnapshot {
+                    entries,
+                    metadata,
+                    jar_names,
+                    jar_icons,
+                })
             })
             .await;
 
@@ -775,6 +1021,10 @@ impl ModsPage {
                 sender: sender.clone(),
                 selection_toggle: self.selection_toggle.clone(),
                 selected: Rc::clone(&self.selected),
+                metadata: Rc::clone(&self.metadata),
+                jar_names: Rc::clone(&self.jar_names),
+                textures: Rc::clone(&self.textures),
+                icon_cache: Arc::clone(&self.icon_cache),
             },
         );
     }
@@ -994,6 +1244,10 @@ impl Component for ModsPage {
                     set_margin_end: 12,
 
                     gtk::Box {
+                        set_orientation: gtk::Orientation::Vertical,
+                        set_spacing: 12,
+
+                    gtk::Box {
                         set_spacing: 8,
 
                         #[name = "search_entry"]
@@ -1006,44 +1260,14 @@ impl Component for ModsPage {
                             },
                         },
 
-                        #[name = "filter_group"]
-                        adw::ToggleGroup {
-                            connect_active_name_notify[sender] => move |group| {
-                                let filter = ModStatusFilter::from_toggle_name(group.active_name().as_deref());
-                                sender.input(ModsInput::FilterChanged(filter));
-                            },
-
-                            #[wrap(Clone::clone)]
-                            add = &adw::Toggle {
-                                set_name: Some(ModStatusFilter::All.as_str()),
-                                #[watch]
-                                set_label: Some(&ModStatusFilter::All.title()),
-                            },
-
-                            #[wrap(Clone::clone)]
-                            add = &adw::Toggle {
-                                set_name: Some(ModStatusFilter::Enabled.as_str()),
-                                #[watch]
-                                set_label: Some(&ModStatusFilter::Enabled.title()),
-                            },
-
-                            #[wrap(Clone::clone)]
-                            add = &adw::Toggle {
-                                  set_name: Some(ModStatusFilter::Disabled.as_str()),
-                                  #[watch]
-                                set_label: Some(&ModStatusFilter::Disabled.title()),
-                            },
-
-                            set_active_name: Some(ModStatusFilter::All.as_str()),
-                        },
-
-                        gtk::Button {
-                            set_icon_name: "view-refresh-symbolic",
+                        #[name = "options_button"]
+                        gtk::MenuButton {
+                            set_icon_name: "view-more-symbolic",
+                            set_primary: true,
                             #[watch]
-                            set_tooltip_text: Some(&t!("instance-mods-refresh-tooltip", "Refresh mod list")),
+                            set_tooltip_text: Some(&t!("instance-mods-options-tooltip", "Filter and sort")),
                             #[watch]
                             set_sensitive: !model.is_busy(),
-                            connect_clicked => ModsInput::Reload,
                         },
 
                         #[local_ref]
@@ -1059,6 +1283,55 @@ impl Component for ModsPage {
                             },
 
                         },
+
+                    },
+
+                    // Instance-level actions, kept out of the header and spread
+                    // evenly across the content width.
+                    gtk::Box {
+                        set_homogeneous: true,
+                        set_spacing: 8,
+
+                        gtk::Button {
+                            set_hexpand: true,
+                            #[watch]
+                            set_sensitive: !model.is_busy(),
+                            connect_clicked => ModsInput::OpenImportDialog,
+
+                            adw::ButtonContent {
+                                set_icon_name: "document-open-symbolic",
+                                #[watch]
+                                set_label: &t!("instance-mods-import", "Import"),
+                            },
+                        },
+
+                        gtk::Button {
+                            set_hexpand: true,
+                            #[watch]
+                            set_sensitive: !model.is_busy(),
+                            connect_clicked => ModsInput::RequestDownload,
+
+                            adw::ButtonContent {
+                                set_icon_name: PageIcon::Downloads.name(),
+                                #[watch]
+                                set_label: &t!("instance-mods-download", "Download Mods"),
+                            },
+                        },
+
+                        gtk::Button {
+                            set_hexpand: true,
+                            #[watch]
+                            set_sensitive: !model.is_busy(),
+                            connect_clicked => ModsInput::RequestUpdates,
+
+                            adw::ButtonContent {
+                                set_icon_name: "software-update-available-symbolic",
+                                #[watch]
+                                set_label: &t!("instance-mods-updates", "Check for Updates"),
+                            },
+                        },
+
+                    },
 
                     },
 
@@ -1093,7 +1366,7 @@ impl Component for ModsPage {
 
                     add_named[Some("empty")] = &adw::StatusPage {
                         add_css_class: "compact",
-                        set_icon_name: Some("application-x-addon-symbolic"),
+                        set_icon_name: Some("craftport-mods"),
 
                         #[watch]
                         set_title: &t!("instance-mods-empty-title", "No Mods Installed"),
@@ -1249,6 +1522,100 @@ impl Component for ModsPage {
         init.config
             .subscribe(sender.input_sender(), |_| ModsInput::Refresh);
 
+        // Filter, sort and refresh live in one "view options" menu, which keeps
+        // the toolbar down to a search field and two buttons.
+        let filter_all = gtk::CheckButton::with_label(&ModStatusFilter::All.title());
+        filter_all.set_active(true);
+        let filter_enabled = gtk::CheckButton::with_label(&ModStatusFilter::Enabled.title());
+        filter_enabled.set_group(Some(&filter_all));
+        let filter_disabled = gtk::CheckButton::with_label(&ModStatusFilter::Disabled.title());
+        filter_disabled.set_group(Some(&filter_all));
+
+        for (button, status) in [
+            (&filter_all, ModStatusFilter::All),
+            (&filter_enabled, ModStatusFilter::Enabled),
+            (&filter_disabled, ModStatusFilter::Disabled),
+        ] {
+            button.connect_toggled({
+                let sender = sender.clone();
+                move |button| {
+                    if button.is_active() {
+                        sender.input(ModsInput::FilterChanged(status));
+                    }
+                }
+            });
+        }
+
+        let mut sort_buttons = Vec::new();
+        let mut first_sort: Option<gtk::CheckButton> = None;
+
+        for sort in [
+            ModSort::NameAsc,
+            ModSort::NameDesc,
+            ModSort::SizeDesc,
+            ModSort::SizeAsc,
+        ] {
+            let button = gtk::CheckButton::with_label(&sort.title());
+
+            match &first_sort {
+                Some(first) => button.set_group(Some(first)),
+                None => {
+                    button.set_active(true);
+                    first_sort = Some(button.clone());
+                }
+            }
+
+            button.connect_toggled({
+                let sender = sender.clone();
+                move |button| {
+                    if button.is_active() {
+                        sender.input(ModsInput::SortChanged(sort));
+                    }
+                }
+            });
+
+            sort_buttons.push(button);
+        }
+
+        let options = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        options.set_margin_top(12);
+        options.set_margin_bottom(12);
+        options.set_margin_start(12);
+        options.set_margin_end(12);
+
+        let filter_title = gtk::Label::new(Some(&t!("instance-mods-filter-title", "Filter")));
+        filter_title.set_halign(gtk::Align::Start);
+        filter_title.add_css_class("heading");
+        options.append(&filter_title);
+
+        for button in [&filter_all, &filter_enabled, &filter_disabled] {
+            options.append(button);
+        }
+
+        options.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+        let sort_title = gtk::Label::new(Some(&t!("instance-mods-sort-title", "Sort by")));
+        sort_title.set_halign(gtk::Align::Start);
+        sort_title.add_css_class("heading");
+        options.append(&sort_title);
+
+        for button in &sort_buttons {
+            options.append(button);
+        }
+
+        options.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+        let refresh = gtk::Button::with_label(&t!("instance-mods-refresh", "Refresh"));
+        refresh.add_css_class("flat");
+        refresh.connect_clicked({
+            let sender = sender.clone();
+            move |_| sender.input(ModsInput::Reload)
+        });
+        options.append(&refresh);
+
+        let options_popover = gtk::Popover::new();
+        options_popover.set_child(Some(&options));
+
         let model = Self {
             instances: init.instances,
             current: None,
@@ -1256,6 +1623,12 @@ impl Component for ModsPage {
             filter_state,
             selection_toggle: gtk::ToggleButton::new(),
             selected: Rc::new(RefCell::new(HashSet::new())),
+            metadata: Rc::new(RefCell::new(HashMap::new())),
+            jar_names: Rc::new(RefCell::new(HashMap::new())),
+            textures: Rc::new(RefCell::new(HashMap::new())),
+            icon_cache: init.icon_cache,
+            sort: ModSort::default(),
+            filter_all,
             state: LoadState::Idle,
             busy: false,
             request_id: 0,
@@ -1265,6 +1638,7 @@ impl Component for ModsPage {
         let widgets = view_output!();
 
         widgets.list_clamp.set_child(Some(&model.mod_list.view));
+        widgets.options_button.set_popover(Some(&options_popover));
 
         ComponentParts { model, widgets }
     }
@@ -1291,9 +1665,7 @@ impl Component for ModsPage {
                 }
 
                 widgets.search_entry.set_text("");
-                widgets
-                    .filter_group
-                    .set_active_name(Some(ModStatusFilter::All.as_str()));
+                self.filter_all.set_active(true);
 
                 self.mod_list.clear();
 
@@ -1318,6 +1690,21 @@ impl Component for ModsPage {
                 }
                 self.mod_list.notify_filter_changed(0);
                 self.prune_hidden_selection();
+            }
+
+            ModsInput::RequestDownload => {
+                let _ = sender.output(ModsOutput::OpenDownload);
+            }
+
+            ModsInput::RequestUpdates => {
+                let _ = sender.output(ModsOutput::OpenUpdates);
+            }
+
+            ModsInput::SortChanged(sort) => {
+                if self.sort != sort {
+                    self.sort = sort;
+                    self.rebuild_list(&sender);
+                }
             }
 
             ModsInput::FilterChanged(status) => {
@@ -1427,8 +1814,28 @@ impl Component for ModsPage {
             ModsCmdOutput::ModsLoaded { request_id, result } if request_id == self.request_id => {
                 self.busy = false;
                 match result {
-                    Ok(entries) => {
+                    Ok(snapshot) => {
+                        let metadata_changed = *self.metadata.borrow() != snapshot.metadata;
+                        *self.metadata.borrow_mut() = snapshot.metadata;
+                        *self.jar_names.borrow_mut() = snapshot.jar_names;
+
+                        let mut textures = HashMap::new();
+                        for (file_name, bytes) in snapshot.jar_icons {
+                            match gtk::gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)) {
+                                Ok(texture) => {
+                                    textures.insert(file_name, texture);
+                                }
+                                Err(err) => {
+                                    warn!("Failed to decode the icon of '{file_name}': {err}")
+                                }
+                            }
+                        }
+                        *self.textures.borrow_mut() = textures;
+
+                        let entries = snapshot.entries;
+
                         let unchanged = self.state == LoadState::Ready
+                            && !metadata_changed
                             && usize::try_from(self.mod_list.len())
                                 .is_ok_and(|len| len == entries.len())
                             && (0..self.mod_list.len()).zip(&entries).all(|(i, e)| {

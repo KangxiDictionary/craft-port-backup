@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use craftport_core::{Instance, LauncherConfig, ModLoader, manager::InstanceManager};
@@ -179,6 +180,10 @@ pub enum ListInput {
     SelectInstance(String),
     RemoveInstance(String),
     OpenDetail(String),
+    /// Ask the user for a modpack archive to import.
+    ImportModpack,
+    /// Open the download centre on the "Game" page.
+    OpenGameDownload,
     Refresh,
 }
 
@@ -192,6 +197,10 @@ pub struct ListPage {
 pub enum ListOutput {
     ShowToast(String),
     OpenDetail(String),
+    /// Import a local modpack file.
+    ImportModpack(PathBuf),
+    /// Open the download centre on the "Game" page to install a new instance.
+    OpenGameDownload,
 }
 
 impl ListPage {
@@ -232,6 +241,34 @@ impl SimpleComponent for ListPage {
         adw::PreferencesPage {
             #[watch]
             set_title: &t!("instances-list-title","Instances"),
+
+            // Entry points pinned above the instance list.
+            adw::PreferencesGroup {
+                gtk::Box {
+                    set_orientation: gtk::Orientation::Horizontal,
+                    set_homogeneous: true,
+                    set_spacing: 8,
+
+                    gtk::Button {
+                        connect_clicked => ListInput::ImportModpack,
+                        adw::ButtonContent {
+                            set_icon_name: "document-open-symbolic",
+                            #[watch]
+                            set_label: &t!("instances-list-import-modpack", "Import Modpack"),
+                        },
+                    },
+
+                    gtk::Button {
+                        add_css_class: "suggested-action",
+                        connect_clicked => ListInput::OpenGameDownload,
+                        adw::ButtonContent {
+                            set_icon_name: "list-add-symbolic",
+                            #[watch]
+                            set_label: &t!("instances-list-new-instance", "Install New Instance"),
+                        },
+                    },
+                },
+            },
 
             #[local_ref]
             instances_group -> adw::PreferencesGroup {
@@ -315,6 +352,43 @@ impl SimpleComponent for ListPage {
                 }
                 self.save_config(&sender);
                 self.rebuild_rows();
+            }
+            ListInput::OpenGameDownload => {
+                let _ = sender.output(ListOutput::OpenGameDownload);
+            }
+            ListInput::ImportModpack => {
+                let filter = gtk::FileFilter::new();
+                filter.set_name(Some(&t!(
+                    "download-modpack-import-filter",
+                    "Modpack Files (*.mrpack, *.zip)"
+                )));
+                filter.add_suffix("mrpack");
+                filter.add_suffix("zip");
+
+                let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+                filters.append(&filter);
+
+                let dialog = gtk::FileDialog::builder()
+                    .title(t!("download-modpack-import-dialog-title", "Import Modpack"))
+                    .filters(&filters)
+                    .default_filter(&filter)
+                    .build();
+
+                let window = relm4::main_application().active_window();
+                let sender = sender.clone();
+
+                dialog.open(
+                    window.as_ref(),
+                    gtk::gio::Cancellable::NONE,
+                    move |result| {
+                        let Ok(file) = result else {
+                            return;
+                        };
+                        if let Some(path) = file.path() {
+                            let _ = sender.output(ListOutput::ImportModpack(path));
+                        }
+                    },
+                );
             }
             ListInput::Refresh => {
                 self.rebuild_rows();

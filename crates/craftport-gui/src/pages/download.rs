@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::icons::PageIcon;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -11,10 +13,10 @@ use crate::pages::download::game::{GameInit, GameInput, GameOutput, GamePage};
 use crate::pages::download::java::{JavaInit, JavaOutput, JavaPage};
 use crate::t;
 use adw::prelude::*;
-use craftport_core::LauncherConfig;
 use craftport_core::java::ManagedJavaVersion;
 use craftport_core::java::download::JavaProvider;
-use craftport_minecraft::{AssetItemData, ProjectType, VersionEntry};
+use craftport_core::{LauncherConfig, manager::InstanceManager};
+use craftport_minecraft::{AssetItemData, ProjectHost, ProjectType, VersionEntry};
 use libadwaita::NavigationPage;
 use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent};
@@ -100,6 +102,7 @@ impl DownloadPage {
 
 pub struct DownloadInit {
     pub config: Arc<SharedState<LauncherConfig>>,
+    pub mgr: Arc<SharedState<InstanceManager>>,
     pub client: reqwest::Client,
     pub cache_dir: PathBuf,
     pub runtimes_dir: PathBuf,
@@ -112,14 +115,21 @@ pub enum DownloadInput {
     Refresh,
     SelectGameVersion(VersionEntry),
     ShowToast(String),
-    SelectAsset(AssetItemData),
+    /// The browser confirmed a selection; forward it to the review page.
+    InstallResources {
+        items: Vec<AssetItemData>,
+        instance: Option<String>,
+    },
+    /// Update the "installed" badges of every browser page.
+    SetInstalled(HashSet<(ProjectHost, String)>),
+    /// Preselect the instance the browser filters/badges against.
+    BindInstance(Option<crate::pages::download::browser::TargetInstance>),
     InstallJava {
         version: ManagedJavaVersion,
         provider: JavaProvider,
     },
     OpenJava,
     Activate,
-    ImportModpack,
 }
 
 #[derive(Debug)]
@@ -127,12 +137,14 @@ pub enum DownloadOutput {
     ShowToast(String),
     Back,
     SelectGameVersion(VersionEntry),
-    SelectAsset(Box<AssetItemData>),
+    InstallResources {
+        items: Vec<AssetItemData>,
+        instance: Option<String>,
+    },
     InstallJava {
         version: ManagedJavaVersion,
         provider: JavaProvider,
     },
-    ImportModpack(PathBuf),
 }
 
 #[relm4::component(pub)]
@@ -153,19 +165,58 @@ impl SimpleComponent for DownloadPage {
                 #[wrap(Some)]
                 set_child = &adw::ToolbarView {
                     add_top_bar = &adw::HeaderBar {
-                        pack_start = &gtk::Button {
-                            set_icon_name: "go-previous-symbolic",
-                            #[watch]
-                            set_tooltip_text: Some(&t!("instance-detail-button-back", "Back")),
-                            connect_clicked[sender] => move |_|{
-                                let _ = sender.output(DownloadOutput::Back);
-                            }
-                        },
-
+                        // This header only spans the sidebar, so showing the
+                        // window title here just truncates it between the
+                        // window controls and the edge of the sidebar. The page
+                        // title is shown in the content header instead.
+                        set_show_title: false,
                     },
                     #[wrap(Some)]
-                    set_content = &adw::ViewSwitcherSidebar {
-                        set_stack: Some(stack),
+                    set_content = &gtk::Box {
+                        set_orientation: gtk::Orientation::Vertical,
+
+                        adw::ViewSwitcherSidebar {
+                            set_vexpand: true,
+                            set_stack: Some(stack),
+                        },
+
+                        gtk::Separator {},
+
+                        // Leaving the download centre mirrors the "Download
+                        // Center" entry at the bottom of the main sidebar, and
+                        // keeps the header free of extra buttons.
+                        gtk::Button {
+                            add_css_class: "flat",
+                            set_margin_all: 6,
+                            connect_clicked[sender] => move |_| {
+                                let _ = sender.output(DownloadOutput::Back);
+                            },
+
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 12,
+                                set_margin_start: 6,
+                                set_margin_end: 6,
+                                set_margin_top: 6,
+                                set_margin_bottom: 6,
+
+                                gtk::Image {
+                                    set_icon_name: Some(PageIcon::Home.name()),
+                                },
+
+                                gtk::Label {
+                                    set_hexpand: true,
+                                    set_halign: gtk::Align::Start,
+                                    #[watch]
+                                    set_label: &t!("download-page-back-to-main", "Main Menu"),
+                                },
+
+                                gtk::Image {
+                                    set_icon_name: Some("go-next-symbolic"),
+                                    add_css_class: "dim-label",
+                                },
+                            }
+                        },
                     },
                 },
             },
@@ -179,35 +230,18 @@ impl SimpleComponent for DownloadPage {
                 #[wrap(Some)]
                 set_child = &adw::ToolbarView {
 
-                    add_top_bar = &adw::HeaderBar {
-                        pack_end = &gtk::Button {
-                            #[watch]
-                            set_visible: model.current_page == NavPage::Modpack,
-                            #[watch]
-                            set_tooltip_text: Some(&t!(
-                                "download-modpack-import-tooltip",
-                                "Import local modpack (.mrpack, .zip)"
-                            )),
-                            connect_clicked => DownloadInput::ImportModpack,
-
-                            adw::ButtonContent {
-                                set_icon_name: "document-open-symbolic",
-                                #[watch]
-                                set_label: &t!("download-modpack-import", "Import"),
-                            },
-                        },
-                    },
+                    add_top_bar = &adw::HeaderBar {},
 
                     #[wrap(Some)]
                     #[local_ref]
                     set_content = stack ->adw::ViewStack {
 
-                        add_titled_with_icon: (model.game_page.widget(), Some(NavPage::Game.as_str()), &NavPage::Game.title(), "input-gaming-symbolic"),
-                        add_titled_with_icon: (model.modpack_page.widget(), Some(NavPage::Modpack.as_str()), &NavPage::Modpack.title(), "package-x-generic-symbolic"),
-                        add_titled_with_icon: (model.mod_page.widget(), Some(NavPage::Mod.as_str()), &NavPage::Mod.title(), "application-x-addon-symbolic"),
-                        add_titled_with_icon: (model.resource_pack_page.widget(), Some(NavPage::ResourcePack.as_str()), &NavPage::ResourcePack.title(), "applications-graphics-symbolic"),
-                        add_titled_with_icon: (model.shader_page.widget(), Some(NavPage::Shader.as_str()), &NavPage::Shader.title(), "weather-clear-symbolic"),
-                        add_titled_with_icon: (model.java_page.widget(), Some(NavPage::Java.as_str()), &NavPage::Java.title(), "craftport-java-symbolic"),
+                        add_titled_with_icon: (model.game_page.widget(), Some(NavPage::Game.as_str()), &NavPage::Game.title(), PageIcon::Game.name()),
+                        add_titled_with_icon: (model.modpack_page.widget(), Some(NavPage::Modpack.as_str()), &NavPage::Modpack.title(), PageIcon::Modpacks.name()),
+                        add_titled_with_icon: (model.mod_page.widget(), Some(NavPage::Mod.as_str()), &NavPage::Mod.title(), PageIcon::Mods.name()),
+                        add_titled_with_icon: (model.resource_pack_page.widget(), Some(NavPage::ResourcePack.as_str()), &NavPage::ResourcePack.title(), PageIcon::ResourcePacks.name()),
+                        add_titled_with_icon: (model.shader_page.widget(), Some(NavPage::Shader.as_str()), &NavPage::Shader.title(), PageIcon::ShaderPacks.name()),
+                        add_titled_with_icon: (model.java_page.widget(), Some(NavPage::Java.as_str()), &NavPage::Java.title(), PageIcon::Java.name()),
 
                         #[watch]
                         set_visible_child_name: model.current_page.as_str(),
@@ -241,14 +275,17 @@ impl SimpleComponent for DownloadPage {
             BrowserPage::builder()
                 .launch(BrowserInit {
                     project_type,
+                    mgr: Arc::clone(&init.mgr),
                     config: Arc::clone(&init.config),
                     client: init.client.clone(),
                     cache_dir: init.cache_dir.clone(),
                     icon_cache: Arc::clone(&init.icon_cache),
                 })
                 .forward(sender.input_sender(), |msg| match msg {
-                    BrowserOutput::Selected(item) => DownloadInput::SelectAsset(item),
-                    BrowserOutput::ShowToast(m) => DownloadInput::ShowToast(m),
+                    BrowserOutput::Install { items, instance } => {
+                        DownloadInput::InstallResources { items, instance }
+                    }
+                    BrowserOutput::ShowToast(message) => DownloadInput::ShowToast(message),
                 })
         };
 
@@ -327,8 +364,27 @@ impl SimpleComponent for DownloadPage {
             DownloadInput::ShowToast(message) => {
                 let _ = sender.output(DownloadOutput::ShowToast(message));
             }
-            DownloadInput::SelectAsset(item) => {
-                let _ = sender.output(DownloadOutput::SelectAsset(Box::new(item)));
+            DownloadInput::InstallResources { items, instance } => {
+                let _ = sender.output(DownloadOutput::InstallResources { items, instance });
+            }
+            DownloadInput::BindInstance(instance) => {
+                self.mod_page
+                    .emit(BrowserInput::SelectTargetInstance(instance.clone()));
+                self.modpack_page
+                    .emit(BrowserInput::SelectTargetInstance(instance.clone()));
+                self.resource_pack_page
+                    .emit(BrowserInput::SelectTargetInstance(instance.clone()));
+                self.shader_page
+                    .emit(BrowserInput::SelectTargetInstance(instance));
+            }
+            DownloadInput::SetInstalled(installed) => {
+                self.mod_page
+                    .emit(BrowserInput::SetInstalled(installed.clone()));
+                self.modpack_page
+                    .emit(BrowserInput::SetInstalled(installed.clone()));
+                self.resource_pack_page
+                    .emit(BrowserInput::SetInstalled(installed.clone()));
+                self.shader_page.emit(BrowserInput::SetInstalled(installed));
             }
             DownloadInput::Navigate(nav) => {
                 self.current_page = nav;
@@ -343,36 +399,6 @@ impl SimpleComponent for DownloadPage {
             DownloadInput::OpenJava => {
                 self.current_page = NavPage::Java;
                 self.activate_current_page();
-            }
-            DownloadInput::ImportModpack => {
-                let filter = gtk::FileFilter::new();
-                filter.set_name(Some(&t!(
-                    "download-modpack-import-filter",
-                    "Modpack Files (*.mrpack, *.zip)"
-                )));
-                filter.add_suffix("mrpack");
-                filter.add_suffix("zip");
-
-                let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
-                filters.append(&filter);
-
-                let dialog = gtk::FileDialog::builder()
-                    .title(t!("download-modpack-import-dialog-title", "Import Modpack"))
-                    .filters(&filters)
-                    .default_filter(&filter)
-                    .build();
-
-                let window = relm4::main_application().active_window();
-                let sender = sender.clone();
-
-                dialog.open(window.as_ref(), gtk::gio::Cancellable::NONE, move |res| {
-                    let Ok(file) = res else {
-                        return;
-                    };
-                    if let Some(path) = file.path() {
-                        let _ = sender.output(DownloadOutput::ImportModpack(path));
-                    }
-                });
             }
         }
     }

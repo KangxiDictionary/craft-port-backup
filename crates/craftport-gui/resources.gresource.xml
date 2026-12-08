@@ -10,5 +10,29 @@
         <file alias="icons/scalable/actions/craftport-quilt.svg" preprocess="xml-stripblanks">quilt.svg</file>
         <file alias="icons/scalable/actions/craftport-default-avatar.svg" preprocess="xml-stripblanks">default-avatar.svg</file>
         <file alias="icons/scalable/actions/craftport-java-symbolic.svg" preprocess="xml-stripblanks">java-symbolic.svg</file>
+        <file alias="icons/scalable/actions/craftport-accounts.svg" preprocess="xml-stripblanks">prism/craftport-accounts.svg</file>
+        <file alias="icons/scalable/actions/craftport-downloads.svg" preprocess="xml-stripblanks">prism/craftport-downloads.svg</file>
+        <file alias="icons/scalable/actions/craftport-game.svg" preprocess="xml-stripblanks">prism/craftport-game.svg</file>
+        <file alias="icons/scalable/actions/craftport-home.svg" preprocess="xml-stripblanks">prism/craftport-home.svg</file>
+        <file alias="icons/scalable/actions/craftport-instances.svg" preprocess="xml-stripblanks">prism/craftport-instances.svg</file>
+        <file alias="icons/scalable/actions/craftport-java.svg" preprocess="xml-stripblanks">prism/craftport-java.svg</file>
+        <file alias="icons/scalable/actions/craftport-modpacks.svg" preprocess="xml-stripblanks">prism/craftport-modpacks.svg</file>
+        <file alias="icons/scalable/actions/craftport-mods.svg" preprocess="xml-stripblanks">prism/craftport-mods.svg</file>
+        <file alias="icons/scalable/actions/craftport-resourcepacks.svg" preprocess="xml-stripblanks">prism/craftport-resourcepacks.svg</file>
+        <file alias="icons/scalable/actions/craftport-settings.svg" preprocess="xml-stripblanks">prism/craftport-settings.svg</file>
+        <file alias="icons/scalable/actions/craftport-shaderpacks.svg" preprocess="xml-stripblanks">prism/craftport-shaderpacks.svg</file>
+        <file alias="icons/scalable/actions/craftport-tasks.svg" preprocess="xml-stripblanks">prism/craftport-tasks.svg</file>
+        <file alias="icons/scalable/actions/craftport-accounts-light.svg" preprocess="xml-stripblanks">prism/light/craftport-accounts.svg</file>
+        <file alias="icons/scalable/actions/craftport-downloads-light.svg" preprocess="xml-stripblanks">prism/light/craftport-downloads.svg</file>
+        <file alias="icons/scalable/actions/craftport-game-light.svg" preprocess="xml-stripblanks">prism/light/craftport-game.svg</file>
+        <file alias="icons/scalable/actions/craftport-home-light.svg" preprocess="xml-stripblanks">prism/light/craftport-home.svg</file>
+        <file alias="icons/scalable/actions/craftport-instances-light.svg" preprocess="xml-stripblanks">prism/light/craftport-instances.svg</file>
+        <file alias="icons/scalable/actions/craftport-java-light.svg" preprocess="xml-stripblanks">prism/light/craftport-java.svg</file>
+        <file alias="icons/scalable/actions/craftport-modpacks-light.svg" preprocess="xml-stripblanks">prism/light/craftport-modpacks.svg</file>
+        <file alias="icons/scalable/actions/craftport-mods-light.svg" preprocess="xml-stripblanks">prism/light/craftport-mods.svg</file>
+        <file alias="icons/scalable/actions/craftport-resourcepacks-light.svg" preprocess="xml-stripblanks">prism/light/craftport-resourcepacks.svg</file>
+        <file alias="icons/scalable/actions/craftport-settings-light.svg" preprocess="xml-stripblanks">prism/light/craftport-settings.svg</file>
+        <file alias="icons/scalable/actions/craftport-shaderpacks-light.svg" preprocess="xml-stripblanks">prism/light/craftport-shaderpacks.svg</file>
+        <file alias="icons/scalable/actions/craftport-tasks-light.svg" preprocess="xml-stripblanks">prism/light/craftport-tasks.svg</file>
     </gresource>
 </gresources>

@@ -91,6 +91,9 @@ pub enum MinecraftError {
     #[error("Modpack specifies multiple mod loaders")]
     ModpackMultipleModLoaders,
 
+    #[error("Resource metadata for '{slug}' is invalid: {reason}")]
+    ResourceMetadataInvalid { slug: String, reason: String },
+
     #[error("Missing CurseForge API key")]
     CurseForgeApiKeyMissing,
 

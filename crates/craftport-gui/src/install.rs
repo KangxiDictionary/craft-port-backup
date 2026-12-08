@@ -21,8 +21,8 @@ use craftport_core::{
 };
 use craftport_minecraft::{
     AssetFile, AssetIndex, AssetItemData, AssetVersion, DownloadSource, MetaLoader,
-    MetaLoaderEntry, MinecraftError, ModpackLoader, ModpackManifest, VERSION_MANIFEST_URL,
-    VersionEntry, VersionManifest, VersionMetadata,
+    MetaLoaderEntry, MinecraftError, ModpackLoader, ModpackManifest, ProjectType,
+    VERSION_MANIFEST_URL, VersionEntry, VersionManifest, VersionMetadata,
     download::{DownloadProgress, DownloadTask, download_file_with_progress},
     forge::{self, ForgeManifest, ModernInstallProfile, NeoForgeManifest},
     native_patch::NativePatchTable,
@@ -32,7 +32,7 @@ use parking_lot::Mutex;
 use relm4::{SharedState, tokio};
 use tracing::{info, warn};
 
-use crate::{app::AppMsg, i18n::LocalizeError, pages::installer::asset_config::InstallTarget, t};
+use crate::{app::AppMsg, i18n::LocalizeError, t};
 
 pub struct InstallContext {
     pub mgr: Arc<SharedState<InstanceManager>>,
@@ -809,68 +809,6 @@ pub fn spawn_modpack_install(
     );
 }
 
-pub fn spawn_asset_download(
-    tasks: &Arc<TaskManager>,
-    item: AssetItemData,
-    version: AssetVersion,
-    target: InstallTarget,
-    client: reqwest::Client,
-    config: Arc<SharedState<LauncherConfig>>,
-) {
-    let Some(file) = version.primary_file.clone() else {
-        return;
-    };
-
-    let dest_dir = match target {
-        InstallTarget::CustomDir(dir) => dir,
-        InstallTarget::Instance(inst) => match inst.asset_dir(item.project_type) {
-            Some(dir) => dir,
-            None => {
-                return;
-            }
-        },
-    };
-
-    let download_task = DownloadTask {
-        name: file.filename.clone(),
-        url: file.url,
-        destination: dest_dir.join(&file.filename),
-        sha1: file.sha1.unwrap_or_default(),
-        size: file.size,
-    };
-
-    let stage_labels = vec![t!("install-stage-downloading-files", "Downloading files")];
-    const STAGE_DOWNLOAD: usize = 0;
-
-    tasks.submit(
-        t!("tasks-download-asset", "Download {name}", name = item.title),
-        stage_labels,
-        move |task_id, task_mgr| {
-            let client = client.clone();
-            let download_task = download_task.clone();
-            let download_source = config.read().download_source;
-
-            async move {
-                task_mgr.set_stage_unit(task_id, STAGE_DOWNLOAD, ProgressUnit::Bytes);
-
-                task_mgr.start_stage(task_id, STAGE_DOWNLOAD);
-
-                download_file_with_progress(
-                    &client,
-                    &download_task,
-                    download_source,
-                    |done, total: u64| {
-                        task_mgr.update_stage(task_id, STAGE_DOWNLOAD, done, total, None);
-                    },
-                )
-                .await
-                .map_err(|e| e.to_i18n())?;
-                Ok(())
-            }
-        },
-    );
-}
-
 pub fn spawn_java_install(
     tasks: &Arc<TaskManager>,
     version: ManagedJavaVersion,
@@ -963,6 +901,252 @@ pub fn spawn_java_install(
                 "Java {major} installed",
                 major = version.major()
             )));
+
+            Ok(())
+        }
+    });
+}
+
+/// Where a resource installation writes to.
+#[derive(Debug, Clone)]
+pub enum InstallTarget {
+    Instance(Box<Instance>),
+    CustomDir(PathBuf),
+}
+
+impl InstallTarget {
+    /// Directory that receives resources of `project_type`.
+    ///
+    /// Modpacks are not installable into a target: they create a new instance.
+    pub fn resource_dir(&self, project_type: ProjectType) -> Option<PathBuf> {
+        match self {
+            Self::CustomDir(dir) => Some(dir.clone()),
+            Self::Instance(instance) => instance.asset_dir(project_type),
+        }
+    }
+
+    pub fn instance_id(&self) -> Option<&str> {
+        match self {
+            Self::Instance(instance) => Some(instance.id()),
+            Self::CustomDir(_) => None,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Self::Instance(instance) => instance.config.name.clone(),
+            Self::CustomDir(dir) => dir.display().to_string(),
+        }
+    }
+}
+
+/// One resource queued for installation.
+#[derive(Debug, Clone)]
+pub struct ResourceInstallItem {
+    pub item: AssetItemData,
+    pub version: AssetVersion,
+    /// Resources that pulled this item in, empty for a direct user selection.
+    pub required_by: Vec<String>,
+    /// File of the previous version that should be removed once the new file is
+    /// installed (used by the update flow).
+    pub replaces: Option<String>,
+}
+
+/// A resource that passed validation and can be downloaded.
+struct PlannedResource {
+    item: AssetItemData,
+    version: AssetVersion,
+    dir: PathBuf,
+    file: AssetFile,
+    /// Previous file name to delete after a successful install.
+    replaces: Option<String>,
+}
+
+/// Install a batch of resources into an instance or a folder.
+///
+/// Every file is downloaded with checksum verification, then its provenance
+/// metadata is written next to it so later update checks and dependency
+/// deduplication can find it. Resources whose provider forbids third-party
+/// downloads are reported instead of failing the whole batch.
+pub fn spawn_resource_install(
+    tasks: &Arc<TaskManager>,
+    items: Vec<ResourceInstallItem>,
+    target: InstallTarget,
+    ctx: InstallContext,
+    sender: relm4::Sender<AppMsg>,
+) {
+    if items.is_empty() {
+        return;
+    }
+
+    let total = items.len();
+    let title = t!(
+        "tasks-install-resources",
+        "Install {count} resources",
+        count = total
+    );
+    let stage_labels = vec![t!("install-stage-downloading-files", "Downloading files")];
+
+    tasks.submit(title, stage_labels, move |task_id, task_mgr| {
+        let client = ctx.bulk_client.clone();
+        let config = Arc::clone(&ctx.config);
+        let target = target.clone();
+        let sender = sender.clone();
+        // The task closure is `Fn` (it may be re-run on retry), so the plan has
+        // to be cloned per attempt instead of being moved out of the capture.
+        let items = items.clone();
+
+        async move {
+            task_mgr.set_stage_unit(task_id, 0, ProgressUnit::Count);
+            task_mgr.start_stage(task_id, 0);
+
+            let download_source = config.read().download_source;
+            let concurrency = config.read().max_concurrent_downloads.max(1);
+
+            let mut planned = Vec::new();
+            let mut manual = Vec::new();
+            let mut unsupported = Vec::new();
+
+            for entry in &items {
+                let Some(dir) = target.resource_dir(entry.item.project_type) else {
+                    unsupported.push(entry.item.title.clone());
+                    continue;
+                };
+
+                match entry.version.primary_file.clone() {
+                    Some(file) => planned.push(PlannedResource {
+                        item: entry.item.clone(),
+                        version: entry.version.clone(),
+                        dir,
+                        file,
+                        replaces: entry.replaces.clone(),
+                    }),
+                    None => manual.push(entry.item.title.clone()),
+                }
+            }
+
+            if planned.is_empty() {
+                return Err(t!(
+                    "install-error-nothing-downloadable",
+                    "None of the selected resources can be downloaded automatically"
+                ));
+            }
+
+            let planned_total = planned.len() as u64;
+            let semaphore = Arc::new(tokio::sync::Semaphore::new(concurrency));
+            let mut join_set = tokio::task::JoinSet::new();
+
+            for resource in planned {
+                let permit_source = Arc::clone(&semaphore);
+                let client = client.clone();
+
+                join_set.spawn(async move {
+                    let _permit = permit_source
+                        .acquire_owned()
+                        .await
+                        .map_err(|err| format!("Download queue was closed: {err}"))?;
+
+                    let task = DownloadTask {
+                        name: resource.file.filename.clone(),
+                        url: resource.file.url.clone(),
+                        destination: resource.dir.join(&resource.file.filename),
+                        sha1: resource.file.sha1.clone().unwrap_or_default(),
+                        size: resource.file.size,
+                    };
+
+                    let mut ignore = |_: u64, _: u64| {};
+                    download_file_with_progress(&client, &task, download_source, &mut ignore)
+                        .await
+                        .map_err(|err| format!("{}: {err}", resource.item.title))?;
+
+                    Ok::<PlannedResource, String>(resource)
+                });
+            }
+
+            let mut installed = 0u64;
+            let mut failures = Vec::new();
+            let mut recorded = Vec::new();
+
+            while let Some(joined) = join_set.join_next().await {
+                installed = installed.saturating_add(1);
+                task_mgr.update_stage(task_id, 0, installed, planned_total, None);
+
+                match joined {
+                    Ok(Ok(resource)) => {
+                        match craftport_core::resources::record_install(
+                            &resource.dir,
+                            &resource.item,
+                            &resource.version,
+                            &resource.file.filename,
+                        ) {
+                            Ok(metadata) => {
+                                // Only remove the previous file once the new one
+                                // is on disk and recorded, so a failed update
+                                // never leaves the instance without the resource.
+                                if let Some(previous) = &resource.replaces
+                                    && previous != &resource.file.filename
+                                {
+                                    let old_path = resource.dir.join(previous);
+                                    if let Err(err) = std::fs::remove_file(&old_path) {
+                                        warn!(
+                                            "Failed to remove previous file {}: {err}",
+                                            old_path.display()
+                                        );
+                                    }
+                                }
+
+                                recorded.push(metadata);
+                            }
+                            Err(err) => warn!(
+                                "Failed to record metadata for '{}': {err}",
+                                resource.item.title
+                            ),
+                        }
+                    }
+                    Ok(Err(reason)) => failures.push(reason),
+                    Err(err) => failures.push(format!("Download task panicked: {err}")),
+                }
+            }
+
+            if !failures.is_empty() {
+                return Err(failures.join("; "));
+            }
+
+            if !manual.is_empty() {
+                warn!(
+                    "{} resource(s) require a manual download: {}",
+                    manual.len(),
+                    manual.join(", ")
+                );
+            }
+
+            let message = if manual.is_empty() {
+                t!(
+                    "tasks-install-resources-done",
+                    "Installed {count} resources",
+                    count = recorded.len()
+                )
+            } else {
+                t!(
+                    "tasks-install-resources-partial",
+                    "Installed {count} resources, {manual} require a manual download",
+                    count = recorded.len(),
+                    manual = manual.len()
+                )
+            };
+
+            let _ = sender.send(AppMsg::ShowToast(message));
+
+            if let Some(instance_id) = target.instance_id() {
+                let _ = sender.send(AppMsg::ResourcesChanged(instance_id.to_string()));
+            }
+
+            if !unsupported.is_empty() {
+                warn!(
+                    "Skipped {} resource(s) that cannot be installed into this target",
+                    unsupported.len()
+                );
+            }
 
             Ok(())
         }

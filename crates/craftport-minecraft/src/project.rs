@@ -78,7 +78,8 @@ impl SearchIndex {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ProjectHost {
     #[default]
     Modrinth,
@@ -100,7 +101,7 @@ pub struct AssetFilterState {
 }
 
 /// Unified list item display data (converted from Modrinth or CurseForge)
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetItemData {
     pub host: ProjectHost,
     pub project_type: ProjectType,
@@ -146,7 +147,7 @@ pub enum DependencyType {
     Embedded,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssetDependency {
     pub host: ProjectHost,
     pub project_id: String,
@@ -154,7 +155,7 @@ pub struct AssetDependency {
     pub dependency_type: DependencyType,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssetFile {
     pub url: String,
     pub filename: String,

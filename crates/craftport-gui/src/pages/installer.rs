@@ -1,15 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-pub mod asset_config;
 pub mod configure;
 pub mod loader_select;
 pub mod manual;
 pub mod modpack_config;
+pub mod review;
 pub mod version_select;
 
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -30,18 +29,15 @@ use tracing::{error, info};
 
 use crate::{
     i18n::LocalizeError,
-    install::ModpackInstallSource,
+    install::{InstallTarget, ModpackInstallSource, ResourceInstallItem},
     pages::installer::{
-        asset_config::{
-            AssetConfigInit, AssetConfigInput, AssetConfigOutput, AssetConfigPage, InstallTarget,
-            ResolvedDep,
-        },
         configure::{ConfigureInit, ConfigureInput, ConfigureOutput, ConfigurePage},
         loader_select::{
             LoaderSelectInit, LoaderSelectInput, LoaderSelectOutput, LoaderSelectPage,
         },
         manual::{ManualInit, ManualInput, ManualOutput, ManualPage},
         modpack_config::{ModpackInit, ModpackInput, ModpackOutput, ModpackPage, ModpackSource},
+        review::{ReviewInit, ReviewInput, ReviewOutput, ReviewPage},
         version_select::{
             VersionSelectInit, VersionSelectInput, VersionSelectOutput, VersionSelectPage,
         },
@@ -88,51 +84,6 @@ async fn fetch_asset_versions(
     }
 }
 
-async fn fetch_project_details(
-    client: &reqwest::Client,
-    host: ProjectHost,
-    ids: &[String],
-    cache_dir: &Path,
-    download_source: DownloadSource,
-    force_refresh: bool,
-) -> Result<HashMap<String, AssetItemData>, String> {
-    match host {
-        ProjectHost::Modrinth => modrinth::ProjectDetail::fetch_batch_with_cache(
-            client,
-            ids,
-            cache_dir,
-            download_source,
-            force_refresh,
-        )
-        .await
-        .map(|list| {
-            list.into_iter()
-                .map(|detail| {
-                    let id = detail.id.clone();
-                    (id, AssetItemData::from(detail))
-                })
-                .collect()
-        })
-        .map_err(|e| e.to_i18n()),
-        ProjectHost::CurseForge => {
-            let mod_ids: Vec<u64> = ids
-                .iter()
-                .map(|id| curseforge::parse_project_id(id))
-                .collect::<craftport_minecraft::Result<Vec<_>>>()
-                .map_err(|e| e.to_i18n())?;
-
-            curseforge::fetch_projects_batch_with_cache(client, &mod_ids, cache_dir, force_refresh)
-                .await
-                .map(|list| {
-                    list.into_iter()
-                        .map(|info| (info.id.to_string(), AssetItemData::from(info)))
-                        .collect()
-                })
-                .map_err(|e| e.to_i18n())
-        }
-    }
-}
-
 fn manual_download_url(item: &AssetItemData, version: &AssetVersion) -> Option<String> {
     if version.primary_file.is_some() {
         return None;
@@ -167,7 +118,7 @@ pub enum InstallerStep {
     #[default]
     Configure,
     SelectLoader,
-    AssetConfig,
+    Review,
     SelectVersion,
     ModpackConfig,
     ManualDownloads,
@@ -178,7 +129,7 @@ impl InstallerStep {
         match self {
             Self::Configure => "configure",
             Self::SelectLoader => "select_loader",
-            Self::AssetConfig => "asset_config",
+            Self::Review => "review",
             Self::SelectVersion => "select_version",
             Self::ModpackConfig => "modpack_config",
             Self::ManualDownloads => "manual_downloads",
@@ -209,12 +160,19 @@ pub enum InstallerInput {
     SetLoader(ModLoader, Option<String>),
     OpenVanilla(VersionEntry),
 
-    OpenAsset(Box<AssetItemData>),
+    /// Open the review page with the resources chosen in the browser.
+    OpenReview {
+        items: Vec<AssetItemData>,
+        /// Instance the user preselected in the browser, if any.
+        instance: Option<String>,
+    },
     OpenVersionSelect {
         title: String,
         target_mc_version: Option<String>,
         versions: Vec<AssetVersion>,
         return_to: InstallerStep,
+        /// Index of the review item the choice belongs to, if any.
+        item_index: Option<usize>,
     },
     OpenLocalModpack {
         path: PathBuf,
@@ -223,10 +181,8 @@ pub enum InstallerInput {
     VersionSelectBack,
     VersionSelectFinish(Box<AssetVersion>),
 
-    OpenDependency(Box<ResolvedDep>),
-    InstallAsset {
-        item: Box<AssetItemData>,
-        version: Box<AssetVersion>,
+    InstallResources {
+        items: Vec<ResourceInstallItem>,
         target: InstallTarget,
     },
 
@@ -247,9 +203,8 @@ pub enum InstallerOutput {
     Cancel,
     Created(Box<Instance>, VersionEntry),
     ShowToast(String),
-    InstallAsset {
-        item: Box<AssetItemData>,
-        version: Box<AssetVersion>,
+    InstallResources {
+        items: Vec<ResourceInstallItem>,
         target: InstallTarget,
     },
 
@@ -267,10 +222,11 @@ pub struct InstallerPage {
 
     configure: Controller<ConfigurePage>,
     loader_select: Controller<LoaderSelectPage>,
-    asset_config: Controller<AssetConfigPage>,
+    review: Controller<ReviewPage>,
     modpack_config: Controller<ModpackPage>,
     version_select: Controller<VersionSelectPage>,
     version_select_return_to: InstallerStep,
+    version_select_item: Option<usize>,
     manual: Controller<ManualPage>,
 
     active_install: Arc<Mutex<Option<String>>>,
@@ -323,7 +279,7 @@ impl Component for InstallerPage {
 
             add_named[Some(InstallerStep::Configure.as_str())] = model.configure.widget(),
             add_named[Some(InstallerStep::SelectLoader.as_str())] = model.loader_select.widget(),
-            add_named[Some(InstallerStep::AssetConfig.as_str())] = model.asset_config.widget(),
+            add_named[Some(InstallerStep::Review.as_str())] = model.review.widget(),
             add_named[Some(InstallerStep::SelectVersion.as_str())] = model.version_select.widget(),
             add_named[Some(InstallerStep::ModpackConfig.as_str())] = model.modpack_config.widget(),
             add_named[Some(InstallerStep::ManualDownloads.as_str())] = model.manual.widget(),
@@ -371,26 +327,20 @@ impl Component for InstallerPage {
                 LoaderSelectOutput::ShowToast(message) => InstallerInput::ShowToast(message),
             });
 
-        let asset_config = AssetConfigPage::builder()
-            .launch(AssetConfigInit {
+        let review = ReviewPage::builder()
+            .launch(ReviewInit {
                 mgr: Arc::clone(&init.mgr),
                 config: Arc::clone(&init.config),
                 client: init.client.clone(),
                 cache_dir: init.cache_dir.clone(),
             })
             .forward(sender.input_sender(), |msg| match msg {
-                AssetConfigOutput::Back => InstallerInput::CancelClicked,
-                AssetConfigOutput::Install {
-                    item,
-                    version,
-                    target,
-                } => InstallerInput::InstallAsset {
-                    item,
-                    version,
-                    target,
-                },
-                AssetConfigOutput::OpenDependency(dep) => InstallerInput::OpenDependency(dep),
-                AssetConfigOutput::OpenVersionSelect {
+                ReviewOutput::Back => InstallerInput::CancelClicked,
+                ReviewOutput::Install { items, target } => {
+                    InstallerInput::InstallResources { items, target }
+                }
+                ReviewOutput::OpenVersionSelect {
+                    index,
                     title,
                     target_mc_version,
                     versions,
@@ -398,9 +348,10 @@ impl Component for InstallerPage {
                     title,
                     target_mc_version,
                     versions,
-                    return_to: InstallerStep::AssetConfig,
+                    return_to: InstallerStep::Review,
+                    item_index: Some(index),
                 },
-                AssetConfigOutput::ShowToast(m) => InstallerInput::ShowToast(m),
+                ReviewOutput::ShowToast(message) => InstallerInput::ShowToast(message),
             });
 
         let modpack_config = ModpackPage::builder()
@@ -420,6 +371,7 @@ impl Component for InstallerPage {
                         target_mc_version: None,
                         versions,
                         return_to: InstallerStep::ModpackConfig,
+                        item_index: None,
                     }
                 }
                 ModpackOutput::ShowToast(m) => InstallerInput::ShowToast(m),
@@ -455,10 +407,11 @@ impl Component for InstallerPage {
 
             configure,
             loader_select,
-            asset_config,
+            review,
             modpack_config,
             version_select,
-            version_select_return_to: InstallerStep::AssetConfig,
+            version_select_return_to: InstallerStep::Review,
+            version_select_item: None,
             manual,
 
             active_install: init.active_install,
@@ -556,46 +509,35 @@ impl Component for InstallerPage {
                     .emit(ConfigureInput::SetGameVersion(version.id));
                 self.step = InstallerStep::Configure;
             }
-            InstallerInput::InstallAsset {
-                item,
-                version,
-                target,
-            } => {
-                let _ = sender.output(InstallerOutput::InstallAsset {
-                    item,
-                    version,
-                    target,
-                });
+            InstallerInput::InstallResources { items, target } => {
+                let _ = sender.output(InstallerOutput::InstallResources { items, target });
             }
-            InstallerInput::OpenAsset(item) => {
-                if item.project_type == ProjectType::Modpack {
+            InstallerInput::OpenReview { items, instance } => {
+                // Modpacks create a new instance, so they never go through the
+                // resource review page.
+                if let [only] = items.as_slice()
+                    && only.project_type == ProjectType::Modpack
+                {
                     self.modpack_config
-                        .emit(ModpackInput::Open(Box::new(ModpackSource::Online(*item))));
+                        .emit(ModpackInput::Open(Box::new(ModpackSource::Online(
+                            only.clone(),
+                        ))));
                     self.step = InstallerStep::ModpackConfig;
                     return;
                 }
 
-                self.asset_config.emit(AssetConfigInput::Open(item));
-                self.step = InstallerStep::AssetConfig;
-            }
-            InstallerInput::OpenDependency(dep) => {
-                if let Some(item) = dep.item {
-                    self.asset_config
-                        .emit(AssetConfigInput::Open(Box::new(item)));
-                } else {
-                    let _ = sender.output(InstallerOutput::ShowToast(format!(
-                        "Dependency project: {}",
-                        dep.project_id
-                    )));
-                }
+                self.review.emit(ReviewInput::Open { items, instance });
+                self.step = InstallerStep::Review;
             }
             InstallerInput::OpenVersionSelect {
                 title,
                 target_mc_version,
                 versions,
                 return_to,
+                item_index,
             } => {
                 self.version_select_return_to = return_to;
+                self.version_select_item = item_index;
                 self.version_select.emit(VersionSelectInput::Load {
                     title,
                     target_mc_version,
@@ -610,9 +552,13 @@ impl Component for InstallerPage {
                     self.step = InstallerStep::ModpackConfig;
                 }
                 _ => {
-                    self.asset_config
-                        .emit(AssetConfigInput::SetManualVersion(ver));
-                    self.step = InstallerStep::AssetConfig;
+                    if let Some(index) = self.version_select_item.take() {
+                        self.review.emit(ReviewInput::SetManualVersion {
+                            index,
+                            version: ver,
+                        });
+                    }
+                    self.step = InstallerStep::Review;
                 }
             },
             InstallerInput::VersionSelectBack => match self.version_select_return_to {
@@ -620,7 +566,7 @@ impl Component for InstallerPage {
                     self.step = InstallerStep::ModpackConfig;
                 }
                 _ => {
-                    self.step = InstallerStep::AssetConfig;
+                    self.step = InstallerStep::Review;
                 }
             },
             InstallerInput::InstallModpack { name, source } => {
@@ -694,7 +640,7 @@ mod tests {
         assert_eq!(InstallerStep::default(), InstallerStep::Configure);
         assert_eq!(InstallerStep::Configure.as_str(), "configure");
         assert_eq!(InstallerStep::SelectLoader.as_str(), "select_loader");
-        assert_eq!(InstallerStep::AssetConfig.as_str(), "asset_config");
+        assert_eq!(InstallerStep::Review.as_str(), "review");
         assert_eq!(InstallerStep::SelectVersion.as_str(), "select_version");
         assert_eq!(InstallerStep::ModpackConfig.as_str(), "modpack_config");
         assert_eq!(InstallerStep::ManualDownloads.as_str(), "manual_downloads");
@@ -781,35 +727,6 @@ mod tests {
                 .expect_err("invalid CurseForge project ID should fail");
                 assert!(!err.is_empty());
             }
-
-            // Empty ID batches return an empty map without network or API key access.
-            for host in [ProjectHost::Modrinth, ProjectHost::CurseForge] {
-                let details = fetch_project_details(
-                    &client,
-                    host,
-                    &[],
-                    cache_dir,
-                    DownloadSource::Official,
-                    false,
-                )
-                .await
-                .expect("empty project ID batch should succeed");
-                assert!(details.is_empty());
-            }
-
-            // Invalid CurseForge ID inside a batch fails before any network call.
-            let batch_ids = vec!["12345".to_string(), "bad-id".to_string()];
-            let err = fetch_project_details(
-                &client,
-                ProjectHost::CurseForge,
-                &batch_ids,
-                cache_dir,
-                DownloadSource::Official,
-                false,
-            )
-            .await
-            .expect_err("batch with invalid CurseForge ID should fail");
-            assert!(!err.is_empty());
         });
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::icons::PageIcon;
 use std::sync::Arc;
 
 use craftport_core::{
@@ -321,7 +322,7 @@ impl Component for TasksPage {
             add_named[Some("empty")] = &adw::StatusPage {
             set_vexpand: true,
                 add_css_class: "compact",
-                set_icon_name: Some("folder-download-symbolic"),
+                set_icon_name: Some(PageIcon::Downloads.name()),
                 #[watch]
                 set_title: &t!("tasks-empty-title", "No Tasks"),
                 #[watch]

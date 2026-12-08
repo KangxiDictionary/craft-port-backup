@@ -12,6 +12,11 @@ impl LocalizeError for craftport_core::CoreError {
                 "core-error-project-dirs-unavailable",
                 "Failed to determine standard application directories"
             ),
+            Self::ResourceMetadata(arg0) => crate::t!(
+                "core-error-resource-metadata",
+                "Resource metadata error: {arg0}",
+                arg0 = arg0
+            ),
             Self::Io { path, source } => crate::t!(
                 "core-error-io",
                 "I/O error at path '{path}': {source}",
@@ -352,6 +357,12 @@ impl LocalizeError for craftport_minecraft::MinecraftError {
             Self::ModpackMultipleModLoaders => crate::t!(
                 "minecraft-error-modpack-multiple-mod-loaders",
                 "Modpack specifies multiple mod loaders"
+            ),
+            Self::ResourceMetadataInvalid { slug, reason } => crate::t!(
+                "minecraft-error-resource-metadata-invalid",
+                "Resource metadata for '{slug}' is invalid: {reason}",
+                slug = slug,
+                reason = reason
             ),
             Self::CurseForgeApiKeyMissing => crate::t!(
                 "minecraft-error-curse-forge-api-key-missing",

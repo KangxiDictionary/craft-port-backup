@@ -3,6 +3,7 @@
 
 mod list;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use craftport_core::LauncherConfig;
@@ -35,6 +36,8 @@ pub struct InstancesPage {
 pub enum InstancesPageOutput {
     ShowToast(String),
     OpenDetail(String),
+    ImportModpack(PathBuf),
+    OpenGameDownload,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +45,8 @@ pub enum InstancesPageInput {
     ChangeView(InstancesView),
     ShowToast(String),
     OpenDetail(String),
+    ImportModpack(PathBuf),
+    OpenGameDownload,
 }
 
 pub struct InstancesInit {
@@ -81,6 +86,8 @@ impl SimpleComponent for InstancesPage {
             .forward(sender.input_sender(), |msg| match msg {
                 ListOutput::ShowToast(message) => InstancesPageInput::ShowToast(message),
                 ListOutput::OpenDetail(id) => InstancesPageInput::OpenDetail(id),
+                ListOutput::ImportModpack(path) => InstancesPageInput::ImportModpack(path),
+                ListOutput::OpenGameDownload => InstancesPageInput::OpenGameDownload,
             });
 
         let model = InstancesPage {
@@ -103,6 +110,12 @@ impl SimpleComponent for InstancesPage {
             }
             InstancesPageInput::OpenDetail(id) => {
                 let _ = sender.output(InstancesPageOutput::OpenDetail(id));
+            }
+            InstancesPageInput::ImportModpack(path) => {
+                let _ = sender.output(InstancesPageOutput::ImportModpack(path));
+            }
+            InstancesPageInput::OpenGameDownload => {
+                let _ = sender.output(InstancesPageOutput::OpenGameDownload);
             }
         }
     }

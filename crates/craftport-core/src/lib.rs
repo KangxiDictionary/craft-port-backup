@@ -7,12 +7,14 @@ pub mod dirs;
 pub mod error;
 pub mod gpu;
 pub mod instance;
+pub mod jarmeta;
 pub mod java;
 pub mod launch;
 pub mod manager;
 pub mod manual;
 pub mod mods;
 pub mod native_libs;
+pub mod resources;
 pub mod system;
 pub mod task;
 

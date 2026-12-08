@@ -11,6 +11,9 @@ pub enum CoreError {
     #[error("Failed to determine standard application directories")]
     ProjectDirsUnavailable,
 
+    #[error("Resource metadata error: {0}")]
+    ResourceMetadata(String),
+
     #[error("I/O error at path '{path}': {source}")]
     Io {
         path: PathBuf,

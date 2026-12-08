@@ -1,17 +1,44 @@
 // SPDX-FileCopyrightText: 2026 The Craft Port Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//! File downloads.
+//!
+//! Everything the launcher fetches goes through this module: game files,
+//! libraries, resources and modpacks. Downloads stream to a `.part` file next to
+//! the destination, are verified while streaming, and only become visible under
+//! their final name once the checksum matched. A failed or interrupted download
+//! therefore never leaves a truncated file behind, which is what makes the
+//! "verify an existing file and skip it" fast path safe.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+use craftport_common::hash::{HashAlgorithm, hash_file};
+use reqwest::StatusCode;
+use sha1::{Digest, Sha1};
 use tokio::{
+    io::AsyncWriteExt,
     sync::{Semaphore, mpsc::UnboundedSender},
     task::JoinSet,
 };
 use tracing::{debug, error, warn};
 
-use crate::{MinecraftError, Result, cache::verify_sha1, mirror::DownloadSource};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use crate::{MinecraftError, Result, mirror::DownloadSource};
 
 /// Files at or above this size (or with unknown size 0) use the HTTP/1.1 bulk client.
 const BULK_CLIENT_THRESHOLD: u64 = 1024 * 1024; // 1 MiB
+
+/// How often a single file download is attempted.
+const MAX_RETRIES: usize = 3;
+
+/// Base delay for the linear backoff between attempts.
+const RETRY_BASE_DELAY: Duration = Duration::from_millis(300);
+
+/// Suffix of the in-progress download file.
+const PART_SUFFIX: &str = ".part";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadTask {
@@ -32,87 +59,155 @@ pub struct DownloadProgress {
     pub total_bytes: u64,
 }
 
-pub async fn download_and_verify_file(
+/// Path of the in-progress file for `destination`.
+fn part_path(destination: &Path) -> PathBuf {
+    let mut name = destination.as_os_str().to_os_string();
+    name.push(PART_SUFFIX);
+    PathBuf::from(name)
+}
+
+/// Whether retrying a failed attempt could still succeed.
+///
+/// Client errors other than timeouts and rate limits are permanent: downloading
+/// a file the author has blocked will fail identically every time.
+fn is_permanent(err: &MinecraftError) -> bool {
+    match err {
+        MinecraftError::Http(inner) => matches!(
+            inner.status(),
+            Some(StatusCode::BAD_REQUEST)
+                | Some(StatusCode::UNAUTHORIZED)
+                | Some(StatusCode::FORBIDDEN)
+                | Some(StatusCode::NOT_FOUND)
+                | Some(StatusCode::GONE)
+        ),
+        _ => false,
+    }
+}
+
+/// Verify an already present file, so an interrupted previous run does not
+/// re-download what is already there.
+async fn existing_file_is_valid(task: &DownloadTask) -> bool {
+    if !task.destination.exists() {
+        return false;
+    }
+
+    if task.sha1.is_empty() {
+        debug!(
+            "File for '{}' already exists at {}",
+            task.name,
+            task.destination.display()
+        );
+        return true;
+    }
+
+    match hash_file(HashAlgorithm::Sha1, &task.destination).await {
+        Ok(actual) if actual.eq_ignore_ascii_case(&task.sha1) => {
+            debug!(
+                "Verified existing file for '{}' at {}",
+                task.name,
+                task.destination.display()
+            );
+            true
+        }
+        Ok(_) => {
+            warn!(
+                "Existing file at {} failed SHA-1 verification, re-downloading",
+                task.destination.display()
+            );
+            false
+        }
+        Err(err) => {
+            warn!(
+                "Failed to hash existing file at {}: {err}, re-downloading",
+                task.destination.display()
+            );
+            false
+        }
+    }
+}
+
+/// Stream `url` into the `.part` file, verifying the checksum as data arrives.
+async fn download_to_part<F>(
     client: &reqwest::Client,
+    url: &str,
     task: &DownloadTask,
-    download_source: DownloadSource,
-) -> Result<()> {
-    if task.destination.exists() {
-        match tokio::fs::read(&task.destination).await {
-            Ok(bytes) => {
-                if task.sha1.is_empty() || verify_sha1(&bytes, &task.sha1, &task.name).is_ok() {
-                    debug!(
-                        "Verified existing file for '{}' at {}",
-                        task.name,
-                        task.destination.display()
-                    );
-                    return Ok(());
-                }
-                warn!(
-                    "Existing file at {} failed SHA-1 verification, re-downloading",
-                    task.destination.display()
-                );
-            }
+    on_progress: &mut F,
+) -> Result<()>
+where
+    F: FnMut(u64, u64),
+{
+    let part = part_path(&task.destination);
 
-            Err(err) => {
-                warn!(
-                    "Failed to read existing file at {}: {err}, re-downloading",
-                    task.destination.display()
-                );
-            }
+    if let Some(parent) = part.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|source| MinecraftError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
+    }
+
+    let mut response = client.get(url).send().await?.error_for_status()?;
+    let total = response.content_length().unwrap_or(task.size);
+
+    let mut file = tokio::fs::File::create(&part)
+        .await
+        .map_err(|source| MinecraftError::Io {
+            path: part.clone(),
+            source,
+        })?;
+
+    let mut hasher = (!task.sha1.is_empty()).then(Sha1::new);
+    let mut downloaded: u64 = 0;
+
+    on_progress(0, total);
+
+    loop {
+        let chunk = response.chunk().await?;
+
+        let Some(chunk) = chunk else {
+            break;
+        };
+
+        file.write_all(&chunk)
+            .await
+            .map_err(|source| MinecraftError::Io {
+                path: part.clone(),
+                source,
+            })?;
+
+        if let Some(hasher) = hasher.as_mut() {
+            hasher.update(&chunk);
+        }
+
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        on_progress(downloaded, total.max(downloaded));
+    }
+
+    file.flush().await.map_err(|source| MinecraftError::Io {
+        path: part.clone(),
+        source,
+    })?;
+    drop(file);
+
+    if let Some(hasher) = hasher {
+        let actual = hex::encode(hasher.finalize());
+
+        if !actual.eq_ignore_ascii_case(&task.sha1) {
+            return Err(MinecraftError::HashMismatch {
+                target: task.name.clone(),
+                expected: task.sha1.clone(),
+                actual,
+            });
         }
     }
 
-    let mut last_error = None;
-    let mut downloaded_bytes = None;
+    Ok(())
+}
 
-    const MAX_RETRIES: usize = 3;
-
-    let url = download_source.rewrite_url(&task.url);
-
-    // Retry multiple times to prevent download failures caused by network fluctuations.
-    for attempt in 1..=MAX_RETRIES {
-        let result = async {
-            let response = client.get(&url).send().await?.error_for_status()?;
-            let bytes = response.bytes().await?;
-
-            // Only verify if it exists; otherwise skip
-            // Because mod loaders may not have a sha1, such as fabric-loader and the like
-            if !task.sha1.is_empty() {
-                verify_sha1(&bytes, &task.sha1, &task.name)?;
-            }
-
-            Ok(bytes)
-        }
-        .await;
-
-        match result {
-            Ok(bytes) => {
-                downloaded_bytes = Some(bytes);
-                break;
-            }
-            Err(err) => {
-                warn!(
-                    "Download attempt {attempt}/{MAX_RETRIES} failed for '{}': {err}",
-                    task.name
-                );
-                last_error = Some(err);
-                if attempt < MAX_RETRIES {
-                    // Backoff delay: wait 300 ms on the first attempt, 600 ms on the second.
-                    tokio::time::sleep(Duration::from_millis(300 * attempt as u64)).await;
-                }
-            }
-        }
-    }
-
-    let Some(bytes) = downloaded_bytes else {
-        error!("Failed to download {}", url);
-        let err = last_error.unwrap_or_else(|| MinecraftError::Io {
-            path: task.destination.clone(),
-            source: std::io::Error::other("Max retries exceeded without error"),
-        });
-        return Err(err);
-    };
+/// Move a verified `.part` file to its final destination.
+async fn commit_part(task: &DownloadTask) -> Result<()> {
+    let part = part_path(&task.destination);
 
     if let Some(parent) = task.destination.parent() {
         tokio::fs::create_dir_all(parent)
@@ -123,15 +218,69 @@ pub async fn download_and_verify_file(
             })?;
     }
 
-    // Write directly to disk.
-    tokio::fs::write(&task.destination, bytes)
+    tokio::fs::rename(&part, &task.destination)
         .await
         .map_err(|source| MinecraftError::Io {
             path: task.destination.clone(),
             source,
-        })?;
+        })
+}
 
-    Ok(())
+async fn discard_part(task: &DownloadTask) {
+    let part = part_path(&task.destination);
+    let _ = tokio::fs::remove_file(&part).await;
+}
+
+/// Download a single file, verifying its checksum before it is committed.
+pub async fn download_and_verify_file(
+    client: &reqwest::Client,
+    task: &DownloadTask,
+    download_source: DownloadSource,
+) -> Result<()> {
+    if existing_file_is_valid(task).await {
+        return Ok(());
+    }
+
+    let url = download_source.rewrite_url(&task.url);
+    let mut last_error = None;
+
+    for attempt in 1..=MAX_RETRIES {
+        let mut ignore = |_: u64, _: u64| {};
+
+        match download_to_part(client, &url, task, &mut ignore).await {
+            Ok(()) => {
+                // A checksum mismatch is retried as well: the body may have been
+                // corrupted in transit.
+                return commit_part(task).await;
+            }
+            Err(err) => {
+                warn!(
+                    "Download attempt {attempt}/{MAX_RETRIES} failed for '{}': {err}",
+                    task.name
+                );
+
+                let permanent = is_permanent(&err);
+                last_error = Some(err);
+
+                if permanent {
+                    break;
+                }
+
+                if attempt < MAX_RETRIES {
+                    tokio::time::sleep(RETRY_BASE_DELAY * attempt as u32).await;
+                }
+            }
+        }
+    }
+
+    discard_part(task).await;
+
+    error!("Failed to download {}", url);
+
+    Err(last_error.unwrap_or_else(|| MinecraftError::Io {
+        path: task.destination.clone(),
+        source: std::io::Error::other("Max retries exceeded without error"),
+    }))
 }
 
 pub async fn download_all(
@@ -217,6 +366,10 @@ pub async fn download_all(
     Ok(())
 }
 
+/// Download a single file while reporting byte progress.
+///
+/// Like [`download_and_verify_file`], the destination only appears once the
+/// content is complete and verified.
 pub async fn download_file_with_progress<F>(
     client: &reqwest::Client,
     task: &DownloadTask,
@@ -227,41 +380,16 @@ where
     F: FnMut(u64, u64), // (downloaded_bytes, total_bytes)
 {
     let url = download_source.rewrite_url(&task.url);
-    let mut response = client.get(&url).send().await?.error_for_status()?;
 
-    let total = response.content_length().unwrap_or(task.size);
-    let mut downloaded: u64 = 0;
-    let mut buf = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
+    let result = download_to_part(client, &url, task, &mut on_progress).await;
 
-    on_progress(0, total);
-
-    while let Some(chunk) = response.chunk().await? {
-        buf.extend_from_slice(&chunk);
-        downloaded = downloaded.saturating_add(chunk.len() as u64);
-        on_progress(downloaded, total.max(downloaded));
+    match result {
+        Ok(()) => commit_part(task).await,
+        Err(err) => {
+            discard_part(task).await;
+            Err(err)
+        }
     }
-
-    if !task.sha1.is_empty() {
-        verify_sha1(&buf, &task.sha1, &task.name)?;
-    }
-
-    if let Some(parent) = task.destination.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|source| MinecraftError::Io {
-                path: parent.to_path_buf(),
-                source,
-            })?;
-    }
-
-    tokio::fs::write(&task.destination, &buf)
-        .await
-        .map_err(|source| MinecraftError::Io {
-            path: task.destination.clone(),
-            source,
-        })?;
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -346,6 +474,83 @@ mod tests {
         });
 
         (format!("http://{local_addr}"), handle)
+    }
+
+    async fn spawn_status_mock_server(
+        status: &'static str,
+        hits: Arc<AtomicUsize>,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("failed to bind mock server");
+        let local_addr = listener.local_addr().expect("failed to get local addr");
+
+        let handle = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                hits.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                let header =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(header.as_bytes()).await;
+                let _ = stream.flush().await;
+            }
+        });
+
+        (format!("http://{local_addr}"), handle)
+    }
+
+    #[tokio::test]
+    async fn test_download_does_not_retry_permanent_failures() {
+        let temp = TempDirGuard::create_in_temp("permanent_failure").expect("temp dir");
+        let dest = temp.path().join("blocked.jar");
+        let hits = Arc::new(AtomicUsize::new(0));
+        let (server_url, server_handle) =
+            spawn_status_mock_server("404 Not Found", Arc::clone(&hits)).await;
+
+        let task = DownloadTask {
+            name: "blocked.jar".to_string(),
+            url: format!("{server_url}/blocked.jar"),
+            destination: dest.clone(),
+            sha1: "0".repeat(40),
+            size: 16,
+        };
+
+        let result =
+            download_and_verify_file(&test_client(), &task, DownloadSource::Official).await;
+
+        assert!(matches!(result, Err(MinecraftError::Http(_))));
+        // A permanent client error must not be retried.
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert!(!dest.exists());
+        assert!(!part_path(&dest).exists());
+
+        server_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn test_download_commits_atomically_and_leaves_no_part_file() {
+        let temp = TempDirGuard::create_in_temp("atomic_commit").expect("temp dir");
+        let dest = temp.path().join("mods").join("fast.jar");
+        let payload = b"verified payload".to_vec();
+        let (server_url, server_handle) = spawn_mock_server(payload.clone()).await;
+
+        let task = DownloadTask {
+            name: "fast.jar".to_string(),
+            url: format!("{server_url}/fast.jar"),
+            destination: dest.clone(),
+            sha1: calculate_sha1(&payload),
+            size: payload.len() as u64,
+        };
+
+        download_and_verify_file(&test_client(), &task, DownloadSource::Official)
+            .await
+            .expect("download succeeds");
+
+        assert_eq!(std::fs::read(&dest).expect("read destination"), payload);
+        assert!(!part_path(&dest).exists());
+
+        server_handle.abort();
     }
 
     #[tokio::test]
