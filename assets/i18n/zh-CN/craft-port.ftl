@@ -571,6 +571,34 @@ instance-detail-error-create-directory = 创建目录失败：{ $err }
 instance-detail-error-open-directory = 打开目录失败：{ $err }
 # Source: Open Folder
 instance-detail-tooltip-open-folder = 打开文件夹
+# Source: Delete
+instance-files-delete = 删除
+# Source: This permanently deletes the file from the instance.
+instance-files-delete-body = 这会从实例中永久删除该文件。
+# Source: Cancel
+instance-files-delete-cancel = 取消
+# Source: Delete
+instance-files-delete-confirm = 删除
+# Source: Delete “{ $name }”?
+instance-files-delete-title = 删除“{ $name }”？
+# Source: Disabled
+instance-files-disabled = 已禁用
+# Source: Files created by the game or its mods will show up here automatically.
+instance-files-empty-description = 游戏或模组创建的文件会自动出现在这里。
+# Source: Nothing here yet
+instance-files-empty-title = 这里还是空的
+# Source: Enabled
+instance-files-enabled = 已启用
+# Source: Failed to delete the file: { $err }
+instance-files-error-delete = 删除文件失败：{ $err }
+# Source: Failed to rename the file: { $err }
+instance-files-error-rename = 重命名文件失败：{ $err }
+# Source: Open Folder
+instance-files-open-folder-tooltip = 打开文件夹
+# Source: Reload
+instance-files-reload-tooltip = 刷新
+# Source: Show in Files
+instance-files-reveal = 在文件管理器中显示
 # Source: Logs
 instance-folder-logs = 日志文件夹
 # Source: Mods
@@ -747,6 +775,14 @@ instance-settings-skip-java-compat-subtitle = 允许使用与游戏要求不匹�
 instance-settings-skip-java-compat-title = 跳过 Java 兼容性检查
 # Source: Game Version
 instance-settings-version-title = 游戏版本
+# Source: Resource Packs
+instance-tab-resource-packs = 资源包
+# Source: Schematics
+instance-tab-schematics = 投影
+# Source: Shader Packs
+instance-tab-shader-packs = 光影
+# Source: Worlds
+instance-tab-worlds = 世界
 # Source: Back
 instances-create-button-back = 返回
 # Source: Clear

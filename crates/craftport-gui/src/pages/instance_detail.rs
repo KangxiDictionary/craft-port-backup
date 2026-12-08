@@ -13,6 +13,9 @@ use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent};
 use tracing::error;
 
+use crate::pages::instance_detail::files::{
+    FilesInit, FilesInput, FilesKind, FilesOutput, FilesPage,
+};
 use crate::pages::instance_detail::logs::{LogsInit, LogsInput, LogsOutput, LogsPage};
 use crate::pages::instance_detail::mods::{ModsInit, ModsInput, ModsOutput, ModsPage};
 use crate::pages::instance_detail::settings::{
@@ -20,6 +23,7 @@ use crate::pages::instance_detail::settings::{
 };
 use crate::t;
 
+pub mod files;
 pub mod logs;
 pub mod mods;
 pub mod settings;
@@ -41,6 +45,10 @@ pub enum NavPage {
     #[default]
     Mods,
     Logs,
+    ResourcePacks,
+    ShaderPacks,
+    Worlds,
+    Schematics,
     Settings,
 }
 
@@ -50,6 +58,10 @@ impl NavPage {
             Self::Settings => "settings",
             Self::Mods => "mods",
             Self::Logs => "logs",
+            Self::ResourcePacks => "resourcepacks",
+            Self::ShaderPacks => "shaderpacks",
+            Self::Worlds => "worlds",
+            Self::Schematics => "schematics",
         }
     }
 
@@ -58,6 +70,10 @@ impl NavPage {
             Self::Settings => t!("instance-navigation-page-settings", "Settings"),
             Self::Mods => t!("instance-navigation-page-mods", "Mods"),
             Self::Logs => t!("instance-navigation-page-logs", "Logs"),
+            Self::ResourcePacks => t!("instance-tab-resource-packs", "Resource Packs"),
+            Self::ShaderPacks => t!("instance-tab-shader-packs", "Shader Packs"),
+            Self::Worlds => t!("instance-tab-worlds", "Worlds"),
+            Self::Schematics => t!("instance-tab-schematics", "Schematics"),
         }
     }
 }
@@ -70,6 +86,10 @@ impl FromStr for NavPage {
             "settings" => Ok(Self::Settings),
             "mods" => Ok(Self::Mods),
             "logs" => Ok(Self::Logs),
+            "resourcepacks" => Ok(Self::ResourcePacks),
+            "shaderpacks" => Ok(Self::ShaderPacks),
+            "worlds" => Ok(Self::Worlds),
+            "schematics" => Ok(Self::Schematics),
             _ => Err(()),
         }
     }
@@ -83,6 +103,10 @@ pub struct InstanceDetail {
     settings: Controller<InstanceSettings>,
     mods: Controller<ModsPage>,
     logs: Controller<LogsPage>,
+    /// Pages whose tab only exists while the corresponding folder exists.
+    files: Vec<(FilesKind, Controller<FilesPage>)>,
+    /// Watches the instance directory so new folders add their tab.
+    tab_monitor: Option<gtk::gio::FileMonitor>,
 }
 
 impl InstanceDetail {
@@ -121,6 +145,116 @@ impl InstanceDetail {
 
         Ok(())
     }
+
+    /// Widget and icon for a tab.
+    fn tab_widget(&self, page: NavPage) -> Option<(gtk::Widget, &'static str)> {
+        let (widget, icon): (gtk::Widget, &'static str) = match page {
+            NavPage::Mods => (self.mods.widget().clone().upcast(), PageIcon::Mods.name()),
+            NavPage::Logs => (
+                self.logs.widget().clone().upcast(),
+                "utilities-terminal-symbolic",
+            ),
+            NavPage::Settings => (
+                self.settings.widget().clone().upcast(),
+                PageIcon::Settings.name(),
+            ),
+            NavPage::ResourcePacks
+            | NavPage::ShaderPacks
+            | NavPage::Worlds
+            | NavPage::Schematics => {
+                let kind = match page {
+                    NavPage::ResourcePacks => FilesKind::ResourcePacks,
+                    NavPage::ShaderPacks => FilesKind::ShaderPacks,
+                    NavPage::Worlds => FilesKind::Worlds,
+                    _ => FilesKind::Schematics,
+                };
+                let (_, controller) = self
+                    .files
+                    .iter()
+                    .find(|(page_kind, _)| *page_kind == kind)?;
+                (controller.widget().clone().upcast(), kind.icon_name())
+            }
+        };
+
+        Some((widget, icon))
+    }
+
+    fn add_tab(&self, page: NavPage) {
+        if let Some((widget, icon)) = self.tab_widget(page) {
+            self.stack
+                .add_titled_with_icon(&widget, Some(page.as_str()), &page.title(), icon);
+        }
+    }
+
+    /// Watch the instance directory for folder creation/removal.
+    fn watch_instance(&mut self, sender: &ComponentSender<Self>) {
+        let Some(id) = self.current.as_deref() else {
+            return;
+        };
+
+        let game_dir = self
+            .instances
+            .read()
+            .instance(id)
+            .map(|instance| instance.game_dir().to_path_buf());
+
+        let Some(game_dir) = game_dir else {
+            return;
+        };
+
+        let monitor = gtk::gio::File::for_path(&game_dir).monitor_directory(
+            gtk::gio::FileMonitorFlags::NONE,
+            gtk::gio::Cancellable::NONE,
+        );
+
+        if let Ok(monitor) = monitor {
+            let sender = sender.clone();
+            monitor.connect_changed(move |_, _, _, _| {
+                sender.input(InstanceDetailInput::RefreshTabs);
+            });
+            self.tab_monitor = Some(monitor);
+        }
+    }
+
+    /// Add or remove the optional tabs based on which folders exist.
+    fn refresh_tabs(&mut self, _sender: &ComponentSender<Self>) {
+        let Some(id) = self.current.as_deref() else {
+            return;
+        };
+
+        let existing: Vec<FilesKind> = {
+            let guard = self.instances.read();
+            let Some(instance) = guard.instance(id) else {
+                return;
+            };
+            self.files
+                .iter()
+                .filter(|(kind, _)| kind.directory(instance).is_dir())
+                .map(|(kind, _)| *kind)
+                .collect()
+        };
+
+        for (kind, page) in &self.files {
+            let exists = existing.contains(kind);
+            let added = self.stack.child_by_name(kind.as_str()).is_some();
+
+            if exists && !added {
+                self.stack.add_titled_with_icon(
+                    page.widget(),
+                    Some(kind.as_str()),
+                    &kind.title_label(),
+                    kind.icon_name(),
+                );
+                page.emit(FilesInput::Reload);
+            } else if !exists && added {
+                self.stack.remove(page.widget());
+
+                if self.current_page == kind.as_str().parse().unwrap_or(NavPage::Mods) {
+                    self.current_page = NavPage::Mods;
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -132,6 +266,8 @@ pub enum InstanceDetailInput {
     ImportMods,
     /// A batch install finished and touched this instance's resources.
     ResourcesChanged(String),
+    /// The instance directory changed; re-evaluate the optional tabs.
+    RefreshTabs,
     /// The header "Download Mods" action was activated.
     OpenDownload,
     /// The header "Check for Updates" action was activated.
@@ -186,11 +322,7 @@ impl SimpleComponent for InstanceDetail {
             #[wrap(Some)]
             #[local_ref]
             set_content = stack ->adw::ViewStack {
-                set_enable_transitions: true,
-
-                add_titled_with_icon: (model.mods.widget(), Some(NavPage::Mods.as_str()), &NavPage::Mods.title(), PageIcon::Mods.name()),
-                add_titled_with_icon: (model.logs.widget(), Some(NavPage::Logs.as_str()), &NavPage::Logs.title(), PageIcon::Game.name()),
-                add_titled_with_icon: (model.settings.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), PageIcon::Settings.name()),
+                set_enable_transitions: false,
 
                 #[watch]
                 set_visible_child_name: model.current_page.as_str(),
@@ -358,6 +490,26 @@ impl SimpleComponent for InstanceDetail {
                 ModsOutput::OpenUpdates => InstanceDetailInput::CheckUpdates,
             });
 
+        let files: Vec<(FilesKind, Controller<FilesPage>)> = [
+            FilesKind::ResourcePacks,
+            FilesKind::ShaderPacks,
+            FilesKind::Worlds,
+            FilesKind::Schematics,
+        ]
+        .into_iter()
+        .map(|kind| {
+            let page = FilesPage::builder()
+                .launch(FilesInit {
+                    instances: Arc::clone(&init.instances),
+                    kind,
+                })
+                .forward(sender.input_sender(), |msg| match msg {
+                    FilesOutput::ShowToast(message) => InstanceDetailInput::ShowToast(message),
+                });
+            (kind, page)
+        })
+        .collect();
+
         let model = Self {
             current_page: NavPage::Settings,
             current: None,
@@ -366,11 +518,17 @@ impl SimpleComponent for InstanceDetail {
             settings,
             mods,
             logs,
+            files,
+            tab_monitor: None,
         };
 
         let stack = &model.stack;
 
         let widgets = view_output!();
+
+        model.add_tab(NavPage::Mods);
+        model.add_tab(NavPage::Logs);
+        model.add_tab(NavPage::Settings);
 
         model.stack.connect_visible_child_name_notify({
             let sender = sender.clone();
@@ -397,7 +555,15 @@ impl SimpleComponent for InstanceDetail {
                 self.settings
                     .emit(InstanceSettingsInput::SetCurrentInstance(id.clone()));
                 self.mods.emit(ModsInput::SetCurrentInstance(id.clone()));
-                self.logs.emit(LogsInput::SetCurrentInstance(id));
+                self.logs.emit(LogsInput::SetCurrentInstance(id.clone()));
+                self.tab_monitor = None;
+
+                for (_, page) in &self.files {
+                    page.emit(FilesInput::SetInstance(id.clone()));
+                }
+
+                self.watch_instance(&sender);
+                self.refresh_tabs(&sender);
             }
             InstanceDetailInput::OpenFolder(kind) => {
                 let Some(id) = self.current.as_deref() else {
@@ -423,14 +589,36 @@ impl SimpleComponent for InstanceDetail {
                     let _ = sender.output(InstanceDetailOutput::ShowToast(err));
                 }
             }
+            InstanceDetailInput::RefreshTabs => {
+                if self.stack.is_transition_running() {
+                    let sender = sender.clone();
+                    gtk::glib::timeout_add_local_once(
+                        std::time::Duration::from_millis(80),
+                        move || sender.input(InstanceDetailInput::RefreshTabs),
+                    );
+                    return;
+                }
+                self.refresh_tabs(&sender);
+            }
             InstanceDetailInput::Refresh => {
-                for page in [NavPage::Mods, NavPage::Logs, NavPage::Settings] {
-                    let widget: &gtk::Widget = match page {
-                        NavPage::Mods => self.mods.widget().upcast_ref(),
-                        NavPage::Logs => self.logs.widget().upcast_ref(),
-                        NavPage::Settings => self.settings.widget().upcast_ref(),
-                    };
-                    self.stack.page(widget).set_title(Some(&page.title()));
+                for page in [
+                    NavPage::Mods,
+                    NavPage::Logs,
+                    NavPage::ResourcePacks,
+                    NavPage::ShaderPacks,
+                    NavPage::Worlds,
+                    NavPage::Schematics,
+                    NavPage::Settings,
+                ] {
+                    if let Some((widget, _)) = self.tab_widget(page)
+                        && self.stack.child_by_name(page.as_str()).is_some()
+                    {
+                        self.stack.page(&widget).set_title(Some(&page.title()));
+                    }
+                }
+
+                for (_, page) in &self.files {
+                    page.emit(FilesInput::Refresh);
                 }
             }
             InstanceDetailInput::Navigate(page) => {
