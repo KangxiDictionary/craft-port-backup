@@ -442,13 +442,13 @@ impl Component for FilesPage {
                 self.reload(&sender);
             }
             FilesInput::Reveal(path) => {
-                if let Err(err) = open_directory(&PathBuf::from(path)) {
+                if let Err(err) = crate::open::open_directory(&PathBuf::from(path)) {
                     let _ = sender.output(FilesOutput::ShowToast(err));
                 }
             }
             FilesInput::OpenFolder => {
                 if let Some(dir) = self.directory()
-                    && let Err(err) = open_directory(&dir)
+                    && let Err(err) = crate::open::open_directory(&dir)
                 {
                     let _ = sender.output(FilesOutput::ShowToast(err));
                 }
@@ -620,14 +620,6 @@ fn format_timestamp(seconds: u64) -> Option<String> {
         .ok()
         .and_then(|local| local.format("%Y-%m-%d %H:%M").ok())
         .map(|formatted| formatted.to_string())
-}
-
-fn open_directory(path: &Path) -> Result<(), String> {
-    gtk::gio::AppInfo::launch_default_for_uri(
-        &format!("file://{}", path.display()),
-        gtk::gio::AppLaunchContext::NONE,
-    )
-    .map_err(|err| err.to_string())
 }
 
 #[cfg(test)]

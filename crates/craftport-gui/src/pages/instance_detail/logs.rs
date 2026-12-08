@@ -181,7 +181,7 @@ impl Component for LogsPage {
                 let Some(dir) = self.instance_path() else {
                     return;
                 };
-                if let Err(err) = open_directory(&dir) {
+                if let Err(err) = crate::open::open_directory(&dir) {
                     error!("Failed to open log folder: {err}");
                     let _ = sender.output(LogsOutput::ShowToast(t!(
                         "instance-logs-error-open-folder",
@@ -257,14 +257,6 @@ fn read_tail(path: &Path) -> std::io::Result<String> {
     let from = lines.len().saturating_sub(MAX_LINES);
 
     Ok(lines[from..].join("\n"))
-}
-
-fn open_directory(path: &Path) -> Result<(), String> {
-    gtk::gio::AppInfo::launch_default_for_uri(
-        &format!("file://{}", path.display()),
-        gtk::gio::AppLaunchContext::NONE,
-    )
-    .map_err(|err| err.to_string())
 }
 
 #[cfg(test)]

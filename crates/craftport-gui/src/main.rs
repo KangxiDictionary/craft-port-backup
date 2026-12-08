@@ -7,6 +7,7 @@ pub mod i18n_errors_gen;
 pub mod icon_cache;
 pub mod icons;
 pub mod install;
+pub mod open;
 pub mod pages;
 pub mod skin;
 pub mod widgets;

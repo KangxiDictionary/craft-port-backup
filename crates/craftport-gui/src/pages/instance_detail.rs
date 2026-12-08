@@ -131,10 +131,7 @@ impl InstanceDetail {
             ));
         }
 
-        let file = gtk::gio::File::for_path(path);
-        if let Err(err) =
-            gtk::gio::AppInfo::launch_default_for_uri(&file.uri(), gtk::gio::AppLaunchContext::NONE)
-        {
+        if let Err(err) = crate::open::open_directory(path) {
             error!("Failed to open directory '{}': {err}", path.display());
             return Err(t!(
                 "instance-detail-error-open-directory",
