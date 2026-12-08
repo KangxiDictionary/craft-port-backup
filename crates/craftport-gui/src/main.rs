@@ -399,6 +399,8 @@ mod tests {
             app_icon.as_str(),
             "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-grass-block.svg",
             "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-dirt.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-command-block.svg",
+            "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-cobblestone.svg",
             "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-fabric.svg",
             "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-forge.svg",
             "/io/github/craftportapp/CraftPort/icons/scalable/actions/craftport-neoforge.svg",

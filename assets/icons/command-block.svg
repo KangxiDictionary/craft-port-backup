@@ -1,0 +1,70 @@
+<!-- SPDX-FileCopyrightText: 2026 The Craft Port Authors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 112 112" width="128" height="128">
+    <defs>
+    <clipPath id="command-block-clip">
+        <path d="M 71.5 12.4 L 104.5 31.6 Q 112 36 112 44.6 L 112 83.4 Q 112 92 104.5 96.4 L 71.5 115.6 Q 64 120 56.5 115.6 L 23.5 96.4 Q 16 92 16 83.4 L 16 44.6
+        Q 16 36 23.5 31.6 L 56.5 12.4 Q 64 8 71.5 12.4 Z"/>
+    </clipPath>
+    <linearGradient id="c-top" x1="15%" y1="0%" x2="85%" y2="100%">
+        <stop offset="0%" stop-color="#d99655"/>
+        <stop offset="100%" stop-color="#b3703a"/>
+    </linearGradient>
+    <linearGradient id="c-left" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#b3703a"/>
+        <stop offset="100%" stop-color="#8f5527"/>
+    </linearGradient>
+    <linearGradient id="c-right" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#8f5527"/>
+        <stop offset="100%" stop-color="#6d3f1b"/>
+    </linearGradient>
+    <linearGradient id="c-rim-top" x1="50%" y1="0%" x2="50%" y2="55%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.42"/>
+        <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="c-rim-bottom" x1="50%" y1="60%" x2="50%" y2="100%">
+        <stop offset="0%" stop-color="#241f31" stop-opacity="0"/>
+        <stop offset="100%" stop-color="#241f31" stop-opacity="0.24"/>
+    </linearGradient>
+    </defs>
+
+    <g clip-path="url(#command-block-clip)">
+    <path d="M 16 36 L 64 64 L 64 120 L 16 92 Z" fill="url(#c-left)"/>
+    <path d="M 64 64 L 112 36 L 112 92 L 64 120 Z" fill="url(#c-right)"/>
+
+    <!-- Grid pattern on the side faces -->
+    <g stroke="#4a2a12" stroke-opacity="0.38" stroke-width="2">
+        <path d="M 32 27 L 32 101"/>
+        <path d="M 48 45 L 48 112"/>
+        <path d="M 80 45 L 80 112"/>
+        <path d="M 96 27 L 96 101"/>
+        <path d="M 16 63 L 64 91"/>
+        <path d="M 64 91 L 112 63"/>
+        <path d="M 16 78 L 64 106"/>
+        <path d="M 64 106 L 112 78"/>
+    </g>
+
+    <!-- Terminal pixels -->
+    <g fill="#f6d9b0" fill-opacity="0.55">
+        <path d="M 27 50 L 33 53.5 L 33 60.5 L 27 57 Z"/>
+        <path d="M 39 57 L 45 60.5 L 45 67.5 L 39 64 Z"/>
+        <path d="M 85 57 L 91 53.5 L 91 60.5 L 85 64 Z"/>
+        <path d="M 97 50 L 103 46.5 L 103 53.5 L 97 57 Z"/>
+    </g>
+
+    <path d="M 64 8 L 112 36 L 64 64 L 16 36 Z" fill="url(#c-top)"/>
+    <g stroke="#4a2a12" stroke-opacity="0.3" stroke-width="2">
+        <path d="M 80 17 L 32 45"/>
+        <path d="M 96 26 L 48 54"/>
+        <path d="M 48 26 L 96 54"/>
+        <path d="M 32 17 L 80 45"/>
+    </g>
+
+    <path d="M 16 36 L 64 64 L 112 36" fill="none" stroke="#f0b174" stroke-opacity="0.55" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M 64 64 L 64 120" fill="none" stroke="#241f31" stroke-opacity="0.18" stroke-width="1"/>
+    <path d="M 71.5 12.4 L 104.5 31.6 Q 112 36 112 44.6 L 112 83.4 Q 112 92 104.5 96.4 L 71.5 115.6 Q 64 120 56.5 115.6 L 23.5 96.4 Q 16 92 16 83.4 L 16 44.6 Q
+    16 36 23.5 31.6 L 56.5 12.4 Q 64 8 71.5 12.4 Z" fill="none" stroke="url(#c-rim-top)" stroke-width="2.4"/>
+    <path d="M 71.5 12.4 L 104.5 31.6 Q 112 36 112 44.6 L 112 83.4 Q 112 92 104.5 96.4 L 71.5 115.6 Q 64 120 56.5 115.6 L 23.5 96.4 Q 16 92 16 83.4 L 16 44.6 Q
+    16 36 23.5 31.6 L 56.5 12.4 Q 64 8 71.5 12.4 Z" fill="none" stroke="url(#c-rim-bottom)" stroke-width="2.4"/>
+    </g>
+</svg>

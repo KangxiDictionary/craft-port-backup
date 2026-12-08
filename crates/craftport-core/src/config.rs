@@ -121,6 +121,13 @@ pub struct LauncherConfig {
     /// Proxy password.
     #[serde(default)]
     pub proxy_password: String,
+    /// Let pushed pages cover the window buttons in their header bar.
+    #[serde(default = "default_true")]
+    pub hide_window_buttons_on_subpages: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_proxy_port() -> u16 {
@@ -152,6 +159,7 @@ impl Default for LauncherConfig {
             proxy_port: default_proxy_port(),
             proxy_username: String::new(),
             proxy_password: String::new(),
+            hide_window_buttons_on_subpages: true,
         }
     }
 }
@@ -264,6 +272,7 @@ impl LauncherConfig {
             proxy_port: default_proxy_port(),
             proxy_username: String::new(),
             proxy_password: String::new(),
+            hide_window_buttons_on_subpages: true,
         }
     }
 
@@ -446,6 +455,7 @@ mod tests {
                     proxy_port: 7890,
                     proxy_username: "user".to_string(),
                     proxy_password: "secret".to_string(),
+                    hide_window_buttons_on_subpages: false,
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");

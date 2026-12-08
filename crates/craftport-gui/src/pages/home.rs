@@ -732,6 +732,14 @@ impl HomePage {
     }
 
     /// Top title: displays the name of the currently selected instance; displays a hint when there is no instance.
+    fn active_instance_icon(&self) -> &'static str {
+        self.mgr
+            .read()
+            .active_instance()
+            .map(crate::icons::instance_icon)
+            .unwrap_or(PageIcon::Game.name())
+    }
+
     fn status_title(&self) -> String {
         let mgr = self.mgr.read();
         match mgr.active_instance() {
@@ -863,7 +871,8 @@ impl Component for HomePage {
             set_vexpand: true,
             // Display compactly to prevent icons from becoming too large.
             add_css_class: "compact",
-            set_icon_name: Some(PageIcon::Game.name()),
+            #[watch]
+            set_icon_name: Some(model.active_instance_icon()),
 
             #[wrap(Some)]
             set_child = &adw::Clamp {

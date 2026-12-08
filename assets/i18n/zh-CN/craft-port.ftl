@@ -1043,6 +1043,10 @@ settings-java-runtime-title = Java 运行时
 settings-java-title = Java
 # Source: Close Launcher On Launch
 settings-launcher-close-title = 启动时关闭启动器
+# Source: Let pushed pages cover the close, minimize and maximize buttons
+settings-launcher-hide-window-buttons-subtitle = 允许实例、下载等子页面覆盖关闭、最小化、最大化按钮
+# Source: Hide Window Buttons On Subpages
+settings-launcher-hide-window-buttons-title = 子页面隐藏窗口按钮
 # Source: Set the display language.
 settings-launcher-language-subtitle = 设置显示语言
 # Source: Language

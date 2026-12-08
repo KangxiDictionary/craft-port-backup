@@ -4,9 +4,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use craftport_core::{Instance, LauncherConfig, ModLoader, manager::InstanceManager};
+use craftport_core::{Instance, LauncherConfig, manager::InstanceManager};
 
-use craftport_minecraft::VersionType;
 use libadwaita::prelude::*;
 use relm4::{SharedState, prelude::*};
 use tracing::error;
@@ -41,18 +40,7 @@ impl InstanceRow {
     }
 
     fn icon(&self) -> &'static str {
-        match self.instance.config.mod_loader {
-            ModLoader::Fabric => "craftport-fabric",
-            ModLoader::Forge => "craftport-forge",
-            ModLoader::NeoForge => "craftport-neoforge",
-            ModLoader::Quilt => "craftport-quilt",
-            ModLoader::Vanilla => match self.instance.config.version_type {
-                Some(VersionType::OldAlpha)
-                | Some(VersionType::OldBeta)
-                | Some(VersionType::Snapshot) => "craftport-dirt",
-                Some(VersionType::Release) | None => "craftport-grass-block",
-            },
-        }
+        crate::icons::instance_icon(&self.instance)
     }
 }
 
@@ -405,6 +393,9 @@ impl SimpleComponent for ListPage {
 mod tests {
     use std::path::Path;
 
+    use craftport_core::ModLoader;
+    use craftport_minecraft::VersionType;
+
     use super::*;
 
     fn make_row(mod_loader: ModLoader, version_type: Option<VersionType>) -> InstanceRow {
@@ -431,15 +422,15 @@ mod tests {
         );
         assert_eq!(
             make_row(ModLoader::Vanilla, Some(VersionType::Snapshot)).icon(),
-            "craftport-dirt"
+            "craftport-command-block"
         );
         assert_eq!(
             make_row(ModLoader::Vanilla, Some(VersionType::OldBeta)).icon(),
-            "craftport-dirt"
+            "craftport-cobblestone"
         );
         assert_eq!(
             make_row(ModLoader::Vanilla, Some(VersionType::OldAlpha)).icon(),
-            "craftport-dirt"
+            "craftport-cobblestone"
         );
     }
 

@@ -71,6 +71,7 @@ pub enum SettingsInput {
     ScanJava,
     SaveConfig, // Trigger a save when the mouse is released or focus is lost.
     SelectDownloadSource(DownloadSource),
+    SetHideWindowButtons(bool),
     SetProxyType(ProxyType),
     SetProxyHost(String),
     SetProxyPort(u16),
@@ -553,6 +554,23 @@ impl SimpleComponent for SettingsPage {
                         sender.input(SettingsInput::SetCloseOnLaunch(checkbox.is_active()));
                     }
                 },
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!(
+                        "settings-launcher-hide-window-buttons-title",
+                        "Hide Window Buttons On Subpages"
+                    ),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-launcher-hide-window-buttons-subtitle",
+                        "Let pushed pages cover the close, minimize and maximize buttons"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().hide_window_buttons_on_subpages,
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetHideWindowButtons(row.is_active()));
+                    }
+                },
                 add = &adw::ComboRow {
                     #[watch]
                     set_title: &t!("settings-launcher-language-title", "Language"),
@@ -792,6 +810,9 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SelectDownloadSource(val) => {
                 self.update_field(val, |c| &mut c.download_source, &sender);
+            }
+            SettingsInput::SetHideWindowButtons(value) => {
+                self.update_field(value, |c| &mut c.hide_window_buttons_on_subpages, &sender);
             }
             SettingsInput::SetProxyType(kind) => {
                 self.update_field(kind, |c| &mut c.proxy_type, &sender);

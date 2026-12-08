@@ -4,6 +4,8 @@
         <file alias="icons/scalable/apps/io.github.craftportapp.CraftPort.svg" preprocess="xml-stripblanks">launcher.svg</file>
         <file alias="icons/scalable/actions/craftport-grass-block.svg" preprocess="xml-stripblanks">grass-block.svg</file>
         <file alias="icons/scalable/actions/craftport-dirt.svg" preprocess="xml-stripblanks">dirt.svg</file>
+        <file alias="icons/scalable/actions/craftport-command-block.svg" preprocess="xml-stripblanks">command-block.svg</file>
+        <file alias="icons/scalable/actions/craftport-cobblestone.svg" preprocess="xml-stripblanks">cobblestone.svg</file>
         <file alias="icons/scalable/actions/craftport-fabric.svg" preprocess="xml-stripblanks">fabric.svg</file>
         <file alias="icons/scalable/actions/craftport-forge.svg" preprocess="xml-stripblanks">forge.svg</file>
         <file alias="icons/scalable/actions/craftport-neoforge.svg" preprocess="xml-stripblanks">neoforge.svg</file>

@@ -22,6 +22,7 @@ pub struct VersionItem {
 }
 
 pub struct VersionItemWidgets {
+    icon: gtk::Image,
     title: gtk::Label,
     subtitle: gtk::Label,
 }
@@ -33,27 +34,50 @@ impl RelmListItem for VersionItem {
     fn setup(_list_item: &gtk::ListItem) -> (Self::Root, Self::Widgets) {
         relm4::view! {
             root = gtk::Box {
-                set_orientation: gtk::Orientation::Vertical,
-                set_spacing: 2,
+                set_orientation: gtk::Orientation::Horizontal,
+                set_spacing: 12,
                 set_margin_all: 6,
 
-                #[name = "title"]
-                gtk::Label {
-                    set_halign: gtk::Align::Start,
+                #[name = "icon"]
+                gtk::Image {
+                    set_pixel_size: 32,
+                    set_valign: gtk::Align::Center,
                 },
 
-                #[name = "subtitle"]
-                gtk::Label {
-                    set_halign: gtk::Align::Start,
-                    add_css_class: "dim-label",
-                    add_css_class: "caption",
+                gtk::Box {
+                    set_orientation: gtk::Orientation::Vertical,
+                    set_spacing: 2,
+
+                    #[name = "title"]
+                    gtk::Label {
+                        set_halign: gtk::Align::Start,
+                    },
+
+                    #[name = "subtitle"]
+                    gtk::Label {
+                        set_halign: gtk::Align::Start,
+                        add_css_class: "dim-label",
+                        add_css_class: "caption",
+                    },
                 },
             }
         }
 
-        (root, VersionItemWidgets { title, subtitle })
+        (
+            root,
+            VersionItemWidgets {
+                icon,
+                title,
+                subtitle,
+            },
+        )
     }
     fn bind(&mut self, widgets: &mut Self::Widgets, _root: &mut Self::Root) {
+        widgets
+            .icon
+            .set_icon_name(Some(crate::icons::version_type_icon(Some(
+                self.entry.version_type,
+            ))));
         widgets.title.set_label(&self.entry.id);
         widgets.subtitle.set_label(self.entry.version_type.label());
     }

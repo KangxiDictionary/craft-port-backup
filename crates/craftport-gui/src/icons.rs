@@ -8,7 +8,29 @@
 //! variant so they stay legible on both a dark and a light UI. The variant is
 //! chosen from the current libadwaita colour scheme when the widgets are built.
 
+use craftport_core::{Instance, ModLoader};
+use craftport_minecraft::VersionType;
 use relm4::adw;
+
+/// Isometric block icon for a Minecraft version type.
+pub fn version_type_icon(version_type: Option<VersionType>) -> &'static str {
+    match version_type {
+        Some(VersionType::Snapshot) => "craftport-command-block",
+        Some(VersionType::OldAlpha) | Some(VersionType::OldBeta) => "craftport-cobblestone",
+        Some(VersionType::Release) | None => "craftport-grass-block",
+    }
+}
+
+/// Icon for an instance: its mod loader, or a version block for vanilla.
+pub fn instance_icon(instance: &Instance) -> &'static str {
+    match instance.config.mod_loader {
+        ModLoader::Fabric => "craftport-fabric",
+        ModLoader::Forge => "craftport-forge",
+        ModLoader::NeoForge => "craftport-neoforge",
+        ModLoader::Quilt => "craftport-quilt",
+        ModLoader::Vanilla => version_type_icon(instance.config.version_type),
+    }
+}
 
 /// A page that has a bundled icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -127,6 +127,21 @@ impl FromStr for NavPage {
     }
 }
 
+/// Recursively show or hide the window buttons of every header bar.
+fn set_window_buttons(widget: &gtk::Widget, show: bool) {
+    if let Some(header) = widget.downcast_ref::<adw::HeaderBar>() {
+        header.set_show_start_title_buttons(show);
+        header.set_show_end_title_buttons(show);
+    }
+
+    let mut child = widget.first_child();
+
+    while let Some(current) = child {
+        set_window_buttons(&current, show);
+        child = current.next_sibling();
+    }
+}
+
 pub struct AppModel {
     current_page: NavPage,
     /// Navigation stack of the window: one sidebar, everything else pushed.
@@ -190,6 +205,23 @@ impl AppModel {
     /// Pop the current page (header bar back button behaviour).
     fn back(&mut self) {
         self.nav_view.pop();
+    }
+
+    /// Show or hide the window buttons on every pushed page.
+    fn apply_subpage_window_buttons(&self) {
+        let show = !self.config.read().hide_window_buttons_on_subpages;
+
+        for page in [
+            &self.instance_page,
+            &self.download_view,
+            &self.installer_view,
+            &self.updates_view,
+            &self.launcher_settings_view,
+        ] {
+            if let Some(child) = page.child() {
+                set_window_buttons(&child, show);
+            }
+        }
     }
 
     fn install_context(&self) -> InstallContext {
@@ -836,6 +868,8 @@ impl SimpleComponent for AppModel {
             model.nav_view.add(page);
         }
 
+        model.apply_subpage_window_buttons();
+
         model.stack.connect_visible_child_name_notify({
             let sender = sender.clone();
             move |stack| {
@@ -923,6 +957,7 @@ impl SimpleComponent for AppModel {
                     .set_title(Some(&NavPage::Tasks.title()));
 
                 Self::populate_primary_menu(&self.primary_menu);
+                self.apply_subpage_window_buttons();
             }
             AppMsg::OpenInstanceDetail(id) => {
                 self.instance_detail
