@@ -127,8 +127,6 @@ impl InstanceDetail {
 pub enum InstanceDetailInput {
     ShowToast(String),
     SetCurrentInstance(String),
-    /// Switch to a tab after the current instance has been set.
-    ShowPage(NavPage),
     OpenFolder(FolderKind),
     Navigate(NavPage),
     ImportMods,
@@ -394,12 +392,9 @@ impl SimpleComponent for InstanceDetail {
             InstanceDetailInput::ShowToast(message) => {
                 let _ = sender.output(InstanceDetailOutput::ShowToast(message));
             }
-            InstanceDetailInput::ShowPage(page) => {
-                self.current_page = page;
-            }
             InstanceDetailInput::SetCurrentInstance(id) => {
                 self.current = Some(id.clone());
-                self.current_page = NavPage::Mods;
+                self.current_page = NavPage::default();
                 self.settings
                     .emit(InstanceSettingsInput::SetCurrentInstance(id.clone()));
                 self.mods.emit(ModsInput::SetCurrentInstance(id.clone()));
@@ -430,18 +425,17 @@ impl SimpleComponent for InstanceDetail {
                 }
             }
             InstanceDetailInput::Refresh => {
-                self.stack
-                    .page(self.settings.widget())
-                    .set_title(Some(&NavPage::Settings.title()));
-                self.stack
-                    .page(self.mods.widget())
-                    .set_title(Some(&NavPage::Mods.title()));
+                for page in [NavPage::Mods, NavPage::Logs, NavPage::Settings] {
+                    let widget: &gtk::Widget = match page {
+                        NavPage::Mods => self.mods.widget().upcast_ref(),
+                        NavPage::Logs => self.logs.widget().upcast_ref(),
+                        NavPage::Settings => self.settings.widget().upcast_ref(),
+                    };
+                    self.stack.page(widget).set_title(Some(&page.title()));
+                }
             }
             InstanceDetailInput::Navigate(page) => {
                 self.current_page = page;
-                if page == NavPage::Mods {
-                    self.mods.emit(ModsInput::Reload);
-                }
             }
             InstanceDetailInput::ImportMods => {
                 self.mods.emit(ModsInput::OpenImportDialog);

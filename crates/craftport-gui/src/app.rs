@@ -106,7 +106,7 @@ impl NavPage {
             Self::Home => t!("navigation-page-home", "Home"),
             Self::Instances => t!("navigation-page-instances", "Instances"),
             Self::Accounts => t!("navigation-page-accounts", "Accounts"),
-            Self::Settings => t!("navigation-page-settings", "Settings"),
+            Self::Settings => t!("navigation-page-settings", "Game Settings"),
             Self::Tasks => t!("navigation-page-tasks", "Tasks"),
         }
     }
@@ -239,8 +239,6 @@ pub enum AppMsg {
     PromptReauth(String),
     /// Open the instance details page; the String is the instance id.
     OpenInstanceDetail(String),
-    /// Open an instance directly on its settings tab.
-    OpenInstanceSettings(String),
     CloseInstanceDetail,
     OpenDownload,
     /// Open the download centre on the "Game" page (install a new instance).
@@ -632,7 +630,7 @@ impl SimpleComponent for AppModel {
             })
             .forward(sender.input_sender(), |msg| match msg {
                 InstancesPageOutput::ShowToast(message) => AppMsg::ShowToast(message),
-                InstancesPageOutput::OpenDetail(id) => AppMsg::OpenInstanceSettings(id),
+                InstancesPageOutput::OpenDetail(id) => AppMsg::OpenInstanceDetail(id),
                 InstancesPageOutput::ImportModpack(path) => AppMsg::ImportLocalModpack(path),
                 InstancesPageOutput::OpenGameDownload => AppMsg::OpenGameDownload,
             });
@@ -912,14 +910,6 @@ impl SimpleComponent for AppModel {
                     .set_title(Some(&NavPage::Tasks.title()));
 
                 Self::populate_primary_menu(&self.primary_menu);
-            }
-            AppMsg::OpenInstanceSettings(id) => {
-                self.instance_detail
-                    .emit(InstanceDetailInput::SetCurrentInstance(id));
-                self.instance_detail.emit(InstanceDetailInput::ShowPage(
-                    crate::pages::instance_detail::NavPage::Settings,
-                ));
-                self.open_page(AppView::InstanceDetail);
             }
             AppMsg::OpenInstanceDetail(id) => {
                 self.instance_detail

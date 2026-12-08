@@ -1671,7 +1671,9 @@ impl Component for ModsPage {
 
                 self.state = LoadState::Idle;
 
-                // No need to spawn a list-loading task here, since one already runs on enter.
+                if !self.is_vanilla() {
+                    self.spawn_load(&sender);
+                }
             }
             ModsInput::Reload => {
                 if !self.is_vanilla() && !self.is_busy() {

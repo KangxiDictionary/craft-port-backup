@@ -937,7 +937,7 @@ navigation-page-download = 下载中心
 navigation-page-home = 首页
 # Source: Instances
 navigation-page-instances = 实例
-# Source: Settings
+# Source: Game Settings
 navigation-page-settings = 游戏设置
 # Source: Tasks
 navigation-page-tasks = 任务
