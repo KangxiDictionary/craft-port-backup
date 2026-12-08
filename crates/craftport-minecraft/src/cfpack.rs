@@ -398,6 +398,7 @@ mod tests {
             categories: Vec::new(),
             latest_files_indexes: Vec::new(),
             allow_mod_distribution: Some(true),
+            screenshots: Vec::new(),
             links: None,
         }
     }

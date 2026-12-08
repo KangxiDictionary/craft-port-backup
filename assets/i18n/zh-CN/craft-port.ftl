@@ -235,6 +235,22 @@ delete-dialog-cancel = 取消
 delete-dialog-delete = 删除
 # Source: Delete Instance
 delete-dialog-heading = 删除实例
+# Source: by { $author }
+details-by = 作者 { $author }
+# Source: { $count } downloads
+details-downloads = { $count } 次下载
+# Source: Could not load the project page
+details-error-title = 无法加载项目页面
+# Source: { $count } followers
+details-followers = { $count } 人关注
+# Source: Install
+details-install = 安装
+# Source: License: { $license }
+details-license = 许可协议：{ $license }
+# Source: Loading project page…
+details-loading = 正在加载项目页面…
+# Source: Open Project Page
+details-open-website = 打开项目主页
 # Source: All versions
 download-browser-all-versions = 全部版本
 # Source: Clear

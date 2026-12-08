@@ -118,6 +118,11 @@ pub enum DownloadInput {
         items: Vec<AssetItemData>,
         instance: Option<String>,
     },
+    /// Show the project details page.
+    OpenDetails {
+        item: AssetItemData,
+        instance: Option<String>,
+    },
     /// Update the "installed" badges of every browser page.
     SetInstalled(HashSet<(ProjectHost, String)>),
     /// Preselect the instance the browser filters/badges against.
@@ -136,6 +141,11 @@ pub enum DownloadOutput {
     SelectGameVersion(VersionEntry),
     InstallResources {
         items: Vec<AssetItemData>,
+        instance: Option<String>,
+    },
+    /// Show the project details page.
+    OpenDetails {
+        item: AssetItemData,
         instance: Option<String>,
     },
     InstallJava {
@@ -215,6 +225,9 @@ impl SimpleComponent for DownloadPage {
                     BrowserOutput::Install { items, instance } => {
                         DownloadInput::InstallResources { items, instance }
                     }
+                    BrowserOutput::OpenDetails { item, instance } => {
+                        DownloadInput::OpenDetails { item, instance }
+                    }
                     BrowserOutput::ShowToast(message) => DownloadInput::ShowToast(message),
                 })
         };
@@ -285,6 +298,9 @@ impl SimpleComponent for DownloadPage {
                 self.stack
                     .page(self.java_page.widget())
                     .set_title(Some(&NavPage::Java.title()));
+            }
+            DownloadInput::OpenDetails { item, instance } => {
+                let _ = sender.output(DownloadOutput::OpenDetails { item, instance });
             }
             DownloadInput::SelectGameVersion(version) => {
                 let _ = sender.output(DownloadOutput::SelectGameVersion(version));

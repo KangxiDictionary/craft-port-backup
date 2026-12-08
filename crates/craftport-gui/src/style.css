@@ -32,3 +32,8 @@ box.mod-row {
     padding: 8px 12px;
 }
 
+/* Rounded corners for the project page gallery. */
+picture.gallery-image,
+image.gallery-image {
+    border-radius: 12px;
+}

@@ -262,6 +262,15 @@ pub struct ModLinks {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ModScreenshot {
+    #[serde(default)]
+    pub thumbnail_url: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModInfo {
     pub id: u64,
     #[serde(default)]
@@ -285,6 +294,8 @@ pub struct ModInfo {
     pub allow_mod_distribution: Option<bool>,
     #[serde(default)]
     pub links: Option<ModLinks>,
+    #[serde(default)]
+    pub screenshots: Vec<ModScreenshot>,
 }
 
 impl ModInfo {
@@ -817,6 +828,7 @@ pub(crate) mod tests {
             }],
             allow_mod_distribution: Some(true),
             links: None,
+            screenshots: Vec::new(),
         }
     }
 

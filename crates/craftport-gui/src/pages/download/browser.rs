@@ -77,7 +77,7 @@ pub struct AssetRowWidgets {
     initialized: bool,
 }
 
-fn format_downloads(count: u64) -> String {
+pub(crate) fn format_downloads(count: u64) -> String {
     if count >= 1_000_000 {
         format!("{:.1}M", count as f64 / 1_000_000.0)
     } else if count >= 1_000 {
@@ -438,6 +438,11 @@ pub enum BrowserOutput {
     Install {
         items: Vec<AssetItemData>,
         /// Instance the user picked in the browser, if any.
+        instance: Option<String>,
+    },
+    /// A row was activated: show the project details page.
+    OpenDetails {
+        item: AssetItemData,
         instance: Option<String>,
     },
     ShowToast(String),
@@ -1280,8 +1285,8 @@ impl Component for BrowserPage {
                     return;
                 };
 
-                let _ = sender.output(BrowserOutput::Install {
-                    items: vec![item],
+                let _ = sender.output(BrowserOutput::OpenDetails {
+                    item,
                     instance: self.target_instance.clone(),
                 });
             }

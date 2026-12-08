@@ -532,6 +532,9 @@ pub struct ModsPage {
     icon_cache: Arc<IconCache>,
     /// Current sort order of the list.
     sort: ModSort,
+    /// Scroll adjustment of the list, kept in sync manually so replacing a row
+    /// does not move the viewport.
+    adjustment: gtk::Adjustment,
     /// "All" radio of the filter section, used to reset the menu.
     filter_all: gtk::CheckButton,
     state: LoadState,
@@ -1013,6 +1016,7 @@ impl ModsPage {
     }
 
     fn replace_row(&mut self, pos: u32, entry: ModEntry, sender: &ComponentSender<Self>) {
+        let scroll = self.adjustment.value();
         self.mod_list.remove(pos);
         self.mod_list.insert(
             pos,
@@ -1027,6 +1031,13 @@ impl ModsPage {
                 icon_cache: Arc::clone(&self.icon_cache),
             },
         );
+
+        // Replacing a row makes the list view re-anchor and jump by one row;
+        // restore the previous position once the new row has been laid out.
+        let adjustment = self.adjustment.clone();
+        gtk::glib::idle_add_local_once(move || {
+            adjustment.set_value(scroll);
+        });
     }
 
     fn format_batch_toggle_toast(enabled: bool, result: &BatchModResult) -> String {
@@ -1338,6 +1349,7 @@ impl Component for ModsPage {
                 },
 
                 // Main content stack
+                #[name = "content_stack"]
                 gtk::Stack {
                     set_vexpand: true,
                     set_transition_type: gtk::StackTransitionType::Crossfade,
@@ -1616,7 +1628,7 @@ impl Component for ModsPage {
         let options_popover = gtk::Popover::new();
         options_popover.set_child(Some(&options));
 
-        let model = Self {
+        let mut model = Self {
             instances: init.instances,
             current: None,
             mod_list,
@@ -1628,6 +1640,7 @@ impl Component for ModsPage {
             textures: Rc::new(RefCell::new(HashMap::new())),
             icon_cache: init.icon_cache,
             sort: ModSort::default(),
+            adjustment: gtk::Adjustment::new(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
             filter_all,
             state: LoadState::Idle,
             busy: false,
@@ -1638,6 +1651,11 @@ impl Component for ModsPage {
         let widgets = view_output!();
 
         widgets.list_clamp.set_child(Some(&model.mod_list.view));
+        if let Some(page) = widgets.content_stack.child_by_name("list")
+            && let Some(scrolled) = page.downcast_ref::<gtk::ScrolledWindow>()
+        {
+            model.adjustment = scrolled.vadjustment();
+        }
         widgets.options_button.set_popover(Some(&options_popover));
 
         ComponentParts { model, widgets }

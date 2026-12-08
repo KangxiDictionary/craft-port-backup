@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod cfpack;
 pub mod curseforge;
 pub mod dependencies;
+pub mod details;
 pub mod download;
 pub mod error;
 pub mod fabric;

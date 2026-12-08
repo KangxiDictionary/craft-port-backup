@@ -13,6 +13,7 @@ use crate::{
     },
     pages::{
         accounts::{AccountsInit, AccountsOutput, AccountsPage},
+        details::{DetailsInit, DetailsInput, DetailsOutput, DetailsPage},
         download::{
             DownloadInit, DownloadInput, DownloadOutput, DownloadPage, browser::TargetInstance,
         },
@@ -65,6 +66,7 @@ pub enum AppView {
     Installer,
     Updates,
     LauncherSettings,
+    Details,
 }
 impl AppView {
     /// Tag of the navigation page for this view.
@@ -76,6 +78,7 @@ impl AppView {
             Self::Installer => "installer",
             Self::Updates => "updates",
             Self::LauncherSettings => "launcher-settings",
+            Self::Details => "details",
         }
     }
 }
@@ -151,6 +154,8 @@ pub struct AppModel {
     installer_view: adw::NavigationPage,
     updates_view: adw::NavigationPage,
     launcher_settings_view: adw::NavigationPage,
+    details_page: Controller<DetailsPage>,
+    details_view: adw::NavigationPage,
     /// Used to pop up hint messages or errors below.
     toast_overlay: adw::ToastOverlay,
     home_page: Controller<HomePage>,
@@ -277,6 +282,11 @@ pub enum AppMsg {
     OpenGameDownload,
     /// Open the download centre with the catalogue bound to an instance.
     OpenDownloadForInstance(String),
+    /// Show the details page of a project.
+    OpenResourceDetails {
+        item: craftport_minecraft::AssetItemData,
+        instance: Option<String>,
+    },
     /// Check the installed resources of an instance for updates.
     OpenUpdates(String),
     CloseUpdates,
@@ -715,7 +725,7 @@ impl SimpleComponent for AppModel {
                 client: client.clone(),
                 cache_dir: dirs.cache_dir().to_path_buf(),
                 runtimes_dir: dirs.runtimes_dir(),
-                icon_cache,
+                icon_cache: Arc::clone(&icon_cache),
             })
             .forward(sender.input_sender(), |msg| match msg {
                 DownloadOutput::SelectGameVersion(entry) => AppMsg::OpenVanillaInstaller(entry),
@@ -726,6 +736,23 @@ impl SimpleComponent for AppModel {
                 DownloadOutput::InstallJava { version, provider } => {
                     AppMsg::InstallJava { version, provider }
                 }
+                DownloadOutput::OpenDetails { item, instance } => {
+                    AppMsg::OpenResourceDetails { item, instance }
+                }
+            });
+
+        let details_page = DetailsPage::builder()
+            .launch(DetailsInit {
+                client: client.clone(),
+                cache_dir: dirs.cache_dir().to_path_buf(),
+                icon_cache: Arc::clone(&icon_cache),
+            })
+            .forward(sender.input_sender(), |msg| match msg {
+                DetailsOutput::Install { item, instance } => AppMsg::OpenResourceReview {
+                    items: vec![*item],
+                    instance,
+                },
+                DetailsOutput::ShowToast(message) => AppMsg::ShowToast(message),
             });
 
         let installer_page = InstallerPage::builder()
@@ -821,6 +848,9 @@ impl SimpleComponent for AppModel {
         launcher_settings_toolbar.add_top_bar(&launcher_settings_header);
         launcher_settings_toolbar.set_content(Some(launcher_settings_page.widget()));
 
+        let details_view = adw::NavigationPage::new(details_page.widget(), "");
+        details_view.set_tag(Some(AppView::Details.tag()));
+
         let launcher_settings_view = adw::NavigationPage::new(&launcher_settings_toolbar, "");
         launcher_settings_view.set_tag(Some(AppView::LauncherSettings.tag()));
         launcher_settings_view.set_title(&t!("settings-launcher-page-title", "Launcher Settings"));
@@ -833,6 +863,8 @@ impl SimpleComponent for AppModel {
             installer_view,
             updates_view,
             launcher_settings_view,
+            details_page,
+            details_view,
             toast_overlay,
             home_page,
             instances_page,
@@ -869,6 +901,7 @@ impl SimpleComponent for AppModel {
             &model.installer_view,
             &model.updates_view,
             &model.launcher_settings_view,
+            &model.details_view,
         ] {
             model.nav_view.add(page);
         }
@@ -989,6 +1022,13 @@ impl SimpleComponent for AppModel {
                     crate::pages::download::NavPage::Game,
                 ));
                 self.download_page.emit(DownloadInput::Activate);
+            }
+            AppMsg::OpenResourceDetails { item, instance } => {
+                self.details_page.emit(DetailsInput::Open {
+                    item: Box::new(item),
+                    instance,
+                });
+                self.open_page(AppView::Details);
             }
             AppMsg::OpenUpdates(instance_id) => {
                 self.open_page(AppView::Updates);
