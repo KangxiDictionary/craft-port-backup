@@ -10,7 +10,6 @@ use std::{
 use craftport_common::{
     Language,
     platform::{Libc, is_flatpak},
-    region::is_mainland_china,
 };
 use craftport_minecraft::mirror::DownloadSource;
 use serde::{Deserialize, Serialize};
@@ -20,6 +19,50 @@ use crate::{
     error::{CoreError, Result},
     java::{self, JavaInstallation},
 };
+
+/// How the launcher reaches the network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProxyType {
+    /// Do not use a proxy.
+    None,
+    /// Use the proxy configured in the environment.
+    #[default]
+    System,
+    /// Use an HTTP(S) proxy.
+    Http,
+    /// Use a SOCKS5 proxy.
+    Socks5,
+}
+
+impl ProxyType {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::System => "System",
+            Self::Http => "HTTP",
+            Self::Socks5 => "SOCKS5",
+        }
+    }
+
+    pub fn to_index(self) -> u32 {
+        match self {
+            Self::None => 0,
+            Self::System => 1,
+            Self::Http => 2,
+            Self::Socks5 => 3,
+        }
+    }
+
+    pub fn from_index(index: u32) -> Self {
+        match index {
+            0 => Self::None,
+            2 => Self::Http,
+            3 => Self::Socks5,
+            _ => Self::System,
+        }
+    }
+}
 
 /// Global launcher configuration stored in `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +106,25 @@ pub struct LauncherConfig {
     pub use_system_native_libs: bool,
     /// Uses the system memory allocator.
     pub use_system_allocator: bool,
+    /// How the launcher reaches the network.
+    #[serde(default)]
+    pub proxy_type: ProxyType,
+    /// Proxy host, without scheme or port.
+    #[serde(default)]
+    pub proxy_host: String,
+    /// Proxy port.
+    #[serde(default = "default_proxy_port")]
+    pub proxy_port: u16,
+    /// Proxy user name.
+    #[serde(default)]
+    pub proxy_username: String,
+    /// Proxy password.
+    #[serde(default)]
+    pub proxy_password: String,
+}
+
+fn default_proxy_port() -> u16 {
+    8080
 }
 
 impl Default for LauncherConfig {
@@ -85,18 +147,85 @@ impl Default for LauncherConfig {
             auto_memory: true,
             use_system_native_libs: false,
             use_system_allocator: false,
+            proxy_type: ProxyType::System,
+            proxy_host: String::new(),
+            proxy_port: default_proxy_port(),
+            proxy_username: String::new(),
+            proxy_password: String::new(),
         }
     }
 }
 
 impl LauncherConfig {
+    /// Proxy URL to use for launcher requests, if any.
+    pub fn proxy_url(&self) -> Option<String> {
+        let host = self.proxy_host.trim();
+
+        if host.is_empty() || !matches!(self.proxy_type, ProxyType::Http | ProxyType::Socks5) {
+            return None;
+        }
+
+        let scheme = match self.proxy_type {
+            ProxyType::Socks5 => "socks5",
+            _ => "http",
+        };
+
+        let credentials = if self.proxy_username.trim().is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{}:{}@",
+                self.proxy_username.trim(),
+                self.proxy_password.trim()
+            )
+        };
+
+        Some(format!(
+            "{scheme}://{credentials}{host}:{}",
+            self.proxy_port
+        ))
+    }
+
+    /// Export the configured proxy so reqwest (and the JVM) pick it up.
+    ///
+    /// Must be called before HTTP clients are built; changing the proxy at
+    /// runtime only takes effect after a restart.
+    pub fn apply_proxy_env(&self) {
+        // SAFETY: called during start-up and while handling a settings change,
+        // before any thread reads these variables concurrently.
+        unsafe {
+            match self.proxy_type {
+                ProxyType::System => {}
+                ProxyType::None => {
+                    std::env::remove_var("HTTP_PROXY");
+                    std::env::remove_var("HTTPS_PROXY");
+                    std::env::remove_var("ALL_PROXY");
+                    std::env::remove_var("http_proxy");
+                    std::env::remove_var("https_proxy");
+                    std::env::remove_var("all_proxy");
+                }
+                ProxyType::Http | ProxyType::Socks5 => {
+                    if let Some(url) = self.proxy_url() {
+                        for key in [
+                            "HTTP_PROXY",
+                            "HTTPS_PROXY",
+                            "ALL_PROXY",
+                            "http_proxy",
+                            "https_proxy",
+                            "all_proxy",
+                        ] {
+                            std::env::set_var(key, &url);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Recommended launcher configuration.
     pub fn recommended() -> Self {
-        let download_source = if is_mainland_china() {
-            DownloadSource::Bmclapi
-        } else {
-            DownloadSource::Official
-        };
+        // The official source is the default everywhere; the mirror is opt-in.
+        let download_source = DownloadSource::Official;
 
         let is_musl = Libc::current().is_musl();
 
@@ -130,6 +259,11 @@ impl LauncherConfig {
             auto_memory: true,
             use_system_native_libs: is_musl && !is_flatpak(),
             use_system_allocator: is_musl,
+            proxy_type: ProxyType::System,
+            proxy_host: String::new(),
+            proxy_port: default_proxy_port(),
+            proxy_username: String::new(),
+            proxy_password: String::new(),
         }
     }
 
@@ -307,6 +441,11 @@ mod tests {
                     auto_memory: !enable_offline,
                     use_system_native_libs: enable_offline,
                     use_system_allocator: enable_offline,
+                    proxy_type: ProxyType::Http,
+                    proxy_host: "127.0.0.1".to_string(),
+                    proxy_port: 7890,
+                    proxy_username: "user".to_string(),
+                    proxy_password: "secret".to_string(),
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");
@@ -365,11 +504,7 @@ mod tests {
         assert_eq!(config.use_system_native_libs, is_musl && !is_flatpak());
         assert_eq!(config.use_system_allocator, is_musl);
         assert!((16..=64).contains(&config.max_concurrent_downloads));
-        if craftport_common::region::is_mainland_china() {
-            assert_eq!(config.download_source, DownloadSource::Bmclapi);
-        } else {
-            assert_eq!(config.download_source, DownloadSource::Official);
-        }
+        assert_eq!(config.download_source, DownloadSource::Official);
     }
 
     #[test]

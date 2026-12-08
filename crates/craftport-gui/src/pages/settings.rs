@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craftport_common::Language;
 use craftport_common::platform::is_flatpak;
 use craftport_common::string::{format_env_vars, parse_env_vars};
+use craftport_core::config::ProxyType;
 use craftport_core::java::{self, JavaInstallation, JavaSource};
 use craftport_core::{LauncherConfig, LauncherDirs};
 use craftport_minecraft::DownloadSource;
@@ -22,15 +23,27 @@ use crate::widgets::java_selector::{
 };
 use craftport_core::system::memory_info;
 
+/// Which half of the configuration a settings page edits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsScope {
+    /// Defaults applied to every game launch (memory, graphics, advanced).
+    Game,
+    /// Launcher behaviour, downloads and network.
+    Launcher,
+}
+
 #[derive(Debug, Clone)]
 pub struct SettingsInit {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub dirs: LauncherDirs,
+    pub scope: SettingsScope,
 }
 
 pub struct SettingsPage {
     config: Arc<SharedState<LauncherConfig>>,
     dirs: LauncherDirs,
+    scope: SettingsScope,
+    proxy_model: gtk::StringList,
     java_selector: Controller<JavaSelectorRow>,
     language_model: gtk::StringList,
     /// Set when max memory changes; cleared after it has been persisted.
@@ -58,6 +71,11 @@ pub enum SettingsInput {
     ScanJava,
     SaveConfig, // Trigger a save when the mouse is released or focus is lost.
     SelectDownloadSource(DownloadSource),
+    SetProxyType(ProxyType),
+    SetProxyHost(String),
+    SetProxyPort(u16),
+    SetProxyUsername(String),
+    SetProxyPassword(String),
     SelectLanguage(usize),
     SetForceWayland(bool),
     SetUseDiscreteGpu(bool),
@@ -83,6 +101,22 @@ pub enum SettingsInput {
 }
 
 impl SettingsPage {
+    fn is_game_scope(&self) -> bool {
+        self.scope == SettingsScope::Game
+    }
+
+    fn is_launcher_scope(&self) -> bool {
+        self.scope == SettingsScope::Launcher
+    }
+
+    /// Whether the proxy fields apply (a manual HTTP/SOCKS5 proxy).
+    fn proxy_is_manual(&self) -> bool {
+        matches!(
+            self.config.read().proxy_type,
+            ProxyType::Http | ProxyType::Socks5
+        )
+    }
+
     fn save_config(&self, sender: &ComponentSender<Self>) {
         if let Err(err) = self.config.read().save(&self.dirs.config_file()) {
             error!("Failed to save configuration: {err}");
@@ -154,6 +188,8 @@ impl SimpleComponent for SettingsPage {
         adw::PreferencesPage {
             adw::PreferencesGroup {
                 #[watch]
+                set_visible: model.is_game_scope(),
+                #[watch]
                 set_title: &t!("settings-game-title", "Game"),
 
                 add = &adw::SwitchRow {
@@ -191,6 +227,8 @@ impl SimpleComponent for SettingsPage {
             },
 
             adw::PreferencesGroup {
+                #[watch]
+                set_visible: model.is_game_scope(),
                 #[watch]
                 set_title: &t!("settings-java-title","Java"),
 
@@ -297,6 +335,8 @@ impl SimpleComponent for SettingsPage {
 
             adw::PreferencesGroup {
                 #[watch]
+                set_visible: model.is_game_scope(),
+                #[watch]
                 set_title: &gtk::glib::markup_escape_text(&t!("settings-graphics-title", "Graphics & Environment")),
 
                 add = &adw::SwitchRow {
@@ -331,6 +371,14 @@ impl SimpleComponent for SettingsPage {
                         sender.input(SettingsInput::SetUseDiscreteGpu(row.is_active()));
                     },
                 },
+
+            },
+
+            adw::PreferencesGroup {
+                #[watch]
+                set_visible: model.is_game_scope(),
+                #[watch]
+                set_title: &t!("settings-advanced-title", "Advanced"),
 
                 add = &adw::SwitchRow {
                     set_visible: !is_flatpak(),
@@ -393,12 +441,12 @@ impl SimpleComponent for SettingsPage {
                             }
                         }
                     },
-
                 },
-
             },
 
             adw::PreferencesGroup {
+                #[watch]
+                set_visible: model.is_launcher_scope(),
                 #[watch]
                 set_title: &t!("settings-downloads-title","Downloads"),
 
@@ -492,6 +540,8 @@ impl SimpleComponent for SettingsPage {
 
             adw::PreferencesGroup {
                 #[watch]
+                set_visible: model.is_launcher_scope(),
+                #[watch]
                 set_title: &t!("settings-launcher-title","Launcher"),
                 add = &adw::SwitchRow {
                     #[watch]
@@ -519,7 +569,97 @@ impl SimpleComponent for SettingsPage {
                         }
                     }
                 }
-            }
+            },
+
+            adw::PreferencesGroup {
+                #[watch]
+                set_visible: model.is_launcher_scope(),
+                #[watch]
+                set_title: &t!("settings-network-title", "Network"),
+
+                add = &adw::ComboRow {
+                    #[watch]
+                    set_title: &t!("settings-network-proxy-title", "Proxy"),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-network-proxy-subtitle",
+                        "Used for downloads, authentication and update checks"
+                    ),
+                    set_model: Some(&model.proxy_model),
+                    #[watch]
+                    set_selected: model.config.read().proxy_type.to_index(),
+                    connect_selected_notify[sender] => move |row| {
+                        let index = row.selected();
+                        if index != gtk::INVALID_LIST_POSITION {
+                            sender.input(SettingsInput::SetProxyType(ProxyType::from_index(index)));
+                        }
+                    }
+                },
+
+                add = &adw::EntryRow {
+                    #[watch]
+                    set_title: &t!("settings-network-host-title", "Proxy Host"),
+                    #[watch]
+                    set_visible: model.proxy_is_manual(),
+                    #[watch]
+                    set_text: &model.config.read().proxy_host,
+                    connect_entry_activated[sender] => move |entry| {
+                        sender.input(SettingsInput::SetProxyHost(entry.text().trim().to_string()));
+                    },
+                    add_controller = gtk::EventControllerFocus {
+                        connect_leave[sender] => move |controller| {
+                            if let Some(entry) = controller.widget()
+                                .and_then(|w| w.downcast::<adw::EntryRow>().ok())
+                            {
+                                sender.input(SettingsInput::SetProxyHost(entry.text().trim().to_string()));
+                            }
+                        }
+                    },
+                },
+
+                add = &adw::SpinRow {
+                    #[watch]
+                    set_title: &t!("settings-network-port-title", "Proxy Port"),
+                    #[watch]
+                    set_visible: model.proxy_is_manual(),
+                    set_digits: 0,
+                    set_adjustment: Some(&gtk::Adjustment::new(
+                        model.config.read().proxy_port as f64,
+                        1.0,
+                        65535.0,
+                        1.0,
+                        100.0,
+                        0.0,
+                    )),
+                    connect_value_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetProxyPort(row.value() as u16));
+                    }
+                },
+
+                add = &adw::EntryRow {
+                    #[watch]
+                    set_title: &t!("settings-network-username-title", "Proxy User Name"),
+                    #[watch]
+                    set_visible: model.proxy_is_manual(),
+                    #[watch]
+                    set_text: &model.config.read().proxy_username,
+                    connect_entry_activated[sender] => move |entry| {
+                        sender.input(SettingsInput::SetProxyUsername(entry.text().trim().to_string()));
+                    },
+                },
+
+                add = &adw::PasswordEntryRow {
+                    #[watch]
+                    set_title: &t!("settings-network-password-title", "Proxy Password"),
+                    #[watch]
+                    set_visible: model.proxy_is_manual(),
+                    #[watch]
+                    set_text: &model.config.read().proxy_password,
+                    connect_entry_activated[sender] => move |entry| {
+                        sender.input(SettingsInput::SetProxyPassword(entry.text().to_string()));
+                    },
+                },
+            },
 
         }
     }
@@ -560,9 +700,18 @@ impl SimpleComponent for SettingsPage {
             }
         });
 
+        let proxy_model = gtk::StringList::new(&[
+            &t!("settings-network-proxy-none", "None"),
+            &t!("settings-network-proxy-system", "System"),
+            "HTTP",
+            "SOCKS5",
+        ]);
+
         let mut model = SettingsPage {
             config: init.config,
             dirs: init.dirs,
+            scope: init.scope,
+            proxy_model,
             java_selector,
             language_model: language_model.clone(),
             max_memory_dirty: false,
@@ -643,6 +792,30 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SelectDownloadSource(val) => {
                 self.update_field(val, |c| &mut c.download_source, &sender);
+            }
+            SettingsInput::SetProxyType(kind) => {
+                self.update_field(kind, |c| &mut c.proxy_type, &sender);
+                self.config.read().apply_proxy_env();
+                let _ = sender.output(SettingsOutput::ShowToast(t!(
+                    "settings-network-proxy-restart",
+                    "The proxy change takes effect after a restart"
+                )));
+            }
+            SettingsInput::SetProxyHost(value) => {
+                self.update_field(value, |c| &mut c.proxy_host, &sender);
+                self.config.read().apply_proxy_env();
+            }
+            SettingsInput::SetProxyPort(value) => {
+                self.update_field(value, |c| &mut c.proxy_port, &sender);
+                self.config.read().apply_proxy_env();
+            }
+            SettingsInput::SetProxyUsername(value) => {
+                self.update_field(value, |c| &mut c.proxy_username, &sender);
+                self.config.read().apply_proxy_env();
+            }
+            SettingsInput::SetProxyPassword(value) => {
+                self.update_field(value, |c| &mut c.proxy_password, &sender);
+                self.config.read().apply_proxy_env();
             }
             SettingsInput::SelectLanguage(idx) => {
                 let lang = Language::from_index(idx as u32);

@@ -22,7 +22,7 @@ use crate::{
             InstanceDetail, InstanceDetailInit, InstanceDetailInput, InstanceDetailOutput,
         },
         instances::{InstancesInit, InstancesPage, InstancesPageOutput},
-        settings::{SettingsInit, SettingsOutput, SettingsPage},
+        settings::{SettingsInit, SettingsOutput, SettingsPage, SettingsScope},
         tasks::{TasksInit, TasksPage},
         updates::{UpdateInit, UpdateInput, UpdateOutput, UpdatePage},
     },
@@ -64,6 +64,7 @@ pub enum AppView {
     Download,
     Installer,
     Updates,
+    LauncherSettings,
 }
 impl AppView {
     /// Tag of the navigation page for this view.
@@ -74,6 +75,7 @@ impl AppView {
             Self::Download => "download",
             Self::Installer => "installer",
             Self::Updates => "updates",
+            Self::LauncherSettings => "launcher-settings",
         }
     }
 }
@@ -133,6 +135,7 @@ pub struct AppModel {
     download_view: adw::NavigationPage,
     installer_view: adw::NavigationPage,
     updates_view: adw::NavigationPage,
+    launcher_settings_view: adw::NavigationPage,
     /// Used to pop up hint messages or errors below.
     toast_overlay: adw::ToastOverlay,
     home_page: Controller<HomePage>,
@@ -208,9 +211,20 @@ impl AppModel {
             Some("win.open-logs"),
         );
 
+        let settings_section = gtk::gio::Menu::new();
+        settings_section.append(
+            Some(&t!("app-menu-launcher-settings", "Launcher Settings")),
+            Some("win.launcher-settings"),
+        );
+
         let app_section = gtk::gio::Menu::new();
         app_section.append(Some(&t!("app-menu-about", "About")), Some("win.about"));
+        app_section.append(
+            Some(&t!("app-menu-credits", "Credits")),
+            Some("win.credits"),
+        );
 
+        menu.append_section(None, &settings_section);
         menu.append_section(None, &tools);
         menu.append_section(None, &app_section);
     }
@@ -225,6 +239,8 @@ pub enum AppMsg {
     PromptReauth(String),
     /// Open the instance details page; the String is the instance id.
     OpenInstanceDetail(String),
+    /// Open an instance directly on its settings tab.
+    OpenInstanceSettings(String),
     CloseInstanceDetail,
     OpenDownload,
     /// Open the download centre on the "Game" page (install a new instance).
@@ -272,6 +288,8 @@ pub enum AppMsg {
     JavaRemoved(PathBuf),
     OpenLogsFolder,
     ShowAbout,
+    ShowCredits,
+    OpenLauncherSettings,
     GameCrashed(Box<CrashContext>),
     Refresh,
     Quit,
@@ -457,6 +475,7 @@ impl SimpleComponent for AppModel {
         };
 
         apply_language(config.language);
+        config.apply_proxy_env();
 
         let config_state = Arc::new(SharedState::<LauncherConfig>::new());
         *config_state.write() = config;
@@ -613,7 +632,7 @@ impl SimpleComponent for AppModel {
             })
             .forward(sender.input_sender(), |msg| match msg {
                 InstancesPageOutput::ShowToast(message) => AppMsg::ShowToast(message),
-                InstancesPageOutput::OpenDetail(id) => AppMsg::OpenInstanceDetail(id),
+                InstancesPageOutput::OpenDetail(id) => AppMsg::OpenInstanceSettings(id),
                 InstancesPageOutput::ImportModpack(path) => AppMsg::ImportLocalModpack(path),
                 InstancesPageOutput::OpenGameDownload => AppMsg::OpenGameDownload,
             });
@@ -631,10 +650,22 @@ impl SimpleComponent for AppModel {
                 AccountsOutput::RequestMicrosoftLogin => AppMsg::StartMicrosoftLogin,
             });
 
+        let launcher_settings_page = SettingsPage::builder()
+            .launch(SettingsInit {
+                config: Arc::clone(&config_state),
+                dirs: dirs.clone(),
+                scope: SettingsScope::Launcher,
+            })
+            .forward(sender.input_sender(), |msg| match msg {
+                SettingsOutput::ShowToast(message) => AppMsg::ShowToast(message),
+                SettingsOutput::JavaRemoved(path) => AppMsg::JavaRemoved(path),
+            });
+
         let settings_page = SettingsPage::builder()
             .launch(SettingsInit {
                 config: Arc::clone(&config_state),
                 dirs: dirs.clone(),
+                scope: SettingsScope::Game,
             })
             .forward(sender.input_sender(), |msg| match msg {
                 SettingsOutput::ShowToast(message) => AppMsg::ShowToast(message),
@@ -698,6 +729,20 @@ impl SimpleComponent for AppModel {
         });
         root.add_action(&open_logs_action);
 
+        let launcher_settings_action = gtk::gio::SimpleAction::new("launcher-settings", None);
+        launcher_settings_action.connect_activate({
+            let sender = sender.clone();
+            move |_, _| sender.input(AppMsg::OpenLauncherSettings)
+        });
+        root.add_action(&launcher_settings_action);
+
+        let credits_action = gtk::gio::SimpleAction::new("credits", None);
+        credits_action.connect_activate({
+            let sender = sender.clone();
+            move |_, _| sender.input(AppMsg::ShowCredits)
+        });
+        root.add_action(&credits_action);
+
         let about_action = gtk::gio::SimpleAction::new("about", None);
         about_action.connect_activate({
             let sender = sender.clone();
@@ -721,6 +766,18 @@ impl SimpleComponent for AppModel {
         let updates_view = adw::NavigationPage::new(update_page.widget(), "");
         updates_view.set_tag(Some(AppView::Updates.tag()));
 
+        let launcher_settings_header = adw::HeaderBar::new();
+        launcher_settings_header.set_show_start_title_buttons(false);
+        launcher_settings_header.set_show_end_title_buttons(false);
+
+        let launcher_settings_toolbar = adw::ToolbarView::new();
+        launcher_settings_toolbar.add_top_bar(&launcher_settings_header);
+        launcher_settings_toolbar.set_content(Some(launcher_settings_page.widget()));
+
+        let launcher_settings_view = adw::NavigationPage::new(&launcher_settings_toolbar, "");
+        launcher_settings_view.set_tag(Some(AppView::LauncherSettings.tag()));
+        launcher_settings_view.set_title(&t!("settings-launcher-page-title", "Launcher Settings"));
+
         let mut model = AppModel {
             current_page: NavPage::Home,
             nav_view: adw::NavigationView::new(),
@@ -728,6 +785,7 @@ impl SimpleComponent for AppModel {
             download_view,
             installer_view,
             updates_view,
+            launcher_settings_view,
             toast_overlay,
             home_page,
             instances_page,
@@ -762,6 +820,7 @@ impl SimpleComponent for AppModel {
             &model.download_view,
             &model.installer_view,
             &model.updates_view,
+            &model.launcher_settings_view,
         ] {
             model.nav_view.add(page);
         }
@@ -853,6 +912,14 @@ impl SimpleComponent for AppModel {
                     .set_title(Some(&NavPage::Tasks.title()));
 
                 Self::populate_primary_menu(&self.primary_menu);
+            }
+            AppMsg::OpenInstanceSettings(id) => {
+                self.instance_detail
+                    .emit(InstanceDetailInput::SetCurrentInstance(id));
+                self.instance_detail.emit(InstanceDetailInput::ShowPage(
+                    crate::pages::instance_detail::NavPage::Settings,
+                ));
+                self.open_page(AppView::InstanceDetail);
             }
             AppMsg::OpenInstanceDetail(id) => {
                 self.instance_detail
@@ -1084,6 +1151,12 @@ impl SimpleComponent for AppModel {
             AppMsg::ShowAbout => {
                 about::show_about_dialog(&self.toast_overlay, &self.dirs);
             }
+            AppMsg::ShowCredits => {
+                about::show_credits_dialog(&self.toast_overlay);
+            }
+            AppMsg::OpenLauncherSettings => {
+                self.open_page(AppView::LauncherSettings);
+            }
             AppMsg::GameCrashed(ctx) => {
                 crash_dialog::show_crash_dialog(&self.toast_overlay, *ctx);
             }
@@ -1124,7 +1197,7 @@ mod tests {
             (NavPage::Instances, "instances", "Instances"),
             (NavPage::Tasks, "tasks", "Tasks"),
             (NavPage::Accounts, "accounts", "Accounts"),
-            (NavPage::Settings, "settings", "Settings"),
+            (NavPage::Settings, "settings", "Game Settings"),
         ];
 
         for (page, expected_str, expected_title) in cases {
@@ -1175,11 +1248,20 @@ mod tests {
         let menu = gtk::gio::Menu::new();
         AppModel::populate_primary_menu(&menu);
 
-        assert_eq!(menu.n_items(), 2);
+        assert_eq!(menu.n_items(), 3);
+
+        let settings_section = menu
+            .item_link(0, gtk::gio::MENU_LINK_SECTION)
+            .expect("first item should be the settings section");
+        assert_eq!(settings_section.n_items(), 1);
+        assert_eq!(
+            menu_item_string_attr(&settings_section, 0, gtk::gio::MENU_ATTRIBUTE_ACTION).as_deref(),
+            Some("win.launcher-settings")
+        );
 
         let tools_section = menu
-            .item_link(0, gtk::gio::MENU_LINK_SECTION)
-            .expect("first item should be the tools section");
+            .item_link(1, gtk::gio::MENU_LINK_SECTION)
+            .expect("second item should be the tools section");
         assert_eq!(tools_section.n_items(), 1);
         assert_eq!(
             menu_item_string_attr(&tools_section, 0, gtk::gio::MENU_ATTRIBUTE_LABEL).as_deref(),
@@ -1191,9 +1273,9 @@ mod tests {
         );
 
         let app_section = menu
-            .item_link(1, gtk::gio::MENU_LINK_SECTION)
-            .expect("second item should be the app section");
-        assert_eq!(app_section.n_items(), 1);
+            .item_link(2, gtk::gio::MENU_LINK_SECTION)
+            .expect("third item should be the app section");
+        assert_eq!(app_section.n_items(), 2);
         assert_eq!(
             menu_item_string_attr(&app_section, 0, gtk::gio::MENU_ATTRIBUTE_LABEL).as_deref(),
             Some("About")
@@ -1201,6 +1283,10 @@ mod tests {
         assert_eq!(
             menu_item_string_attr(&app_section, 0, gtk::gio::MENU_ATTRIBUTE_ACTION).as_deref(),
             Some("win.about")
+        );
+        assert_eq!(
+            menu_item_string_attr(&app_section, 1, gtk::gio::MENU_ATTRIBUTE_ACTION).as_deref(),
+            Some("win.credits")
         );
     }
 
@@ -1213,11 +1299,11 @@ mod tests {
         AppModel::populate_primary_menu(&menu);
         AppModel::populate_primary_menu(&menu);
 
-        assert_eq!(menu.n_items(), 2);
+        assert_eq!(menu.n_items(), 3);
 
         let tools_section = menu
-            .item_link(0, gtk::gio::MENU_LINK_SECTION)
-            .expect("first item should be the tools section");
+            .item_link(1, gtk::gio::MENU_LINK_SECTION)
+            .expect("second item should be the tools section");
         assert_eq!(tools_section.n_items(), 1);
         assert_eq!(
             menu_item_string_attr(&tools_section, 0, gtk::gio::MENU_ATTRIBUTE_ACTION).as_deref(),
@@ -1225,9 +1311,9 @@ mod tests {
         );
 
         let app_section = menu
-            .item_link(1, gtk::gio::MENU_LINK_SECTION)
-            .expect("second item should be the app section");
-        assert_eq!(app_section.n_items(), 1);
+            .item_link(2, gtk::gio::MENU_LINK_SECTION)
+            .expect("third item should be the app section");
+        assert_eq!(app_section.n_items(), 2);
         assert_eq!(
             menu_item_string_attr(&app_section, 0, gtk::gio::MENU_ATTRIBUTE_ACTION).as_deref(),
             Some("win.about")

@@ -13,12 +13,14 @@ use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent};
 use tracing::error;
 
+use crate::pages::instance_detail::logs::{LogsInit, LogsInput, LogsOutput, LogsPage};
 use crate::pages::instance_detail::mods::{ModsInit, ModsInput, ModsOutput, ModsPage};
 use crate::pages::instance_detail::settings::{
     InstanceSettings, InstanceSettingsInit, InstanceSettingsInput, InstanceSettingsOutput,
 };
 use crate::t;
 
+pub mod logs;
 pub mod mods;
 pub mod settings;
 
@@ -37,8 +39,9 @@ pub enum FolderKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NavPage {
     #[default]
-    Settings,
     Mods,
+    Logs,
+    Settings,
 }
 
 impl NavPage {
@@ -46,6 +49,7 @@ impl NavPage {
         match self {
             Self::Settings => "settings",
             Self::Mods => "mods",
+            Self::Logs => "logs",
         }
     }
 
@@ -53,6 +57,7 @@ impl NavPage {
         match self {
             Self::Settings => t!("instance-navigation-page-settings", "Settings"),
             Self::Mods => t!("instance-navigation-page-mods", "Mods"),
+            Self::Logs => t!("instance-navigation-page-logs", "Logs"),
         }
     }
 }
@@ -64,6 +69,7 @@ impl FromStr for NavPage {
         match s {
             "settings" => Ok(Self::Settings),
             "mods" => Ok(Self::Mods),
+            "logs" => Ok(Self::Logs),
             _ => Err(()),
         }
     }
@@ -76,6 +82,7 @@ pub struct InstanceDetail {
     instances: Arc<SharedState<InstanceManager>>,
     settings: Controller<InstanceSettings>,
     mods: Controller<ModsPage>,
+    logs: Controller<LogsPage>,
 }
 
 impl InstanceDetail {
@@ -120,6 +127,8 @@ impl InstanceDetail {
 pub enum InstanceDetailInput {
     ShowToast(String),
     SetCurrentInstance(String),
+    /// Switch to a tab after the current instance has been set.
+    ShowPage(NavPage),
     OpenFolder(FolderKind),
     Navigate(NavPage),
     ImportMods,
@@ -183,6 +192,7 @@ impl SimpleComponent for InstanceDetail {
                 set_enable_transitions: true,
 
                 add_titled_with_icon: (model.mods.widget(), Some(NavPage::Mods.as_str()), &NavPage::Mods.title(), PageIcon::Mods.name()),
+                add_titled_with_icon: (model.logs.widget(), Some(NavPage::Logs.as_str()), &NavPage::Logs.title(), PageIcon::Game.name()),
                 add_titled_with_icon: (model.settings.widget(), Some(NavPage::Settings.as_str()), &NavPage::Settings.title(), PageIcon::Settings.name()),
 
                 #[watch]
@@ -331,6 +341,14 @@ impl SimpleComponent for InstanceDetail {
                 }
             });
 
+        let logs = LogsPage::builder()
+            .launch(LogsInit {
+                instances: Arc::clone(&init.instances),
+            })
+            .forward(sender.input_sender(), |msg| match msg {
+                LogsOutput::ShowToast(message) => InstanceDetailInput::ShowToast(message),
+            });
+
         let mods = ModsPage::builder()
             .launch(ModsInit {
                 config: init.config,
@@ -350,6 +368,7 @@ impl SimpleComponent for InstanceDetail {
             instances: init.instances,
             settings,
             mods,
+            logs,
         };
 
         let stack = &model.stack;
@@ -375,12 +394,16 @@ impl SimpleComponent for InstanceDetail {
             InstanceDetailInput::ShowToast(message) => {
                 let _ = sender.output(InstanceDetailOutput::ShowToast(message));
             }
+            InstanceDetailInput::ShowPage(page) => {
+                self.current_page = page;
+            }
             InstanceDetailInput::SetCurrentInstance(id) => {
                 self.current = Some(id.clone());
-                self.current_page = NavPage::Settings;
+                self.current_page = NavPage::Mods;
                 self.settings
                     .emit(InstanceSettingsInput::SetCurrentInstance(id.clone()));
-                self.mods.emit(ModsInput::SetCurrentInstance(id));
+                self.mods.emit(ModsInput::SetCurrentInstance(id.clone()));
+                self.logs.emit(LogsInput::SetCurrentInstance(id));
             }
             InstanceDetailInput::OpenFolder(kind) => {
                 let Some(id) = self.current.as_deref() else {
@@ -448,7 +471,7 @@ mod tests {
 
     #[test]
     fn test_nav_page_from_str_and_as_str() {
-        assert_eq!(NavPage::default(), NavPage::Settings);
+        assert_eq!(NavPage::default(), NavPage::Mods);
         assert_eq!(NavPage::Settings.as_str(), "settings");
         assert_eq!(NavPage::Mods.as_str(), "mods");
 

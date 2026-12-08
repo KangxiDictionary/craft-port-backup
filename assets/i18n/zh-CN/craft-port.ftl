@@ -3,6 +3,8 @@
 
 # Source: Built With
 about-ack-frameworks = 基于以下项目构建
+# Source: Reference & Ported Logic
+about-ack-reference = 参考实现与移植代码
 # Source: Services & Mirrors
 about-ack-services = 服务与镜像源
 # Source: A native GNOME Minecraft launcher built with GTK 4, libadwaita, and Relm4.
@@ -79,6 +81,10 @@ app-init-error-load-instances = 加载实例失败，使用默认配置：{ $err
 app-manual-downloads-required-toast = 部分整合包文件需要在启动前手动下载
 # Source: About
 app-menu-about = 关于
+# Source: Credits
+app-menu-credits = 鸣谢
+# Source: Launcher Settings
+app-menu-launcher-settings = 启动器设置
 # Source: Open Logs Folder
 app-menu-open-logs = 打开日志文件夹
 # Source: Main Menu
@@ -203,6 +209,24 @@ crash-exit-signal = 被信号 { $signal } 终止
 crash-exit-signal-named = 被信号 { $signal } ({ $name }) 终止
 # Source: Unknown exit status
 crash-exit-unknown = 未知退出状态
+# Source: GNOME icon theme
+credits-adwaita-body = GNOME 图标主题
+# Source: KDE icon theme, via Prism Launcher
+credits-breeze-body = KDE 图标主题，经 Prism Launcher 引入
+# Source: Libraries & Assets
+credits-libraries-title = 库与素材
+# Source: Resource download, dependency resolution and update logic are ported from Prism Launcher (GPL-3.0). The bundled Breeze icon theme comes from the same project.
+credits-prism-body = 资源下载、依赖解析与更新逻辑移植自 Prism Launcher（GPL-3.0）；内置的 Breeze 图标主题同样来自该项目。
+# Source: GPL-3.0-or-later · a native GNOME Minecraft launcher built with GTK 4, libadwaita and Relm4
+credits-project-body = GPL-3.0-or-later · 使用 GTK 4、libadwaita 与 Relm4 构建的原生 GNOME Minecraft 启动器
+# Source: Craft Port
+credits-project-title = Craft Port
+# Source: Reference Implementations
+credits-reference-title = 参考实现
+# Source: Services
+credits-services-title = 服务
+# Source: Credits
+credits-title = 鸣谢
 # Source: Are you sure you want to delete instance "{ $name }"?
 delete-dialog-body = 确定要删除实例“{ $name }”吗？
 # Source: Cancel
@@ -545,6 +569,18 @@ instance-folder-shaderpacks = 光影包文件夹
 instance-list-error-remove-instance = 移除实例失败：{ $err }
 # Source: Failed to select instance: { $err }
 instance-list-error-select-instance = 选择实例失败：{ $err }
+# Source: No log yet. Launch this instance once and the log will appear here.
+instance-logs-empty = 还没有日志。启动一次这个实例后，日志会显示在这里。
+# Source: Failed to read the log
+instance-logs-error = 读取日志失败
+# Source: Failed to open the log folder: { $err }
+instance-logs-error-open-folder = 打开日志文件夹失败：{ $err }
+# Source: Open the log folder
+instance-logs-open-folder-tooltip = 打开日志文件夹
+# Source: Reload the log
+instance-logs-refresh-tooltip = 重新读取日志
+# Source: Latest log (latest.log)
+instance-logs-title = 最新日志（latest.log）
 # Source: Delete
 instance-mods-action-delete = 删除
 # Source: Deselect All
@@ -651,10 +687,12 @@ instance-mods-unsupported-description = 原版实例不支持模组，请改用 
 instance-mods-unsupported-title = 不支持模组
 # Source: Check for Updates
 instance-mods-updates = 检查更新
+# Source: Logs
+instance-navigation-page-logs = 日志
 # Source: Mods
 instance-navigation-page-mods = 模组
 # Source: Settings
-instance-navigation-page-settings = 设置
+instance-navigation-page-settings = 游戏设置
 # Source: Advanced
 instance-settings-advanced-title = 高级
 # Source: Base
@@ -900,7 +938,7 @@ navigation-page-home = 首页
 # Source: Instances
 navigation-page-instances = 实例
 # Source: Settings
-navigation-page-settings = 设置
+navigation-page-settings = 游戏设置
 # Source: Tasks
 navigation-page-tasks = 任务
 # Source: You must launch the game at least once with an official Microsoft account before adding an offline account.
@@ -919,6 +957,8 @@ reauth-dialog-cancel = 取消
 reauth-dialog-heading = 会话已过期
 # Source: Sign In
 reauth-dialog-sign-in = 登录
+# Source: Advanced
+settings-advanced-title = 高级
 # Source: Clear custom API key and restore default
 settings-downloads-cf-api-key-clear = 清除自定义 API 密钥并恢复默认
 # Source: CurseForge API Key
@@ -1007,8 +1047,30 @@ settings-launcher-close-title = 启动时关闭启动器
 settings-launcher-language-subtitle = 设置显示语言
 # Source: Language
 settings-launcher-language-title = 语言
+# Source: Launcher Settings
+settings-launcher-page-title = 启动器设置
 # Source: Launcher
 settings-launcher-title = 启动器
+# Source: Proxy Host
+settings-network-host-title = 代理主机
+# Source: Proxy Password
+settings-network-password-title = 代理密码
+# Source: Proxy Port
+settings-network-port-title = 代理端口
+# Source: None
+settings-network-proxy-none = 不使用
+# Source: The proxy change takes effect after a restart
+settings-network-proxy-restart = 代理设置将在重启后生效
+# Source: Used for downloads, authentication and update checks
+settings-network-proxy-subtitle = 用于下载、登录与更新检查
+# Source: System
+settings-network-proxy-system = 跟随系统
+# Source: Proxy
+settings-network-proxy-title = 代理
+# Source: Network
+settings-network-title = 网络
+# Source: Proxy User Name
+settings-network-username-title = 代理用户名
 # Source: Custom CurseForge API key cleared.
 settings-toast-cf-api-key-cleared = 已清除自定义 CurseForge API 密钥。
 # Source: CurseForge API key saved.

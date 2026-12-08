@@ -57,6 +57,13 @@ pub fn show_about_dialog(parent: &impl IsA<gtk::Widget>, dirs: &LauncherDirs) {
     );
 
     dialog.add_acknowledgement_section(
+        Some(&t!("about-ack-reference", "Reference & Ported Logic")),
+        &[
+            "Prism Launcher https://prismlauncher.org (GPL-3.0: resource management logic and the bundled Breeze icon theme)",
+        ],
+    );
+
+    dialog.add_acknowledgement_section(
         Some(&t!("about-ack-frameworks", "Built With")),
         &[
             "GTK https://www.gtk.org",
@@ -66,6 +73,82 @@ pub fn show_about_dialog(parent: &impl IsA<gtk::Widget>, dirs: &LauncherDirs) {
     );
 
     dialog.present(Some(parent));
+}
+
+/// Project credits: what Craft Port is built on and where its logic comes from.
+pub fn show_credits_dialog(parent: &impl IsA<gtk::Widget>) {
+    let dialog = adw::Dialog::builder()
+        .title(t!("credits-title", "Credits"))
+        .content_width(460)
+        .content_height(560)
+        .build();
+
+    let page = adw::PreferencesPage::new();
+
+    let project = adw::PreferencesGroup::builder()
+        .title(t!("credits-project-title", "Craft Port"))
+        .build();
+    project.add(&credit_row(
+        "Craft Port",
+        &t!(
+            "credits-project-body",
+            "GPL-3.0-or-later · a native GNOME Minecraft launcher built with GTK 4, libadwaita and Relm4"
+        ),
+    ));
+    page.add(&project);
+
+    let reference = adw::PreferencesGroup::builder()
+        .title(t!("credits-reference-title", "Reference Implementations"))
+        .build();
+    reference.add(&credit_row(
+        "Prism Launcher",
+        &t!(
+            "credits-prism-body",
+            "Resource download, dependency resolution and update logic are ported from Prism Launcher (GPL-3.0). The bundled Breeze icon theme comes from the same project."
+        ),
+    ));
+    page.add(&reference);
+
+    let services = adw::PreferencesGroup::builder()
+        .title(t!("credits-services-title", "Services"))
+        .build();
+    for (name, body) in [
+        ("Modrinth", "modrinth.com"),
+        ("CurseForge", "curseforge.com"),
+        ("BMCLAPI", "bmclapidoc.bangbang93.com"),
+        ("Adoptium Temurin", "adoptium.net"),
+        ("Azul Zulu", "azul.com"),
+    ] {
+        services.add(&credit_row(name, body));
+    }
+    page.add(&services);
+
+    let libraries = adw::PreferencesGroup::builder()
+        .title(t!("credits-libraries-title", "Libraries & Assets"))
+        .build();
+    for (name, body) in [
+        ("GTK", "gtk.org"),
+        ("libadwaita", "gnome.pages.gitlab.gnome.org/libadwaita"),
+        ("Relm4", "relm4.org"),
+        (
+            "Breeze",
+            &t!("credits-breeze-body", "KDE icon theme, via Prism Launcher"),
+        ),
+        ("Adwaita", &t!("credits-adwaita-body", "GNOME icon theme")),
+    ] {
+        libraries.add(&credit_row(name, body));
+    }
+    page.add(&libraries);
+
+    dialog.set_child(Some(&page));
+    dialog.present(Some(parent));
+}
+
+fn credit_row(title: &str, subtitle: &str) -> adw::ActionRow {
+    adw::ActionRow::builder()
+        .title(title)
+        .subtitle(subtitle)
+        .build()
 }
 
 fn build_debug_info(dirs: &LauncherDirs) -> String {
