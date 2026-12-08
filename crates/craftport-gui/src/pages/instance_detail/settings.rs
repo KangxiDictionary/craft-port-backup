@@ -131,13 +131,13 @@ impl InstanceSettings {
 
     fn current_name(&self) -> String {
         let Some(current) = self.current.as_deref() else {
-            return t!("instance-settings-none", "None");
+            return String::new();
         };
         self.instances
             .read()
             .instance(current)
             .map(|ins| ins.config.name.clone())
-            .unwrap_or(t!("instance-settings-none", "None"))
+            .unwrap_or_default()
     }
 
     /// Whether instance-specific settings are enabled for the current instance.
@@ -805,6 +805,9 @@ impl SimpleComponent for InstanceSettings {
                 }
             }
             InstanceSettingsInput::SetName(name) => {
+                if name.trim().is_empty() {
+                    return;
+                }
                 let Some(current) = self.current.as_deref() else {
                     return;
                 };

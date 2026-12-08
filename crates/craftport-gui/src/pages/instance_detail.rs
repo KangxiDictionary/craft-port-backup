@@ -88,13 +88,13 @@ pub struct InstanceDetail {
 impl InstanceDetail {
     fn current_name(&self) -> String {
         let Some(current) = self.current.as_deref() else {
-            return t!("instance-settings-none", "None");
+            return String::new();
         };
         self.instances
             .read()
             .instance(current)
             .map(|ins| ins.config.name.clone())
-            .unwrap_or(t!("instance-settings-none", "None"))
+            .unwrap_or_default()
     }
 
     fn open_directory(path: &Path) -> Result<(), String> {
@@ -142,7 +142,6 @@ pub enum InstanceDetailInput {
 #[derive(Debug)]
 pub enum InstanceDetailOutput {
     ShowToast(String),
-    Back,
     /// Open the download centre bound to this instance.
     OpenDownload(String),
     /// Check this instance's resources for updates.

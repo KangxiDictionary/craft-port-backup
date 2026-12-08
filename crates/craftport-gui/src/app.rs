@@ -239,7 +239,6 @@ pub enum AppMsg {
     PromptReauth(String),
     /// Open the instance details page; the String is the instance id.
     OpenInstanceDetail(String),
-    CloseInstanceDetail,
     OpenDownload,
     /// Open the download centre on the "Game" page (install a new instance).
     OpenGameDownload,
@@ -577,7 +576,6 @@ impl SimpleComponent for AppModel {
             })
             .forward(sender.input_sender(), |msg| match msg {
                 InstanceDetailOutput::ShowToast(message) => AppMsg::ShowToast(message),
-                InstanceDetailOutput::Back => AppMsg::CloseInstanceDetail,
                 InstanceDetailOutput::OpenDownload(instance_id) => {
                     AppMsg::OpenDownloadForInstance(instance_id)
                 }
@@ -740,6 +738,21 @@ impl SimpleComponent for AppModel {
             move |_, _| sender.input(AppMsg::ShowCredits)
         });
         root.add_action(&credits_action);
+
+        let close_action = gtk::gio::SimpleAction::new("close-window", None);
+        close_action.connect_activate({
+            let root = root.clone();
+            move |_, _| root.close()
+        });
+        root.add_action(&close_action);
+
+        let quit_action = gtk::gio::SimpleAction::new("quit", None);
+        quit_action.connect_activate(move |_, _| relm4::main_application().quit());
+        root.add_action(&quit_action);
+
+        let application = relm4::main_application();
+        application.set_accels_for_action("win.close-window", &["<Control>w"]);
+        application.set_accels_for_action("win.quit", &["<Control>q"]);
 
         let about_action = gtk::gio::SimpleAction::new("about", None);
         about_action.connect_activate({
@@ -916,7 +929,6 @@ impl SimpleComponent for AppModel {
                     .emit(InstanceDetailInput::SetCurrentInstance(id));
                 self.open_page(AppView::InstanceDetail);
             }
-            AppMsg::CloseInstanceDetail => self.open_page(AppView::Main),
             AppMsg::OpenDownload => {
                 self.open_page(AppView::Download);
                 self.download_page.emit(DownloadInput::BindInstance(None));
