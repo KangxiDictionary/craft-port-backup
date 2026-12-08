@@ -22,7 +22,7 @@ use crate::{
             InstanceDetail, InstanceDetailInit, InstanceDetailInput, InstanceDetailOutput,
         },
         instances::{InstancesInit, InstancesPage, InstancesPageOutput},
-        settings::{SettingsInit, SettingsOutput, SettingsPage, SettingsScope},
+        settings::{SettingsInit, SettingsInput, SettingsOutput, SettingsPage, SettingsScope},
         tasks::{TasksInit, TasksPage},
         updates::{UpdateInit, UpdateInput, UpdateOutput, UpdatePage},
     },
@@ -157,6 +157,7 @@ pub struct AppModel {
     instances_page: Controller<InstancesPage>,
     accounts_page: Controller<AccountsPage>,
     settings_page: Controller<SettingsPage>,
+    launcher_settings_page: Controller<SettingsPage>,
     tasks_page: Controller<TasksPage>,
     download_page: Controller<DownloadPage>,
     update_page: Controller<UpdatePage>,
@@ -802,12 +803,15 @@ impl SimpleComponent for AppModel {
 
         let download_view = adw::NavigationPage::new(download_page.widget(), "");
         download_view.set_tag(Some(AppView::Download.tag()));
+        download_view.set_title(&t!("download-page-title", "Download Center"));
 
         let installer_view = adw::NavigationPage::new(installer_page.widget(), "");
         installer_view.set_tag(Some(AppView::Installer.tag()));
+        installer_view.set_title(&t!("installer-page-title", "Installer"));
 
         let updates_view = adw::NavigationPage::new(update_page.widget(), "");
         updates_view.set_tag(Some(AppView::Updates.tag()));
+        updates_view.set_title(&t!("updates-title", "Updates"));
 
         let launcher_settings_header = adw::HeaderBar::new();
         launcher_settings_header.set_show_start_title_buttons(false);
@@ -834,6 +838,7 @@ impl SimpleComponent for AppModel {
             instances_page,
             accounts_page,
             settings_page,
+            launcher_settings_page,
             tasks_page,
             download_page,
             update_page,
@@ -960,6 +965,14 @@ impl SimpleComponent for AppModel {
                 self.apply_subpage_window_buttons();
             }
             AppMsg::OpenInstanceDetail(id) => {
+                let name = self
+                    .instances
+                    .read()
+                    .instance(&id)
+                    .map(|instance| instance.config.name.clone())
+                    .unwrap_or_default();
+
+                self.instance_page.set_title(&name);
                 self.instance_detail
                     .emit(InstanceDetailInput::SetCurrentInstance(id));
                 self.open_page(AppView::InstanceDetail);
@@ -1192,6 +1205,7 @@ impl SimpleComponent for AppModel {
                 about::show_credits_dialog(&self.toast_overlay);
             }
             AppMsg::OpenLauncherSettings => {
+                self.launcher_settings_page.emit(SettingsInput::Refresh);
                 self.open_page(AppView::LauncherSettings);
             }
             AppMsg::GameCrashed(ctx) => {

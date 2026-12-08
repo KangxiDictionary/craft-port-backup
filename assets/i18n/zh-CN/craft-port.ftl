@@ -335,6 +335,10 @@ download-navigation-page-modpack = 整合包
 download-navigation-page-resource-pack = 资源包
 # Source: Shaders
 download-navigation-page-shader = 光影
+
+# Source: Download Center
+# download-page-title = Download Center
+
 # Source: Start Game
 home-page-button-start-game = 启动游戏
 # Source: Please select an instance
@@ -525,6 +529,8 @@ installer-modpack-files-label = 整合包文件
 installer-modpack-info-title = 整合包信息
 # Source: Pack Version
 installer-modpack-version-label = 整合包版本
+# Source: Installer
+installer-page-title = 安装
 # Source: Change
 installer-review-change = 更改
 # Source: Install { $count }
