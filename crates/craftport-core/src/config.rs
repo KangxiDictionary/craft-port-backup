@@ -91,7 +91,7 @@ pub struct LauncherConfig {
     /// Current language.
     pub language: Language,
     /// Force SDL to use the native Wayland video driver (Minecraft 26.3+).
-    pub force_wayland: bool,
+    pub prefer_native_wayland: bool,
     /// Prefer running the game on the discrete GPU (PRIME render offload).
     pub use_discrete_gpu: bool,
     /// Extra environment variables passed to the game process.
@@ -146,7 +146,7 @@ impl Default for LauncherConfig {
             download_source: DownloadSource::Official,
             enable_offline: false,
             language: Language::System,
-            force_wayland: false,
+            prefer_native_wayland: false,
             use_discrete_gpu: true,
             env_vars: BTreeMap::new(),
             fullscreen: false,
@@ -259,7 +259,7 @@ impl LauncherConfig {
             download_source,
             enable_offline: false, // Offline login is disabled by default.
             language: Language::System,
-            force_wayland: false,
+            prefer_native_wayland: false,
             use_discrete_gpu: true,
             env_vars: BTreeMap::new(),
             fullscreen: false,
@@ -399,7 +399,7 @@ mod tests {
         assert!(!config.close_launcher_on_launch);
         assert_eq!(config.download_source, DownloadSource::Official);
         assert!(!config.enable_offline);
-        assert!(!config.force_wayland);
+        assert!(!config.prefer_native_wayland);
         assert!(config.use_discrete_gpu);
         assert!(config.env_vars.is_empty());
         assert!(!config.fullscreen);
@@ -442,7 +442,7 @@ mod tests {
                     download_source: DownloadSource::Official,
                     enable_offline,
                     language,
-                    force_wayland: enable_offline,
+                    prefer_native_wayland: enable_offline,
                     use_discrete_gpu: !enable_offline,
                     env_vars: env_vars.clone(),
                     fullscreen: enable_offline,
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(config.download_source, DownloadSource::Official);
         assert!(!config.enable_offline);
         assert_eq!(config.language, Language::System);
-        assert!(!config.force_wayland);
+        assert!(!config.prefer_native_wayland);
         assert!(config.use_discrete_gpu);
         assert!(config.env_vars.is_empty());
         assert!(!config.fullscreen);
@@ -504,7 +504,7 @@ mod tests {
         assert!(!config.close_launcher_on_launch);
         assert!(!config.enable_offline);
         assert_eq!(config.language, Language::System);
-        assert!(!config.force_wayland);
+        assert!(!config.prefer_native_wayland);
         assert!(config.use_discrete_gpu);
         assert!(config.env_vars.is_empty());
         assert!(!config.fullscreen);

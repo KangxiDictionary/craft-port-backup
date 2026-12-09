@@ -137,13 +137,13 @@ impl LaunchCommand {
         let mut env = BTreeMap::new();
         let custom = instance.config.custom_settings;
 
-        let force_wayland = if custom {
+        let prefer_native_wayland = if custom {
             instance
                 .config
-                .force_wayland
-                .unwrap_or(global_config.force_wayland)
+                .prefer_native_wayland
+                .unwrap_or(global_config.prefer_native_wayland)
         } else {
-            global_config.force_wayland
+            global_config.prefer_native_wayland
         };
 
         let use_discrete_gpu = if custom {
@@ -160,7 +160,7 @@ impl LaunchCommand {
         // Only inject environment variables under an actual Wayland session,
         // preventing crashes on X11.
         if is_wayland_session {
-            if force_wayland {
+            if prefer_native_wayland {
                 env.insert("SDL_VIDEO_DRIVER".to_string(), "wayland".to_string());
             } else if xwayland_available {
                 // Native Wayland windows have no icon and weaker IME support, so
@@ -1665,7 +1665,7 @@ mod tests {
 
         // 1. Both switches disabled -> empty even under a Wayland session
         let mut global = LauncherConfig {
-            force_wayland: false,
+            prefer_native_wayland: false,
             use_discrete_gpu: false,
             ..Default::default()
         };
@@ -1677,7 +1677,7 @@ mod tests {
         );
 
         // 2. Global switches enabled: X11 session skips SDL_VIDEO_DRIVER=wayland, Wayland session injects it
-        global.force_wayland = true;
+        global.prefer_native_wayland = true;
         global.use_discrete_gpu = true;
         assert_eq!(
             LaunchCommand::resolve_env_vars(&instance, &global, false, false, Some(&mesa_gpu)),
@@ -1716,7 +1716,7 @@ mod tests {
             ("SHARED".to_string(), "from_global".to_string()),
         ]);
         instance.config.custom_settings = false;
-        instance.config.force_wayland = Some(false);
+        instance.config.prefer_native_wayland = Some(false);
         instance.config.use_discrete_gpu = Some(false);
         instance.config.env_vars = BTreeMap::from([
             ("INSTANCE_ONLY".to_string(), "ignored".to_string()),
@@ -1734,7 +1734,7 @@ mod tests {
 
         // 4. custom_settings = true with None inherits global toggles and applies preset < global < instance precedence
         instance.config.custom_settings = true;
-        instance.config.force_wayland = None;
+        instance.config.prefer_native_wayland = None;
         instance.config.use_discrete_gpu = None;
         assert_eq!(
             LaunchCommand::resolve_env_vars(&instance, &global, true, true, Some(&mesa_gpu)),
@@ -1747,7 +1747,7 @@ mod tests {
         );
 
         // 5. custom_settings = true with Some(false) disables preset switches even when global is true
-        instance.config.force_wayland = Some(false);
+        instance.config.prefer_native_wayland = Some(false);
         instance.config.use_discrete_gpu = Some(false);
         global.env_vars.remove("SDL_VIDEO_DRIVER");
         assert_eq!(

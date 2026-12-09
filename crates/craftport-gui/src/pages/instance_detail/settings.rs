@@ -490,11 +490,11 @@ impl SimpleComponent for InstanceSettings {
                     set_title: &t!("settings-graphics-force-wayland-title", "Force Wayland"),
                     #[watch]
                     set_subtitle: &t!(
-                        "settings-graphics-force-wayland-subtitle",
+                        "settings-graphics-native-wayland-subtitle",
                         "Off uses XWayland (window icons and IME work better); on uses native Wayland (no window icon)"
                     ),
                     #[watch]
-                    set_active: model.resolve_settings(|g| g.force_wayland, |i| i.force_wayland),
+                    set_active: model.resolve_settings(|g| g.prefer_native_wayland, |i| i.prefer_native_wayland),
 
                     connect_active_notify[sender] => move |row| {
                         sender.input(InstanceSettingsInput::SetForceWayland(row.is_active()));
@@ -870,7 +870,12 @@ impl SimpleComponent for InstanceSettings {
                 }
             }
             InstanceSettingsInput::SetForceWayland(val) => {
-                self.set_override(val, |g| g.force_wayland, |i| &mut i.force_wayland, &sender);
+                self.set_override(
+                    val,
+                    |g| g.prefer_native_wayland,
+                    |i| &mut i.prefer_native_wayland,
+                    &sender,
+                );
             }
             InstanceSettingsInput::SetUseDiscreteGpu(val) => {
                 self.set_override(

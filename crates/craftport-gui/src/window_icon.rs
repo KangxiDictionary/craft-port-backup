@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craftport_core::{Instance, LauncherDirs};
+use tracing::{debug, info, warn};
 use x11_dl::xlib;
 
 /// One icon size in ARGB (non-premultiplied).
@@ -108,14 +109,20 @@ fn load_icon(path: &Path) -> Option<IconImage> {
 /// window to appear (up to ~20 seconds) and sets the property.
 pub fn install_game_icon(pid: u32, instance: &Instance, dirs: &LauncherDirs) {
     if std::env::var_os("DISPLAY").is_none() {
+        debug!("No DISPLAY set; skipping the X11 window icon");
         return;
     }
 
     let icons = game_icons(instance, dirs);
     if icons.is_empty() {
+        warn!("No icon assets found; skipping the X11 window icon");
         return;
     }
 
+    info!(
+        "Setting the game window icon from {} icon size(s)",
+        icons.len()
+    );
     let data = Arc::new(encode_property(&icons));
     std::thread::spawn(move || {
         // SAFETY: the thread only talks to the X server through the Xlib
@@ -159,30 +166,54 @@ unsafe fn set_icon(pid: u32, data: &[std::os::raw::c_ulong]) {
     let icon_atom = unsafe { intern(&xlib, display, "_NET_WM_ICON") };
     let client_list_atom = unsafe { intern(&xlib, display, "_NET_CLIENT_LIST") };
 
+    let class_atom = unsafe { intern(&xlib, display, "WM_CLASS") };
+    let mut applied = false;
+
     for _ in 0..100 {
-        let windows = unsafe { client_windows(&xlib, display, root, client_list_atom) };
+        let mut windows = unsafe { client_windows(&xlib, display, root, client_list_atom) };
+
+        if windows.is_empty() {
+            // Some compositors do not publish _NET_CLIENT_LIST; walk the tree.
+            unsafe { collect_windows(&xlib, display, root, &mut windows, 0) };
+        }
 
         for window in windows {
-            if unsafe { window_pid(&xlib, display, window, pid_atom) } == Some(pid) {
-                // SAFETY: data lives for the whole call and the atom/format
-                // constants match the Xlib API.
-                unsafe {
-                    (xlib.XChangeProperty)(
-                        display,
-                        window,
-                        icon_atom,
-                        xlib::XA_CARDINAL,
-                        32,
-                        xlib::PropModeReplace,
-                        data.as_ptr() as *const u8,
-                        data.len() as i32,
-                    );
-                }
+            let by_pid = unsafe { window_pid(&xlib, display, window, pid_atom) } == Some(pid);
+            let by_class = unsafe {
+                window_class_matches(&xlib, display, window, class_atom, "com.mojang.minecraft")
+            };
+
+            if !by_pid && !by_class {
+                continue;
+            }
+
+            // SAFETY: data lives for the whole call and the atom/format
+            // constants match the Xlib API.
+            unsafe {
+                (xlib.XChangeProperty)(
+                    display,
+                    window,
+                    icon_atom,
+                    xlib::XA_CARDINAL,
+                    32,
+                    xlib::PropModeReplace,
+                    data.as_ptr() as *const u8,
+                    data.len() as i32,
+                );
+            }
+
+            if !applied {
+                info!("Game window found; window icon applied");
+                applied = true;
             }
         }
 
         unsafe { (xlib.XFlush)(display) };
         std::thread::sleep(Duration::from_millis(200));
+    }
+
+    if !applied {
+        warn!("Could not find the game window to set its icon");
     }
 
     unsafe { (xlib.XCloseDisplay)(display) };
@@ -237,6 +268,100 @@ unsafe fn client_windows(
     }
 
     windows
+}
+
+unsafe fn collect_windows(
+    xlib: &xlib::Xlib,
+    display: *mut xlib::Display,
+    parent: xlib::Window,
+    out: &mut Vec<xlib::Window>,
+    depth: u32,
+) {
+    if depth > 2 {
+        return;
+    }
+
+    let mut root_ret = 0;
+    let mut parent_ret = 0;
+    let mut children: *mut xlib::Window = std::ptr::null_mut();
+    let mut count = 0;
+
+    // SAFETY: XQueryTree fills the out pointers with an allocated array that is
+    // released with XFree below.
+    let status = unsafe {
+        (xlib.XQueryTree)(
+            display,
+            parent,
+            &mut root_ret,
+            &mut parent_ret,
+            &mut children,
+            &mut count,
+        )
+    };
+
+    if status == 0 || children.is_null() {
+        return;
+    }
+
+    let windows = unsafe { std::slice::from_raw_parts(children, count as usize) };
+
+    for window in windows {
+        out.push(*window);
+        unsafe { collect_windows(xlib, display, *window, out, depth + 1) };
+    }
+
+    unsafe { (xlib.XFree)(children as *mut std::ffi::c_void) };
+}
+
+unsafe fn window_class_matches(
+    xlib: &xlib::Xlib,
+    display: *mut xlib::Display,
+    window: xlib::Window,
+    class_atom: xlib::Atom,
+    needle: &str,
+) -> bool {
+    let mut actual_type = 0;
+    let mut actual_format = 0;
+    let mut nitems = 0;
+    let mut bytes_after = 0;
+    let mut property: *mut u8 = std::ptr::null_mut();
+
+    // SAFETY: as elsewhere; the property is released with XFree.
+    let status = unsafe {
+        (xlib.XGetWindowProperty)(
+            display,
+            window,
+            class_atom,
+            0,
+            1024,
+            xlib::False,
+            xlib::XA_STRING,
+            &mut actual_type,
+            &mut actual_format,
+            &mut nitems,
+            &mut bytes_after,
+            &mut property,
+        )
+    };
+
+    let matches = if status == i32::from(xlib::Success)
+        && !property.is_null()
+        && nitems > 0
+        && actual_format == 8
+    {
+        let bytes = unsafe { std::slice::from_raw_parts(property, nitems as usize) };
+        String::from_utf8_lossy(bytes)
+            .to_lowercase()
+            .contains(needle)
+    } else {
+        false
+    };
+
+    if !property.is_null() {
+        unsafe { (xlib.XFree)(property as *mut std::ffi::c_void) };
+    }
+
+    matches
 }
 
 unsafe fn window_pid(

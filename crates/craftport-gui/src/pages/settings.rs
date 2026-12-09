@@ -345,11 +345,11 @@ impl SimpleComponent for SettingsPage {
                     set_title: &t!("settings-graphics-force-wayland-title", "Force Wayland"),
                     #[watch]
                     set_subtitle: &t!(
-                        "settings-graphics-force-wayland-subtitle",
+                        "settings-graphics-native-wayland-subtitle",
                         "Off uses XWayland (window icons and IME work better); on uses native Wayland (no window icon)"
                     ),
                     #[watch]
-                    set_active: model.config.read().force_wayland,
+                    set_active: model.config.read().prefer_native_wayland,
 
                     connect_active_notify[sender] => move |row| {
                         sender.input(SettingsInput::SetForceWayland(row.is_active()));
@@ -860,7 +860,7 @@ impl SimpleComponent for SettingsPage {
                 self.refresh_language_model();
             }
             SettingsInput::SetForceWayland(val) => {
-                self.update_field(val, |c| &mut c.force_wayland, &sender);
+                self.update_field(val, |c| &mut c.prefer_native_wayland, &sender);
             }
             SettingsInput::SetUseDiscreteGpu(val) => {
                 self.update_field(val, |c| &mut c.use_discrete_gpu, &sender);

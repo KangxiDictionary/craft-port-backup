@@ -95,7 +95,7 @@ pub struct InstanceConfig {
     #[serde(default)]
     pub last_play_at: u64,
     #[serde(default)]
-    pub force_wayland: Option<bool>,
+    pub prefer_native_wayland: Option<bool>,
     #[serde(default)]
     pub use_discrete_gpu: Option<bool>,
     #[serde(default)]
@@ -835,7 +835,7 @@ mod tests {
         assert!(config.extra_jvm_args.is_empty());
         assert!(config.created_at > 0);
         assert_eq!(config.last_play_at, 0);
-        assert_eq!(config.force_wayland, None);
+        assert_eq!(config.prefer_native_wayland, None);
         assert_eq!(config.use_discrete_gpu, None);
         assert!(config.env_vars.is_empty());
         assert_eq!(config.version_type, None);
@@ -1047,7 +1047,7 @@ game_version = "1.20.1"
         config.min_memory_mb = Some(2048);
         config.max_memory_mb = Some(8192);
         config.extra_jvm_args = vec!["-Xmx8G".to_string(), "-Dfoo=bar".to_string()];
-        config.force_wayland = Some(true);
+        config.prefer_native_wayland = Some(true);
         config.use_discrete_gpu = Some(false);
         config
             .env_vars
@@ -1066,7 +1066,7 @@ game_version = "1.20.1"
         assert_eq!(loaded.min_memory_mb, Some(2048));
         assert_eq!(loaded.max_memory_mb, Some(8192));
         assert_eq!(loaded.extra_jvm_args, vec!["-Xmx8G", "-Dfoo=bar"]);
-        assert_eq!(loaded.force_wayland, Some(true));
+        assert_eq!(loaded.prefer_native_wayland, Some(true));
         assert_eq!(loaded.use_discrete_gpu, Some(false));
         assert_eq!(
             loaded.env_vars,
