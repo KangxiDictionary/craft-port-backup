@@ -357,12 +357,18 @@ download-navigation-page-shader = 光影
 
 # Source: Start Game
 home-page-button-start-game = 启动游戏
+# Source: Stop Game
+home-page-button-stop-game = 终止游戏
 # Source: Please select an instance
 home-page-error-empty-instance = 请先选择一个实例
 # Source: Failed to save accounts: { $err }
 home-page-error-save-accounts = 保存账户失败：{ $err }
+# Source: Game stopped
+home-page-game-stopped = 游戏已终止
 # Source: No instance selected
 home-page-no-instance = 未选择实例
+# Source: Stopping the game...
+home-page-stopping-game = 正在终止游戏…
 # Source: Instance settings
 home-page-tooltip-instance-settings = 实例设置
 # Source: Another installation is already in progress
@@ -1049,8 +1055,8 @@ settings-graphics-env-vars-title = 环境变量
 # Source: Force Wayland
 # settings-graphics-force-wayland-title = Force Wayland
 
-# Source: Off uses XWayland (window icons and IME work better); on uses native Wayland (no window icon)
-settings-graphics-native-wayland-subtitle = 默认使用 XWayland（窗口图标、输入法兼容性更好）；开启后使用原生 Wayland（没有窗口图标）
+# Source: Force the native Wayland driver; turn off to let the game pick its own video driver
+settings-graphics-native-wayland-subtitle = 强制使用原生 Wayland；关闭后由游戏自行选择视频驱动
 # Source: Use the system memory allocator instead of bundled jemalloc (LWJGL 3+)
 settings-graphics-system-allocator-subtitle = 使用系统内存分配器而非内置 jemalloc（仅适用于 LWJGL 3+）
 # Source: Use System Memory Allocator

@@ -157,6 +157,8 @@ pub enum HomeOutput {
 #[derive(Debug)]
 pub enum HomeInput {
     LaunchClicked,
+    /// Terminate the running game process.
+    KillGame,
     /// Trigger a watch update.
     Refresh,
     OpenInstanceSettings,
@@ -174,6 +176,12 @@ pub enum HomeCmdOutput {
         skin_url: Option<String>,
     },
     StageChanged(LaunchStage),
+    /// The game process was spawned (pid is present on Unix).
+    GameStarted {
+        pid: Option<u32>,
+    },
+    /// The game process exited.
+    GameExited,
     LaunchFinished(Result<String, LaunchError>),
     GameWaitFailed {
         id: String,
@@ -194,6 +202,10 @@ pub struct HomePage {
     bulk_client: reqwest::Client,
     dirs: LauncherDirs,
     stage: LaunchStage,
+    /// PID of the running game process, if any.
+    game_pid: Option<u32>,
+    /// Set when the user stops the game, to suppress the crash dialog.
+    stopping: bool,
 
     instance_model: gtk::StringList,
     account_model: gtk::StringList,
@@ -580,11 +592,8 @@ impl HomePage {
             )
         })?;
 
-        // Give the game window a proper X11 icon when the compositor would
-        // otherwise show the empty property published by SDL3.
-        if let Some(pid) = process.id {
-            crate::window_icon::install_game_icon(pid, &instance, &dirs);
-        }
+        let pid = process.id;
+        let _ = out.send(HomeCmdOutput::GameStarted { pid });
 
         // A background standalone task monitors the process exit.
         let pid = process.id;
@@ -604,6 +613,7 @@ impl HomePage {
         tokio::spawn(async move {
             let status = process.wait().await;
             let _ = exit_tx.send(());
+            let _ = out_bg.send(HomeCmdOutput::GameExited);
 
             match status {
                 Err(err) => {
@@ -911,7 +921,7 @@ impl Component for HomePage {
 
                     adw::PreferencesGroup {
                         #[watch]
-                        set_sensitive: !model.stage.is_launching(),
+                        set_sensitive: !model.stage.is_launching() || model.game_pid.is_some(),
 
                         add = &adw::ActionRow {
                             #[watch]
@@ -1027,6 +1037,33 @@ impl Component for HomePage {
                             },
                         },
 
+                        add_named[Some("stop")] = &gtk::Box {
+                            set_halign: gtk::Align::Center,
+                            set_valign: gtk::Align::Center,
+                            set_margin_top: 8,
+                            set_margin_bottom: 8,
+
+                            gtk::Button {
+                                set_halign: gtk::Align::Center,
+                                add_css_class: "destructive-action",
+                                add_css_class: "pill",
+                                connect_clicked => HomeInput::KillGame,
+
+                                gtk::Box {
+                                    set_spacing: 8,
+                                    set_halign: gtk::Align::Center,
+
+                                    gtk::Image {
+                                        set_icon_name: Some("media-playback-stop-symbolic"),
+                                    },
+                                    gtk::Label {
+                                        #[watch]
+                                        set_label: &t!("home-page-button-stop-game", "Stop Game"),
+                                    },
+                                },
+                            },
+                        },
+
                         add_named[Some("progress")] =& gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
                             set_spacing: 8,
@@ -1069,7 +1106,13 @@ impl Component for HomePage {
                         },
 
                         #[watch]
-                        set_visible_child_name: if model.stage.is_launching() { "progress" } else { "button" },
+                        set_visible_child_name: if model.game_pid.is_some() {
+                            "stop"
+                        } else if model.stage.is_launching() {
+                            "progress"
+                        } else {
+                            "button"
+                        },
 
 
                     },
@@ -1104,6 +1147,8 @@ impl Component for HomePage {
             bulk_client: init.bulk_client,
             dirs: init.dirs,
             stage: LaunchStage::Idle,
+            game_pid: None,
+            stopping: false,
             instance_model: instance_model.clone(),
             account_model: account_model.clone(),
             syncing: Rc::clone(&syncing),
@@ -1126,6 +1171,29 @@ impl Component for HomePage {
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>, _root: &Self::Root) {
         match msg {
+            HomeInput::KillGame => {
+                if let Some(pid) = self.game_pid {
+                    self.stopping = true;
+                    let _ = sender.output(HomeOutput::ShowToast(t!(
+                        "home-page-stopping-game",
+                        "Stopping the game..."
+                    )));
+
+                    std::thread::spawn(move || {
+                        let _ = std::process::Command::new("kill")
+                            .arg("-TERM")
+                            .arg(pid.to_string())
+                            .status();
+                        std::thread::sleep(std::time::Duration::from_secs(8));
+                        if std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                            let _ = std::process::Command::new("kill")
+                                .arg("-KILL")
+                                .arg(pid.to_string())
+                                .status();
+                        }
+                    });
+                }
+            }
             HomeInput::LaunchClicked => {
                 self.launch(sender, LaunchOptions::default());
             }
@@ -1226,6 +1294,19 @@ impl Component for HomePage {
     ) {
         match msg {
             HomeCmdOutput::StageChanged(stage) => self.stage = stage,
+            HomeCmdOutput::GameStarted { pid } => {
+                self.game_pid = pid;
+                self.stopping = false;
+            }
+            HomeCmdOutput::GameExited => {
+                self.game_pid = None;
+                if self.stopping {
+                    let _ = sender.output(HomeOutput::ShowToast(t!(
+                        "home-page-game-stopped",
+                        "Game stopped"
+                    )));
+                }
+            }
             HomeCmdOutput::LaunchFinished(result) => {
                 self.stage = LaunchStage::Idle;
                 match result {
@@ -1389,6 +1470,11 @@ impl Component for HomePage {
                 let _ = sender.output(HomeOutput::ShowToast(m));
             }
             HomeCmdOutput::GameCrashed(ctx) => {
+                if self.stopping {
+                    self.stopping = false;
+                    self.stage = LaunchStage::Idle;
+                    return;
+                }
                 if let Some(ins) = self.mgr.write().instance_mut(&ctx.instance_id) {
                     ins.mark_game_abnormal();
                 }
@@ -1813,6 +1899,8 @@ mod tests {
             bulk_client: reqwest::Client::new(),
             dirs,
             stage: LaunchStage::Idle,
+            game_pid: None,
+            stopping: false,
             instance_model: gtk::StringList::new(&[]),
             account_model: gtk::StringList::new(&[]),
             syncing: Rc::new(Cell::new(false)),

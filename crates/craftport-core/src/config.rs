@@ -146,7 +146,7 @@ impl Default for LauncherConfig {
             download_source: DownloadSource::Official,
             enable_offline: false,
             language: Language::System,
-            prefer_native_wayland: false,
+            prefer_native_wayland: true,
             use_discrete_gpu: true,
             env_vars: BTreeMap::new(),
             fullscreen: false,
@@ -259,7 +259,7 @@ impl LauncherConfig {
             download_source,
             enable_offline: false, // Offline login is disabled by default.
             language: Language::System,
-            prefer_native_wayland: false,
+            prefer_native_wayland: true,
             use_discrete_gpu: true,
             env_vars: BTreeMap::new(),
             fullscreen: false,
@@ -399,7 +399,7 @@ mod tests {
         assert!(!config.close_launcher_on_launch);
         assert_eq!(config.download_source, DownloadSource::Official);
         assert!(!config.enable_offline);
-        assert!(!config.prefer_native_wayland);
+        assert!(config.prefer_native_wayland);
         assert!(config.use_discrete_gpu);
         assert!(config.env_vars.is_empty());
         assert!(!config.fullscreen);
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(config.download_source, DownloadSource::Official);
         assert!(!config.enable_offline);
         assert_eq!(config.language, Language::System);
-        assert!(!config.prefer_native_wayland);
+        assert!(config.prefer_native_wayland);
         assert!(config.use_discrete_gpu);
         assert!(config.env_vars.is_empty());
         assert!(!config.fullscreen);
@@ -504,7 +504,7 @@ mod tests {
         assert!(!config.close_launcher_on_launch);
         assert!(!config.enable_offline);
         assert_eq!(config.language, Language::System);
-        assert!(!config.prefer_native_wayland);
+        assert!(config.prefer_native_wayland);
         assert!(config.use_discrete_gpu);
         assert!(config.env_vars.is_empty());
         assert!(!config.fullscreen);

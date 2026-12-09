@@ -131,7 +131,6 @@ impl LaunchCommand {
         instance: &Instance,
         global_config: &LauncherConfig,
         is_wayland_session: bool,
-        xwayland_available: bool,
         gpu_env: Option<&DiscreteGpuEnv>,
     ) -> BTreeMap<String, String> {
         let mut env = BTreeMap::new();
@@ -159,14 +158,8 @@ impl LaunchCommand {
 
         // Only inject environment variables under an actual Wayland session,
         // preventing crashes on X11.
-        if is_wayland_session {
-            if prefer_native_wayland {
-                env.insert("SDL_VIDEO_DRIVER".to_string(), "wayland".to_string());
-            } else if xwayland_available {
-                // Native Wayland windows have no icon and weaker IME support, so
-                // use XWayland unless the user explicitly asks for Wayland.
-                env.insert("SDL_VIDEO_DRIVER".to_string(), "x11".to_string());
-            }
+        if is_wayland_session && prefer_native_wayland {
+            env.insert("SDL_VIDEO_DRIVER".to_string(), "wayland".to_string());
         }
         if use_discrete_gpu && let Some(gpu) = gpu_env {
             gpu.apply_vars(&mut env);
@@ -510,17 +503,10 @@ impl LaunchCommand {
                 instance,
                 global_config,
                 is_wayland,
-                is_wayland && std::env::var_os("DISPLAY").is_some(),
                 Some(&DiscreteGpuEnv::detect()),
             )
         } else {
-            Self::resolve_env_vars(
-                instance,
-                global_config,
-                is_wayland,
-                is_wayland && std::env::var_os("DISPLAY").is_some(),
-                None,
-            )
+            Self::resolve_env_vars(instance, global_config, is_wayland, None)
         };
 
         // GLFW 3.4 defaults to Wayland, which breaks glfwSetWindowIcon() on pre-26.3 Minecraft (error 65548).
@@ -1670,28 +1656,24 @@ mod tests {
             ..Default::default()
         };
         let mut instance = mock_instance("env_inst");
-        assert!(LaunchCommand::resolve_env_vars(&instance, &global, true, false, None).is_empty());
-        assert_eq!(
-            LaunchCommand::resolve_env_vars(&instance, &global, true, true, None),
-            BTreeMap::from([("SDL_VIDEO_DRIVER".to_string(), "x11".to_string())])
-        );
+        assert!(LaunchCommand::resolve_env_vars(&instance, &global, true, None).is_empty());
 
         // 2. Global switches enabled: X11 session skips SDL_VIDEO_DRIVER=wayland, Wayland session injects it
         global.prefer_native_wayland = true;
         global.use_discrete_gpu = true;
         assert_eq!(
-            LaunchCommand::resolve_env_vars(&instance, &global, false, false, Some(&mesa_gpu)),
+            LaunchCommand::resolve_env_vars(&instance, &global, false, Some(&mesa_gpu)),
             BTreeMap::from([("DRI_PRIME".to_string(), "1".to_string())])
         );
         assert_eq!(
-            LaunchCommand::resolve_env_vars(&instance, &global, true, true, Some(&mesa_gpu)),
+            LaunchCommand::resolve_env_vars(&instance, &global, true, Some(&mesa_gpu)),
             BTreeMap::from([
                 ("DRI_PRIME".to_string(), "1".to_string()),
                 ("SDL_VIDEO_DRIVER".to_string(), "wayland".to_string()),
             ])
         );
         assert_eq!(
-            LaunchCommand::resolve_env_vars(&instance, &global, true, true, Some(&nvidia_gpu)),
+            LaunchCommand::resolve_env_vars(&instance, &global, true, Some(&nvidia_gpu)),
             BTreeMap::from([
                 ("SDL_VIDEO_DRIVER".to_string(), "wayland".to_string()),
                 (
@@ -1724,7 +1706,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            LaunchCommand::resolve_env_vars(&instance, &global, true, true, Some(&mesa_gpu)),
+            LaunchCommand::resolve_env_vars(&instance, &global, true, Some(&mesa_gpu)),
             BTreeMap::from([
                 ("DRI_PRIME".to_string(), "1".to_string()),
                 ("SDL_VIDEO_DRIVER".to_string(), "x11".to_string()),
@@ -1737,7 +1719,7 @@ mod tests {
         instance.config.prefer_native_wayland = None;
         instance.config.use_discrete_gpu = None;
         assert_eq!(
-            LaunchCommand::resolve_env_vars(&instance, &global, true, true, Some(&mesa_gpu)),
+            LaunchCommand::resolve_env_vars(&instance, &global, true, Some(&mesa_gpu)),
             BTreeMap::from([
                 ("DRI_PRIME".to_string(), "1".to_string()),
                 ("INSTANCE_ONLY".to_string(), "ignored".to_string()),
@@ -1751,10 +1733,9 @@ mod tests {
         instance.config.use_discrete_gpu = Some(false);
         global.env_vars.remove("SDL_VIDEO_DRIVER");
         assert_eq!(
-            LaunchCommand::resolve_env_vars(&instance, &global, true, true, Some(&mesa_gpu)),
+            LaunchCommand::resolve_env_vars(&instance, &global, true, Some(&mesa_gpu)),
             BTreeMap::from([
                 ("INSTANCE_ONLY".to_string(), "ignored".to_string()),
-                ("SDL_VIDEO_DRIVER".to_string(), "x11".to_string()),
                 ("SHARED".to_string(), "from_instance".to_string()),
             ])
         );

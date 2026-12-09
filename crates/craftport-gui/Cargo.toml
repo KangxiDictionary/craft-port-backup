@@ -28,7 +28,6 @@ tracing-appender = { workspace = true }
 uuid = { workspace = true }
 
 reqwest = { workspace = true }
-x11-dl = { workspace = true }
 thiserror = { workspace = true }
 
 i18n-embed = { workspace = true }

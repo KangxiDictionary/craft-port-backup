@@ -491,7 +491,7 @@ impl SimpleComponent for InstanceSettings {
                     #[watch]
                     set_subtitle: &t!(
                         "settings-graphics-native-wayland-subtitle",
-                        "Off uses XWayland (window icons and IME work better); on uses native Wayland (no window icon)"
+                        "Force the native Wayland driver; turn off to let the game pick its own video driver"
                     ),
                     #[watch]
                     set_active: model.resolve_settings(|g| g.prefer_native_wayland, |i| i.prefer_native_wayland),
