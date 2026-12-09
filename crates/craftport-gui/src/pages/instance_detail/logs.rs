@@ -3,12 +3,13 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use craftport_core::manager::InstanceManager;
+use craftport_core::{LauncherConfig, manager::InstanceManager};
 use gtk::{gio, glib};
 use libadwaita::prelude::*;
-use relm4::{ComponentParts, SharedState, prelude::*};
+use relm4::{ComponentParts, SharedState, prelude::*, tokio};
 
 use crate::t;
 
@@ -20,13 +21,18 @@ const MAX_BYTES: u64 = 512 * 1024;
 const RELOAD_DEBOUNCE: Duration = Duration::from_millis(250);
 
 pub struct LogsPage {
+    config: Arc<SharedState<LauncherConfig>>,
     instances: Arc<SharedState<InstanceManager>>,
     current: Option<String>,
     buffer: gtk::TextBuffer,
+    text_view: gtk::TextView,
     scrolled: gtk::ScrolledWindow,
     tags: LogTags,
+    /// Whether level colours are currently applied.
+    colorize: bool,
     monitor: Option<gio::FileMonitor>,
-    reload_timeout: Option<glib::SourceId>,
+    /// A debounced reload is already scheduled.
+    reload_pending: Arc<AtomicBool>,
     /// Bytes of `latest.log` already appended to the buffer.
     offset: u64,
     request_id: u64,
@@ -34,6 +40,7 @@ pub struct LogsPage {
 }
 
 pub struct LogsInit {
+    pub config: Arc<SharedState<LauncherConfig>>,
     pub instances: Arc<SharedState<InstanceManager>>,
 }
 
@@ -44,8 +51,8 @@ pub enum LogsInput {
     Refresh,
     /// A file monitor event; reloads whatever was appended after a short debounce.
     QueueReload,
-    /// Read everything appended since the last reload.
-    ReloadIncremental,
+    /// The log appearance settings changed.
+    SettingsChanged,
 }
 
 #[derive(Debug)]
@@ -59,6 +66,8 @@ pub enum LogsCmdOutput {
         request_id: u64,
         result: Result<LoadedLog, String>,
     },
+    /// The debounce delay elapsed; read whatever the log gained.
+    DebounceElapsed,
 }
 
 #[derive(Debug)]
@@ -133,25 +142,33 @@ impl LogsPage {
     }
 
     fn queue_reload(&mut self, sender: &ComponentSender<Self>) {
-        if let Some(source) = self.reload_timeout.take() {
-            source.remove();
+        if self.reload_pending.swap(true, Ordering::Relaxed) {
+            return;
         }
 
-        let sender = sender.clone();
-        self.reload_timeout = Some(glib::timeout_add_local_once(RELOAD_DEBOUNCE, move || {
-            sender.input(LogsInput::ReloadIncremental);
-        }));
+        // Run the debounce through the component's command runtime so it is
+        // cancelled when the page is shut down instead of holding a sender.
+        let pending = Arc::clone(&self.reload_pending);
+        sender.command(move |out, shutdown| {
+            shutdown
+                .register(async move {
+                    tokio::time::sleep(RELOAD_DEBOUNCE).await;
+                    pending.store(false, Ordering::Relaxed);
+                    let _ = out.send(LogsCmdOutput::DebounceElapsed);
+                })
+                .drop_on_shutdown()
+        });
     }
 
     fn apply_full(&mut self, log: &LoadedLog) {
         self.buffer.set_text("");
-        append_text(&self.buffer, &self.tags, &log.text);
+        append_text(&self.buffer, &self.tags, &log.text, self.colorize);
         cap_lines(&self.buffer, MAX_LINES);
         self.offset = log.offset;
     }
 
     fn apply_incremental(&mut self, log: &LoadedLog) {
-        append_text(&self.buffer, &self.tags, &log.text);
+        append_text(&self.buffer, &self.tags, &log.text, self.colorize);
         cap_lines(&self.buffer, MAX_LINES);
         self.offset = log.offset;
     }
@@ -288,12 +305,26 @@ fn parse_prefix(line: &str) -> Option<LogPrefix<'_>> {
     })
 }
 
+fn wrap_mode(wrap: bool) -> gtk::WrapMode {
+    if wrap {
+        gtk::WrapMode::WordChar
+    } else {
+        gtk::WrapMode::None
+    }
+}
+
 /// Append log text, colouring timestamps, thread names, levels and stack traces.
-fn append_text(buffer: &gtk::TextBuffer, tags: &LogTags, text: &str) {
+fn append_text(buffer: &gtk::TextBuffer, tags: &LogTags, text: &str, colorize: bool) {
     let mut current = Level::Info;
 
     for line in text.lines() {
         let mut end = buffer.end_iter();
+
+        if !colorize {
+            buffer.insert(&mut end, line);
+            buffer.insert(&mut end, "\n");
+            continue;
+        }
 
         if let Some(prefix) = parse_prefix(line) {
             current = prefix.level;
@@ -448,16 +479,15 @@ impl Component for LogsPage {
                 set_vexpand: true,
                 set_hexpand: true,
 
-                gtk::TextView {
+                #[local_ref]
+                text_view -> gtk::TextView {
                     set_editable: false,
                     set_cursor_visible: false,
                     set_monospace: true,
-                    set_wrap_mode: gtk::WrapMode::None,
                     set_top_margin: 8,
                     set_bottom_margin: 8,
                     set_left_margin: 12,
                     set_right_margin: 12,
-                    set_buffer: Some(&model.buffer),
                 },
             },
         },
@@ -466,11 +496,19 @@ impl Component for LogsPage {
     fn init(
         init: Self::Init,
         root: Self::Root,
-        _sender: ComponentSender<Self>,
+        sender: ComponentSender<Self>,
     ) -> ComponentParts<Self> {
         let buffer = gtk::TextBuffer::new(None);
+        let text_view = gtk::TextView::new();
+        text_view.set_buffer(Some(&buffer));
         let scrolled = gtk::ScrolledWindow::new();
         let tags = LogTags::new(&buffer);
+
+        let colorize = init.config.read().log_colorize;
+        text_view.set_wrap_mode(wrap_mode(init.config.read().log_word_wrap));
+
+        init.config
+            .subscribe(sender.input_sender(), |_| LogsInput::SettingsChanged);
 
         // Keep the level colours readable when the system switches appearance.
         {
@@ -481,19 +519,23 @@ impl Component for LogsPage {
         }
 
         let model = LogsPage {
+            config: init.config,
             instances: init.instances,
             current: None,
             buffer,
+            text_view,
             scrolled,
             tags,
+            colorize,
             monitor: None,
-            reload_timeout: None,
+            reload_pending: Arc::new(AtomicBool::new(false)),
             offset: 0,
             request_id: 0,
             busy: false,
         };
 
         let scrolled = &model.scrolled;
+        let text_view = &model.text_view;
         let widgets = view_output!();
 
         ComponentParts { model, widgets }
@@ -514,8 +556,18 @@ impl Component for LogsPage {
             LogsInput::QueueReload => {
                 self.queue_reload(&sender);
             }
-            LogsInput::ReloadIncremental => {
-                self.reload(&sender, false);
+            LogsInput::SettingsChanged => {
+                let (wrap, colorize) = {
+                    let config = self.config.read();
+                    (config.log_word_wrap, config.log_colorize)
+                };
+
+                self.text_view.set_wrap_mode(wrap_mode(wrap));
+
+                if colorize != self.colorize {
+                    self.colorize = colorize;
+                    self.reload(&sender, true);
+                }
             }
         }
     }
@@ -527,6 +579,14 @@ impl Component for LogsPage {
         _root: &Self::Root,
     ) {
         match msg {
+            LogsCmdOutput::DebounceElapsed => {
+                if self.busy {
+                    // A previous read is still running; check again shortly.
+                    self.queue_reload(&sender);
+                } else {
+                    self.reload(&sender, false);
+                }
+            }
             LogsCmdOutput::Loaded { request_id, result } => {
                 self.busy = false;
 

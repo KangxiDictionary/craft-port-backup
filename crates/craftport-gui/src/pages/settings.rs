@@ -72,6 +72,8 @@ pub enum SettingsInput {
     SaveConfig, // Trigger a save when the mouse is released or focus is lost.
     SelectDownloadSource(DownloadSource),
     SetHideWindowButtons(bool),
+    SetLogWordWrap(bool),
+    SetLogColorize(bool),
     SetProxyType(ProxyType),
     SetProxyHost(String),
     SetProxyPort(u16),
@@ -593,6 +595,43 @@ impl SimpleComponent for SettingsPage {
                 #[watch]
                 set_visible: model.is_launcher_scope(),
                 #[watch]
+                set_title: &t!("settings-logs-title", "Logs"),
+
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!("settings-logs-wrap-title", "Wrap Log Lines"),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-logs-wrap-subtitle",
+                        "Wrap long lines instead of scrolling horizontally"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().log_word_wrap,
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetLogWordWrap(row.is_active()));
+                    }
+                },
+
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!("settings-logs-color-title", "Colorize Log Levels"),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-logs-color-subtitle",
+                        "Colour timestamps, warnings, errors and stack traces"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().log_colorize,
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetLogColorize(row.is_active()));
+                    }
+                },
+            },
+
+            adw::PreferencesGroup {
+                #[watch]
+                set_visible: model.is_launcher_scope(),
+                #[watch]
                 set_title: &t!("settings-network-title", "Network"),
 
                 add = &adw::ComboRow {
@@ -813,6 +852,12 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetHideWindowButtons(value) => {
                 self.update_field(value, |c| &mut c.hide_window_buttons_on_subpages, &sender);
+            }
+            SettingsInput::SetLogWordWrap(value) => {
+                self.update_field(value, |c| &mut c.log_word_wrap, &sender);
+            }
+            SettingsInput::SetLogColorize(value) => {
+                self.update_field(value, |c| &mut c.log_colorize, &sender);
             }
             SettingsInput::SetProxyType(kind) => {
                 self.update_field(kind, |c| &mut c.proxy_type, &sender);

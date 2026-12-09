@@ -1115,6 +1115,16 @@ settings-launcher-language-title = 语言
 settings-launcher-page-title = 启动器设置
 # Source: Launcher
 settings-launcher-title = 启动器
+# Source: Colour timestamps, warnings, errors and stack traces
+settings-logs-color-subtitle = 为时间戳、警告、错误和堆栈着色
+# Source: Colorize Log Levels
+settings-logs-color-title = 日志着色
+# Source: Logs
+settings-logs-title = 日志
+# Source: Wrap long lines instead of scrolling horizontally
+settings-logs-wrap-subtitle = 长行自动换行，而不是横向滚动
+# Source: Wrap Log Lines
+settings-logs-wrap-title = 日志自动换行
 # Source: Proxy Host
 settings-network-host-title = 代理主机
 # Source: Proxy Password

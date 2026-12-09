@@ -124,6 +124,12 @@ pub struct LauncherConfig {
     /// Let pushed pages cover the window buttons in their header bar.
     #[serde(default = "default_true")]
     pub hide_window_buttons_on_subpages: bool,
+    /// Wrap long log lines instead of scrolling horizontally.
+    #[serde(default)]
+    pub log_word_wrap: bool,
+    /// Colour log lines by level.
+    #[serde(default = "default_true")]
+    pub log_colorize: bool,
 }
 
 fn default_true() -> bool {
@@ -160,6 +166,8 @@ impl Default for LauncherConfig {
             proxy_username: String::new(),
             proxy_password: String::new(),
             hide_window_buttons_on_subpages: true,
+            log_word_wrap: false,
+            log_colorize: true,
         }
     }
 }
@@ -273,6 +281,8 @@ impl LauncherConfig {
             proxy_username: String::new(),
             proxy_password: String::new(),
             hide_window_buttons_on_subpages: true,
+            log_word_wrap: false,
+            log_colorize: true,
         }
     }
 
@@ -456,6 +466,8 @@ mod tests {
                     proxy_username: "user".to_string(),
                     proxy_password: "secret".to_string(),
                     hide_window_buttons_on_subpages: false,
+                    log_word_wrap: enable_offline,
+                    log_colorize: !enable_offline,
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");
