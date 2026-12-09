@@ -214,6 +214,13 @@ impl InstanceDetail {
     }
 
     /// Add or remove the optional tabs based on which folders exist.
+    /// Show a tab if it exists in the stack.
+    fn show_page(&self, page: NavPage) {
+        if self.stack.child_by_name(page.as_str()).is_some() {
+            self.stack.set_visible_child_name(page.as_str());
+        }
+    }
+
     fn refresh_tabs(&mut self, _sender: &ComponentSender<Self>) {
         let Some(id) = self.current.as_deref() else {
             return;
@@ -251,6 +258,8 @@ impl InstanceDetail {
                 }
             }
         }
+
+        self.show_page(self.current_page);
     }
 }
 
@@ -322,8 +331,6 @@ impl SimpleComponent for InstanceDetail {
             set_content = stack ->adw::ViewStack {
                 set_enable_transitions: false,
 
-                #[watch]
-                set_visible_child_name: model.current_page.as_str(),
             },
         },
 
@@ -585,6 +592,7 @@ impl SimpleComponent for InstanceDetail {
 
                 self.watch_instance(&sender);
                 self.refresh_tabs(&sender);
+                self.show_page(self.current_page);
             }
             InstanceDetailInput::OpenFolder(kind) => {
                 let Some(id) = self.current.as_deref() else {
@@ -663,6 +671,7 @@ impl SimpleComponent for InstanceDetail {
             }
             InstanceDetailInput::Navigate(page) => {
                 self.current_page = page;
+                self.show_page(page);
             }
             InstanceDetailInput::ImportMods => {
                 self.mods.emit(ModsInput::OpenImportDialog);
