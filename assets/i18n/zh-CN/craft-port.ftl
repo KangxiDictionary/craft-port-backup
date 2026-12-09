@@ -631,14 +631,6 @@ instance-list-error-select-instance = 选择实例失败：{ $err }
 instance-logs-empty = 还没有日志。启动一次这个实例后，日志会显示在这里。
 # Source: Failed to read the log
 instance-logs-error = 读取日志失败
-# Source: Failed to open the log folder: { $err }
-instance-logs-error-open-folder = 打开日志文件夹失败：{ $err }
-# Source: Open the log folder
-instance-logs-open-folder-tooltip = 打开日志文件夹
-# Source: Reload the log
-instance-logs-refresh-tooltip = 重新读取日志
-# Source: Latest log (latest.log)
-instance-logs-title = 最新日志（latest.log）
 # Source: Delete
 instance-mods-action-delete = 删除
 # Source: Deselect All
