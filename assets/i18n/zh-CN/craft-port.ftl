@@ -351,10 +351,8 @@ download-navigation-page-modpack = 整合包
 download-navigation-page-resource-pack = 资源包
 # Source: Shaders
 download-navigation-page-shader = 光影
-
 # Source: Download Center
-# download-page-title = Download Center
-
+download-page-title = 下载中心
 # Source: Start Game
 home-page-button-start-game = 启动游戏
 # Source: Stop Game

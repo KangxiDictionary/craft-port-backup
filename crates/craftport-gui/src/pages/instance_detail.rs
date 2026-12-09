@@ -289,25 +289,6 @@ pub struct InstanceDetailInit {
     pub icon_cache: Arc<crate::icon_cache::IconCache>,
 }
 
-/// Find the header bar inside a toolbar view (bars are wrapped in revealers).
-fn find_header(widget: &gtk::Widget) -> Option<adw::HeaderBar> {
-    if let Some(header) = widget.downcast_ref::<adw::HeaderBar>() {
-        return Some(header.clone());
-    }
-
-    let mut child = widget.first_child();
-
-    while let Some(current) = child {
-        if let Some(header) = find_header(&current) {
-            return Some(header);
-        }
-
-        child = current.next_sibling();
-    }
-
-    None
-}
-
 #[relm4::component(pub)]
 #[allow(deprecated)]
 impl SimpleComponent for InstanceDetail {
@@ -323,10 +304,9 @@ impl SimpleComponent for InstanceDetail {
                 set_show_end_title_buttons: false,
 
                 #[wrap(Some)]
-                set_title_widget = &adw::ViewSwitcherTitle {
+                set_title_widget = &adw::WindowTitle {
                     #[watch]
                     set_title: &model.current_name(),
-                    set_stack: Some(stack),
                 },
 
                 pack_end = &gtk::MenuButton {
@@ -558,36 +538,14 @@ impl SimpleComponent for InstanceDetail {
 
         let stack = &model.stack;
 
-        let widgets = view_output!();
-
-        // GNOME HIG: the header view switcher hides when the window is too
-        // narrow; reveal a bottom switcher bar in exactly that case.
+        // The tabs live in a bottom bar at every width; the header only shows
+        // the instance name.
         let switcher_bar = adw::ViewSwitcherBar::new();
         switcher_bar.set_stack(Some(stack));
+        switcher_bar.set_reveal(true);
         root.add_bottom_bar(&switcher_bar);
 
-        let children = root.observe_children();
-        let header = (0..children.n_items())
-            .filter_map(|index| children.item(index))
-            .filter(|object| object.is::<gtk::Revealer>())
-            .find_map(|object| {
-                object
-                    .downcast::<gtk::Widget>()
-                    .ok()
-                    .and_then(|widget| find_header(&widget))
-            });
-        let title = header
-            .and_then(|header| header.title_widget())
-            .and_then(|widget| widget.downcast::<adw::ViewSwitcherTitle>().ok());
-
-        if let Some(title) = title {
-            title
-                .bind_property("title-visible", &switcher_bar, "reveal")
-                .sync_create()
-                .build();
-        } else {
-            tracing::warn!("Could not find the view switcher title for the bottom bar");
-        }
+        let widgets = view_output!();
 
         model.add_tab(NavPage::Mods);
         model.add_tab(NavPage::Logs);

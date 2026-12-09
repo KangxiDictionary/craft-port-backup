@@ -169,9 +169,8 @@ impl SimpleComponent for DownloadPage {
                 set_show_end_title_buttons: false,
 
                 #[wrap(Some)]
-                set_title_widget = &adw::ViewSwitcher {
-                    set_policy: adw::ViewSwitcherPolicy::Wide,
-                    set_stack: Some(stack),
+                set_title_widget = &adw::WindowTitle {
+                    set_title: &t!("download-page-title", "Download Center"),
                 },
             },
 
@@ -262,6 +261,11 @@ impl SimpleComponent for DownloadPage {
         };
 
         let stack = &model.stack;
+
+        let switcher_bar = adw::ViewSwitcherBar::new();
+        switcher_bar.set_stack(Some(stack));
+        switcher_bar.set_reveal(true);
+        root.add_bottom_bar(&switcher_bar);
 
         let widgets = view_output!();
 
