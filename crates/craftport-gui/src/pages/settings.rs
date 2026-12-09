@@ -74,6 +74,7 @@ pub enum SettingsInput {
     SetHideWindowButtons(bool),
     SetLogWordWrap(bool),
     SetLogColorize(bool),
+    SetLogAlwaysScroll(bool),
     SetProxyType(ProxyType),
     SetProxyHost(String),
     SetProxyPort(u16),
@@ -626,6 +627,21 @@ impl SimpleComponent for SettingsPage {
                         sender.input(SettingsInput::SetLogColorize(row.is_active()));
                     }
                 },
+
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!("settings-logs-always-scroll-title", "Always Scroll Logs"),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-logs-always-scroll-subtitle",
+                        "Keep following new lines; press Pause/Break to pause"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().log_always_scroll,
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetLogAlwaysScroll(row.is_active()));
+                    }
+                },
             },
 
             adw::PreferencesGroup {
@@ -858,6 +874,9 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetLogColorize(value) => {
                 self.update_field(value, |c| &mut c.log_colorize, &sender);
+            }
+            SettingsInput::SetLogAlwaysScroll(value) => {
+                self.update_field(value, |c| &mut c.log_always_scroll, &sender);
             }
             SettingsInput::SetProxyType(kind) => {
                 self.update_field(kind, |c| &mut c.proxy_type, &sender);

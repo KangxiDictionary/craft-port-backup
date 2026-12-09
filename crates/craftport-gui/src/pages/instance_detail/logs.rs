@@ -30,6 +30,10 @@ pub struct LogsPage {
     tags: LogTags,
     /// Whether level colours are currently applied.
     colorize: bool,
+    /// Whether the view always follows the newest line.
+    always_scroll: bool,
+    /// Temporarily paused with Pause/Break while `always_scroll` is on.
+    paused: bool,
     monitor: Option<gio::FileMonitor>,
     /// A debounced reload is already scheduled.
     reload_pending: Arc<AtomicBool>,
@@ -53,6 +57,8 @@ pub enum LogsInput {
     QueueReload,
     /// The log appearance settings changed.
     SettingsChanged,
+    /// Pause or resume always-scrolling (Pause/Break).
+    TogglePause,
 }
 
 #[derive(Debug)]
@@ -505,10 +511,46 @@ impl Component for LogsPage {
         let tags = LogTags::new(&buffer);
 
         let colorize = init.config.read().log_colorize;
+        let always_scroll = init.config.read().log_always_scroll;
         text_view.set_wrap_mode(wrap_mode(init.config.read().log_word_wrap));
 
         init.config
             .subscribe(sender.input_sender(), |_| LogsInput::SettingsChanged);
+
+        // Pause/Break pauses the always-scrolling view. The controller lives on
+        // the window so it works regardless of which child has focus, and only
+        // reacts while this page is actually visible.
+        {
+            let controller = gtk::EventControllerKey::new();
+            controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let sender_keys = sender.clone();
+            let page = root.clone().downgrade();
+            controller.connect_key_pressed(move |_, key, _, _| {
+                let visible = page.upgrade().is_some_and(|page| page.is_mapped());
+
+                if visible && matches!(key, gtk::gdk::Key::Pause | gtk::gdk::Key::Break) {
+                    sender_keys.input(LogsInput::TogglePause);
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            });
+
+            let added = std::rc::Rc::new(std::cell::Cell::new(false));
+            root.connect_map(move |root| {
+                if added.get() {
+                    return;
+                }
+
+                if let Some(window) = root
+                    .root()
+                    .and_then(|root| root.downcast::<gtk::Window>().ok())
+                {
+                    window.add_controller(controller.clone());
+                    added.set(true);
+                }
+            });
+        }
 
         // Keep the level colours readable when the system switches appearance.
         {
@@ -527,6 +569,8 @@ impl Component for LogsPage {
             scrolled,
             tags,
             colorize,
+            always_scroll,
+            paused: false,
             monitor: None,
             reload_pending: Arc::new(AtomicBool::new(false)),
             offset: 0,
@@ -547,6 +591,7 @@ impl Component for LogsPage {
                 self.current = Some(id);
                 self.buffer.set_text("");
                 self.offset = 0;
+                self.paused = false;
                 self.watch(&sender);
                 self.reload(&sender, true);
             }
@@ -557,16 +602,49 @@ impl Component for LogsPage {
                 self.queue_reload(&sender);
             }
             LogsInput::SettingsChanged => {
-                let (wrap, colorize) = {
+                let (wrap, colorize, always_scroll) = {
                     let config = self.config.read();
-                    (config.log_word_wrap, config.log_colorize)
+                    (
+                        config.log_word_wrap,
+                        config.log_colorize,
+                        config.log_always_scroll,
+                    )
                 };
 
                 self.text_view.set_wrap_mode(wrap_mode(wrap));
 
+                let always_scroll_changed = always_scroll != self.always_scroll;
+                self.always_scroll = always_scroll;
+
+                if !always_scroll {
+                    self.paused = false;
+                } else if always_scroll_changed && !self.paused {
+                    self.follow();
+                }
+
                 if colorize != self.colorize {
                     self.colorize = colorize;
                     self.reload(&sender, true);
+                }
+            }
+            LogsInput::TogglePause => {
+                if !self.always_scroll {
+                    return;
+                }
+
+                self.paused = !self.paused;
+
+                if self.paused {
+                    let _ = sender.output(LogsOutput::ShowToast(t!(
+                        "instance-logs-paused",
+                        "Log auto-scroll paused (press Pause/Break to resume)"
+                    )));
+                } else {
+                    self.follow();
+                    let _ = sender.output(LogsOutput::ShowToast(t!(
+                        "instance-logs-resumed",
+                        "Log auto-scroll resumed"
+                    )));
                 }
             }
         }
@@ -594,7 +672,13 @@ impl Component for LogsPage {
                     return;
                 }
 
-                let follow = self.buffer.char_count() == 0 || self.at_bottom();
+                let follow = if self.buffer.char_count() == 0 {
+                    true
+                } else if self.always_scroll {
+                    !self.paused
+                } else {
+                    self.at_bottom()
+                };
 
                 match result {
                     Ok(log) if log.full || !log.text.is_empty() => {

@@ -629,6 +629,10 @@ instance-list-error-select-instance = 选择实例失败：{ $err }
 instance-logs-empty = 还没有日志。启动一次这个实例后，日志会显示在这里。
 # Source: Failed to read the log
 instance-logs-error = 读取日志失败
+# Source: Log auto-scroll paused (press Pause/Break to resume)
+instance-logs-paused = 日志自动滚动已暂停（再按 Pause/Break 恢复）
+# Source: Log auto-scroll resumed
+instance-logs-resumed = 日志自动滚动已恢复
 # Source: Delete
 instance-mods-action-delete = 删除
 # Source: Deselect All
@@ -1113,6 +1117,10 @@ settings-launcher-language-title = 语言
 settings-launcher-page-title = 启动器设置
 # Source: Launcher
 settings-launcher-title = 启动器
+# Source: Keep following new lines; press Pause/Break to pause
+settings-logs-always-scroll-subtitle = 始终跟随最新日志；按 Pause/Break 暂停
+# Source: Always Scroll Logs
+settings-logs-always-scroll-title = 日志始终滚动
 # Source: Colour timestamps, warnings, errors and stack traces
 settings-logs-color-subtitle = 为时间戳、警告、错误和堆栈着色
 # Source: Colorize Log Levels

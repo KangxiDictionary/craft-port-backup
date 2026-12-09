@@ -130,6 +130,9 @@ pub struct LauncherConfig {
     /// Colour log lines by level.
     #[serde(default = "default_true")]
     pub log_colorize: bool,
+    /// Always follow the newest log line (Pause/Break pauses it temporarily).
+    #[serde(default = "default_true")]
+    pub log_always_scroll: bool,
 }
 
 fn default_true() -> bool {
@@ -168,6 +171,7 @@ impl Default for LauncherConfig {
             hide_window_buttons_on_subpages: true,
             log_word_wrap: false,
             log_colorize: true,
+            log_always_scroll: true,
         }
     }
 }
@@ -283,6 +287,7 @@ impl LauncherConfig {
             hide_window_buttons_on_subpages: true,
             log_word_wrap: false,
             log_colorize: true,
+            log_always_scroll: true,
         }
     }
 
@@ -468,6 +473,7 @@ mod tests {
                     hide_window_buttons_on_subpages: false,
                     log_word_wrap: enable_offline,
                     log_colorize: !enable_offline,
+                    log_always_scroll: enable_offline,
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");
