@@ -10,7 +10,7 @@ use libadwaita::prelude::*;
 use relm4::{SharedState, prelude::*};
 use tracing::error;
 
-use crate::t;
+use crate::{icons::PageIcon, t};
 
 #[derive(Debug, Clone)]
 pub struct InstanceRow {
@@ -87,7 +87,7 @@ impl FactoryComponent for InstanceRow {
             },
 
             add_suffix = &gtk::Button {
-                set_icon_name: "emblem-system-symbolic",
+                set_icon_name: PageIcon::Settings.name(),
                 set_valign: gtk::Align::Center,
                     add_css_class: "flat",
                     #[watch]

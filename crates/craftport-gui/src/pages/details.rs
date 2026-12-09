@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use craftport_minecraft::AssetItemData;
 use craftport_minecraft::details::{self, ProjectDetails};
-use craftport_minecraft::{AssetItemData, ProjectHost};
 use gtk::gdk;
 use libadwaita::prelude::*;
 use relm4::{ComponentParts, prelude::*};
@@ -159,10 +159,7 @@ impl DetailsPage {
             ));
         }
 
-        if let Some(host) = self.item.as_ref().map(|item| match item.host {
-            ProjectHost::Modrinth => "Modrinth",
-            ProjectHost::CurseForge => "CurseForge",
-        }) {
+        if let Some(host) = self.item.as_ref().map(|item| item.host.display_name()) {
             parts.push(host.to_string());
         }
 

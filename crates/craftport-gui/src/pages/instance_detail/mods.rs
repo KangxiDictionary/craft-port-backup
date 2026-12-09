@@ -39,6 +39,43 @@ use crate::{
     t,
 };
 
+/// File name without the `.disabled` suffix; icon and name caches use it so a
+/// mod keeps its icon when it is enabled or disabled.
+fn base_file_name(file_name: &str) -> &str {
+    file_name
+        .strip_suffix(craftport_minecraft::DISABLED_SUFFIX)
+        .unwrap_or(file_name)
+}
+
+/// Handles of the widgets of a bound mod row, used to update a row in place
+/// when its mod is enabled or disabled without rebuilding the list.
+#[derive(Clone)]
+struct DeferredRowWidgets {
+    title: gtk::Label,
+    switch: gtk::Switch,
+    is_binding: Rc<Cell<bool>>,
+    bound_file: Rc<RefCell<Option<String>>>,
+}
+
+type RowTitleRegistry = Rc<RefCell<HashMap<String, DeferredRowWidgets>>>;
+
+/// Name shown for a mod row, regardless of whether the file is enabled,
+/// disabled, managed by the launcher or only carries metadata in its jar.
+fn display_title(
+    entry: &ModEntry,
+    metadata: &HashMap<String, ResourceMetadata>,
+    jar_names: &HashMap<String, String>,
+) -> String {
+    let base = base_file_name(&entry.file_name);
+
+    metadata
+        .get(base)
+        .or_else(|| metadata.get(&entry.file_name))
+        .map(|document| document.name.clone())
+        .or_else(|| jar_names.get(base).cloned())
+        .unwrap_or_else(|| entry.display_name.clone())
+}
+
 #[derive(Clone)]
 pub struct ModRowItem {
     pub entry: ModEntry,
@@ -52,6 +89,13 @@ pub struct ModRowItem {
     /// Textures decoded from icons embedded in the jars.
     textures: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
     icon_cache: Arc<IconCache>,
+    /// Live title labels keyed by the file name they are bound to, used to
+    /// update a row in place when a mod is enabled or disabled.
+    row_titles: RowTitleRegistry,
+    /// Scroll position captured when the row was pressed, so a click that
+    /// focuses a partially visible row can be undone.
+    scroll_anchor: Rc<Cell<f64>>,
+    adjustment: gtk::Adjustment,
 }
 
 pub struct ModRowWidgets {
@@ -127,12 +171,16 @@ impl RelmListItem for ModRowItem {
                 #[name = "switch"]
                 gtk::Switch {
                     set_valign: gtk::Align::Center,
+                    // Don't let a click focus the row; the list would scroll
+                    // the partially visible row into view.
+                    set_focus_on_click: false,
                 },
 
                 #[name = "delete_btn"]
                 gtk::Button {
                     set_icon_name: "user-trash-symbolic",
                     set_valign: gtk::Align::Center,
+                    set_focus_on_click: false,
                     add_css_class: "flat",
                 },
 
@@ -159,6 +207,19 @@ impl RelmListItem for ModRowItem {
     fn bind(&mut self, widgets: &mut Self::Widgets, root: &mut Self::Root) {
         if !widgets.initialized {
             widgets.initialized = true;
+
+            // Capture phase runs before the row is focused, so this records the
+            // scroll position the user actually clicked at.
+            let press = gtk::GestureClick::new();
+            press.set_propagation_phase(gtk::PropagationPhase::Capture);
+            {
+                let adjustment = self.adjustment.clone();
+                let anchor = Rc::clone(&self.scroll_anchor);
+                press.connect_pressed(move |_, _, _, _| {
+                    anchor.set(adjustment.value());
+                });
+            }
+            root.add_controller(press);
 
             let click = gtk::GestureClick::new();
             click.set_button(gtk::gdk::BUTTON_PRIMARY);
@@ -244,6 +305,16 @@ impl RelmListItem for ModRowItem {
         *widgets.bound_file.borrow_mut() = Some(self.entry.file_name.clone());
 
         let file_name = self.entry.file_name.clone();
+        self.row_titles.borrow_mut().insert(
+            file_name.clone(),
+            DeferredRowWidgets {
+                title: widgets.title.clone(),
+                switch: widgets.switch.clone(),
+                is_binding: Rc::clone(&widgets.is_binding),
+                bound_file: Rc::clone(&widgets.bound_file),
+            },
+        );
+
         let disabled_name = self
             .entry
             .file_name
@@ -260,12 +331,13 @@ impl RelmListItem for ModRowItem {
                 .or_else(|| metadata.get(&file_name).cloned())
         };
 
-        let title = provenance
-            .as_ref()
-            .map(|document| document.name.clone())
-            .or_else(|| self.jar_names.borrow().get(&file_name).cloned())
-            .unwrap_or_else(|| self.entry.display_name.clone());
+        let base_name = base_file_name(&file_name);
 
+        let title = display_title(
+            &self.entry,
+            &self.metadata.borrow(),
+            &self.jar_names.borrow(),
+        );
         widgets.title.set_label(&title);
         if self.entry.enabled {
             widgets.title.remove_css_class("dim-label");
@@ -277,10 +349,7 @@ impl RelmListItem for ModRowItem {
             Some(document) => format!(
                 "{} · {} · {}",
                 document.version_number,
-                match document.provider {
-                    craftport_minecraft::ProjectHost::Modrinth => "Modrinth",
-                    craftport_minecraft::ProjectHost::CurseForge => "CurseForge",
-                },
+                document.provider.display_name(),
                 format_bytes(self.entry.size)
             ),
             None => format!(
@@ -298,8 +367,9 @@ impl RelmListItem for ModRowItem {
             .as_ref()
             .and_then(|document| document.icon_url.clone());
 
-        if let Some(texture) = self.textures.borrow().get(&file_name) {
-            widgets.icon.set_paintable(Some(texture));
+        let texture = self.textures.borrow().get(base_name).cloned();
+        if let Some(texture) = texture {
+            widgets.icon.set_paintable(Some(&texture));
         } else if let Some(url) = icon_url {
             match self.icon_cache.get(&url) {
                 CacheLookup::Hit(texture) => widgets.icon.set_paintable(Some(&texture)),
@@ -342,6 +412,11 @@ impl RelmListItem for ModRowItem {
         if let Some(handle) = widgets.icon_task.take() {
             handle.abort();
         }
+
+        if let Some(file_name) = widgets.bound_file.borrow().clone() {
+            self.row_titles.borrow_mut().remove(&file_name);
+        }
+
         *widgets.bound_file.borrow_mut() = None;
         widgets.icon.set_icon_name(Some(PageIcon::Mods.name()));
     }
@@ -530,6 +605,8 @@ pub struct ModsPage {
     /// Icons embedded in jars, decoded once per scan.
     textures: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
     icon_cache: Arc<IconCache>,
+    row_titles: RowTitleRegistry,
+    scroll_anchor: Rc<Cell<f64>>,
     /// Current sort order of the list.
     sort: ModSort,
     /// Scroll adjustment of the list, kept in sync manually so replacing a row
@@ -648,6 +725,22 @@ impl ModsPage {
         self.instances.read().instance(id).map(|ins| ins.mods_dir())
     }
 
+    fn row_item(&self, entry: ModEntry, sender: &ComponentSender<Self>) -> ModRowItem {
+        ModRowItem {
+            entry,
+            sender: sender.clone(),
+            selection_toggle: self.selection_toggle.clone(),
+            selected: Rc::clone(&self.selected),
+            metadata: Rc::clone(&self.metadata),
+            jar_names: Rc::clone(&self.jar_names),
+            textures: Rc::clone(&self.textures),
+            icon_cache: Arc::clone(&self.icon_cache),
+            row_titles: Rc::clone(&self.row_titles),
+            scroll_anchor: Rc::clone(&self.scroll_anchor),
+            adjustment: self.adjustment.clone(),
+        }
+    }
+
     fn set_entries(&mut self, entries: Vec<ModEntry>, sender: &ComponentSender<Self>) {
         let sort = self.sort;
 
@@ -658,21 +751,7 @@ impl ModsPage {
 
             let mut keyed: Vec<(String, ModEntry)> = entries
                 .into_iter()
-                .map(|entry| {
-                    let name = entry
-                        .file_name
-                        .strip_suffix(".disabled")
-                        .unwrap_or(&entry.file_name);
-
-                    let title = metadata
-                        .get(name)
-                        .or_else(|| metadata.get(&entry.file_name))
-                        .map(|document| document.name.clone())
-                        .or_else(|| jar_names.get(&entry.file_name).cloned())
-                        .unwrap_or_else(|| entry.display_name.clone());
-
-                    (title, entry)
-                })
+                .map(|entry| (display_title(&entry, &metadata, &jar_names), entry))
                 .collect();
 
             keyed.sort_by(|(a_name, a), (b_name, b)| match sort {
@@ -688,16 +767,8 @@ impl ModsPage {
         self.mod_list.clear();
 
         for (_, entry) in keyed {
-            self.mod_list.append(ModRowItem {
-                entry,
-                sender: sender.clone(),
-                selection_toggle: self.selection_toggle.clone(),
-                selected: Rc::clone(&self.selected),
-                metadata: Rc::clone(&self.metadata),
-                jar_names: Rc::clone(&self.jar_names),
-                textures: Rc::clone(&self.textures),
-                icon_cache: Arc::clone(&self.icon_cache),
-            });
+            let item = self.row_item(entry, sender);
+            self.mod_list.append(item);
         }
     }
 
@@ -753,10 +824,12 @@ impl ModsPage {
                     match jarmeta::read_mod_info(&entry.path) {
                         Ok(Some(info)) => {
                             if !has_name && let Some(name) = info.name {
-                                jar_names.insert(entry.file_name.clone(), name);
+                                jar_names
+                                    .insert(base_file_name(&entry.file_name).to_string(), name);
                             }
                             if !has_icon && let Some(icon) = info.icon {
-                                jar_icons.insert(entry.file_name.clone(), icon);
+                                jar_icons
+                                    .insert(base_file_name(&entry.file_name).to_string(), icon);
                             }
                         }
                         Ok(None) => {}
@@ -1018,19 +1091,8 @@ impl ModsPage {
     fn replace_row(&mut self, pos: u32, entry: ModEntry, sender: &ComponentSender<Self>) {
         let scroll = self.adjustment.value();
         self.mod_list.remove(pos);
-        self.mod_list.insert(
-            pos,
-            ModRowItem {
-                entry,
-                sender: sender.clone(),
-                selection_toggle: self.selection_toggle.clone(),
-                selected: Rc::clone(&self.selected),
-                metadata: Rc::clone(&self.metadata),
-                jar_names: Rc::clone(&self.jar_names),
-                textures: Rc::clone(&self.textures),
-                icon_cache: Arc::clone(&self.icon_cache),
-            },
-        );
+        let item = self.row_item(entry, sender);
+        self.mod_list.insert(pos, item);
 
         // Replacing a row makes the list view re-anchor (and move focus), which
         // can jump by one row. Restore the position after layout has settled.
@@ -1641,6 +1703,8 @@ impl Component for ModsPage {
             jar_names: Rc::new(RefCell::new(HashMap::new())),
             textures: Rc::new(RefCell::new(HashMap::new())),
             icon_cache: init.icon_cache,
+            row_titles: Rc::new(RefCell::new(HashMap::new())),
+            scroll_anchor: Rc::new(Cell::new(0.0)),
             sort: ModSort::default(),
             adjustment: gtk::Adjustment::new(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
             filter_all,
@@ -1904,9 +1968,55 @@ impl Component for ModsPage {
 
                 match result {
                     Ok(updated) => {
+                        let new_name = updated.file_name.clone();
+                        let enabled = updated.enabled;
+
                         if let Some(pos) = self.find_mod_index(&file_name) {
-                            self.replace_row(pos, updated, &sender);
-                            self.mod_list.notify_filter_changed(0);
+                            // Update the row in place instead of removing and
+                            // re-inserting it: rebuilding the row made the list
+                            // flash and dropped jar icons of disabled mods.
+                            if let Some(item) = self.mod_list.get(pos) {
+                                item.borrow_mut().entry = updated;
+                            }
+
+                            let mut registry = self.row_titles.borrow_mut();
+                            if let Some(row) = registry.remove(&file_name)
+                                && row.bound_file.borrow().as_deref() == Some(file_name.as_str())
+                            {
+                                if enabled {
+                                    row.title.remove_css_class("dim-label");
+                                } else {
+                                    row.title.add_css_class("dim-label");
+                                }
+
+                                // The switch handler stops propagation, so the
+                                // widget has to be updated here as well.
+                                row.is_binding.set(true);
+                                row.switch.set_active(enabled);
+                                row.switch.set_state(enabled);
+                                row.is_binding.set(false);
+
+                                // The row now refers to the renamed file.
+                                *row.bound_file.borrow_mut() = Some(new_name.clone());
+                                registry.insert(new_name.clone(), row);
+                            }
+                            drop(registry);
+
+                            // Only the enabled/disabled filters can hide the row;
+                            // re-filtering in the other cases would re-anchor the
+                            // list and move the scroll position.
+                            if self.filter_state.borrow().status != ModStatusFilter::All {
+                                self.mod_list.notify_filter_changed(0);
+                            }
+
+                            // Clicking a partially visible row focuses it and the
+                            // list scrolls it into view; put the view back where
+                            // the user pressed.
+                            let anchor = self.scroll_anchor.get();
+                            let adjustment = self.adjustment.clone();
+                            gtk::glib::idle_add_local_once(move || {
+                                adjustment.set_value(anchor);
+                            });
                         }
                     }
                     Err(err) => {

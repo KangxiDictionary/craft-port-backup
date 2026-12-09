@@ -457,10 +457,7 @@ fn version_label(metadata: &ResourceMetadata) -> &str {
 }
 
 fn provider_label(metadata: &ResourceMetadata) -> &'static str {
-    match metadata.provider {
-        craftport_minecraft::ProjectHost::Modrinth => "Modrinth",
-        craftport_minecraft::ProjectHost::CurseForge => "CurseForge",
-    }
+    metadata.provider.display_name()
 }
 
 #[cfg(test)]

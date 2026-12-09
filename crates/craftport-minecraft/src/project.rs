@@ -86,6 +86,16 @@ pub enum ProjectHost {
     CurseForge,
 }
 
+impl ProjectHost {
+    /// Human-readable provider name used in the UI.
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Modrinth => "Modrinth",
+            Self::CurseForge => "CurseForge",
+        }
+    }
+}
+
 /// Unified search filter conditions
 #[derive(Debug, Clone)]
 pub struct AssetFilterState {
