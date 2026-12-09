@@ -57,7 +57,7 @@
 Download the latest packages from the [GitHub Releases](https://github.com/craftportapp/craft-port/releases) page.
 
 > **Note**  
-> Craft Port uses newer GTK 4 (`>= 4.22`) and libadwaita (`>= 1.9`) APIs. If you are on an older LTS Linux distribution, please use **Flatpak** or **AppImage**.
+> Craft Port uses newer GTK 4 (`>= 4.18`) and libadwaita (`>= 1.7`) APIs. If you are on an older LTS Linux distribution, please use **Flatpak** or **AppImage**.
 
 ### Flatpak
 
@@ -85,7 +85,7 @@ sudo pacman -U craft-port-*.pkg.tar.zst
 
 ### Debian / Ubuntu (`.deb`)
 
-Requires Ubuntu 26.04+ or Debian Testing/Sid (GTK `>= 4.22`, libadwaita `>= 1.9`):
+Requires Debian 13 (trixie) or newer, or Ubuntu 25.10+ (GTK `>= 4.18`, libadwaita `>= 1.7`):
 
 ```bash
 sudo apt install ./craft-port_*.deb
@@ -93,7 +93,7 @@ sudo apt install ./craft-port_*.deb
 
 ### Fedora (Copr / `.rpm`)
 
-Requires Fedora 44+ (GTK `>= 4.22`, libadwaita `>= 1.9`).
+Requires Fedora 42+ (GTK `>= 4.18`, libadwaita `>= 1.7`).
 
 Install via [Fedora Copr](https://copr.fedorainfracloud.org/coprs/zhenyan121/craft-port/) (recommended):
 
@@ -115,12 +115,12 @@ sudo dnf install ./craft-port-*.rpm
 Before building this project, make sure your environment meets the following requirements:
 
 - **Rust**: latest stable toolchain (supporting `edition = "2024"`)
-- **GTK 4** (`>= 4.22`) and **libadwaita** (`>= 1.9`) development libraries
+- **GTK 4** (`>= 4.18`) and **libadwaita** (`>= 1.7`) development libraries
 - **GLib / libxml2 tools**: `glib-compile-resources` and `xmllint` (for compiling embedded icon resources)
 - **OpenSSL**: development libraries (for HTTPS/TLS)
 
 > **Note**  
-> Because Craft Port uses newer GTK 4.22 and libadwaita 1.9 APIs, older LTS distributions may not ship sufficiently recent versions in their default repositories.
+> Craft Port only requires GTK 4.18 and libadwaita 1.7 or newer, so current stable distributions can run the native packages. Older LTS releases may still need Flatpak or AppImage.
 
 **Arch Linux:**
 
@@ -134,7 +134,7 @@ sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita glib2-devel openssl l
 sudo dnf install -y gcc pkg-config gtk4-devel libadwaita-devel glib2-devel openssl-devel libxml2
 ```
 
-**Ubuntu (26.04+):**
+**Ubuntu (25.10+):**
 
 ```bash
 sudo apt-get update

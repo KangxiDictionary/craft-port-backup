@@ -58,7 +58,7 @@
 请从 [GitHub Releases](https://github.com/craftportapp/craft-port/releases) 页面下载最新安装包。
 
 > **注意**  
-> Craft Port 使用了较新的 GTK 4（`>= 4.22`）和 libadwaita（`>= 1.9`）API。如果你使用的是较旧的 LTS 发行版，请优先选择 **Flatpak** 或 **AppImage**。
+> Craft Port 需要 GTK 4.18 与 libadwaita 1.7 或更新版本。如果你使用的是较旧的 LTS 发行版，请优先选择 **Flatpak** 或 **AppImage**。
 
 ### Flatpak
 
@@ -86,7 +86,7 @@ sudo pacman -U craft-port-*.pkg.tar.zst
 
 ### Debian / Ubuntu（`.deb`）
 
-需要 Ubuntu 26.04+ 或 Debian Testing/Sid（GTK `>= 4.22`，libadwaita `>= 1.9`）：
+需要 Debian 13（trixie）或更新版本，或 Ubuntu 25.10+（GTK `>= 4.18`，libadwaita `>= 1.7`）：
 
 ```bash
 sudo apt install ./craft-port_*.deb
@@ -94,7 +94,7 @@ sudo apt install ./craft-port_*.deb
 
 ### Fedora（Copr / `.rpm`）
 
-需要 Fedora 44+（GTK `>= 4.22`，libadwaita `>= 1.9`）。
+需要 Fedora 42+（GTK `>= 4.18`，libadwaita `>= 1.7`）。
 
 通过 [Fedora Copr](https://copr.fedorainfracloud.org/coprs/zhenyan121/craft-port/) 安装（推荐）：
 
@@ -116,12 +116,12 @@ sudo dnf install ./craft-port-*.rpm
 构建前请确保环境满足以下要求：
 
 - **Rust**：最新稳定版工具链（支持 `edition = "2024"`）
-- **GTK 4**（`>= 4.22`）与 **libadwaita**（`>= 1.9`）开发库
+- **GTK 4**（`>= 4.18`）与 **libadwaita**（`>= 1.7`）开发库
 - **GLib / libxml2 工具**：`glib-compile-resources` 与 `xmllint`（用于编译内嵌图标资源）
 - **OpenSSL**：开发库（用于 HTTPS/TLS）
 
 > **注意**  
-> 由于 Craft Port 使用了较新的 GTK 4.22 和 libadwaita 1.9 API，较旧的 LTS 发行版默认软件源可能未提供足够新的版本。
+> Craft Port 只需要 GTK 4.18 与 libadwaita 1.7 或更新版本，因此当前的稳定发行版可以直接使用原生包；更旧的 LTS 版本仍建议使用 Flatpak 或 AppImage。
 
 **Arch Linux：**
 
@@ -135,7 +135,7 @@ sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita glib2-devel openssl l
 sudo dnf install -y gcc pkg-config gtk4-devel libadwaita-devel glib2-devel openssl-devel libxml2
 ```
 
-**Ubuntu (26.04+)：**
+**Ubuntu (25.10+)：**
 
 ```bash
 sudo apt-get update

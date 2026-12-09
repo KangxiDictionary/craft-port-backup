@@ -95,7 +95,25 @@ pub enum NavPage {
     Settings,
 }
 
+const NAV_PAGES: [NavPage; 5] = [
+    NavPage::Home,
+    NavPage::Instances,
+    NavPage::Tasks,
+    NavPage::Accounts,
+    NavPage::Settings,
+];
+
 impl NavPage {
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Home => PageIcon::Home.name(),
+            Self::Instances => PageIcon::Instances.name(),
+            Self::Tasks => PageIcon::Tasks.name(),
+            Self::Accounts => PageIcon::Accounts.name(),
+            Self::Settings => PageIcon::Settings.name(),
+        }
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Self::Home => "home",
@@ -149,6 +167,7 @@ fn set_window_buttons(widget: &gtk::Widget, show: bool) {
 
 pub struct AppModel {
     current_page: NavPage,
+    sidebar: gtk::ListBox,
     /// Navigation stack of the window: one sidebar, everything else pushed.
     nav_view: adw::NavigationView,
     instance_page: adw::NavigationPage,
@@ -230,6 +249,20 @@ impl AppModel {
             if let Some(child) = page.child() {
                 set_window_buttons(&child, show);
             }
+        }
+    }
+
+    /// Mirror the current page into the sidebar's selected row.
+    fn select_sidebar(&self, page: NavPage) {
+        let Some(index) = NAV_PAGES.iter().position(|candidate| *candidate == page) else {
+            return;
+        };
+        let index = index as i32;
+
+        if self.sidebar.selected_row().map(|row| row.index()) != Some(index)
+            && let Some(row) = self.sidebar.row_at_index(index)
+        {
+            self.sidebar.select_row(Some(&row));
         }
     }
 
@@ -420,9 +453,10 @@ impl SimpleComponent for AppModel {
                                 set_content = &gtk::Box {
                                     set_orientation: gtk::Orientation::Vertical,
 
-                                    adw::ViewSwitcherSidebar {
+                                    #[local_ref]
+                                    sidebar -> gtk::ListBox {
                                         set_vexpand: true,
-                                        set_stack: Some(stack),
+                                        set_valign: gtk::Align::Start,
                                     },
 
                                     gtk::Separator {},
@@ -861,8 +895,47 @@ impl SimpleComponent for AppModel {
         launcher_settings_view.set_tag(Some(AppView::LauncherSettings.tag()));
         launcher_settings_view.set_title(&t!("settings-launcher-page-title", "Launcher Settings"));
 
+        // A plain ListBox keeps the sidebar available with older libadwaita;
+        // AdwViewSwitcherSidebar needs 1.9 which stable distributions lack.
+        let sidebar = gtk::ListBox::new();
+        sidebar.set_selection_mode(gtk::SelectionMode::Single);
+        sidebar.add_css_class("navigation-sidebar");
+        sidebar.set_valign(gtk::Align::Start);
+
+        for page in NAV_PAGES {
+            let row = gtk::ListBoxRow::new();
+            row.set_activatable(true);
+
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            content.set_margin_top(8);
+            content.set_margin_bottom(8);
+            content.set_margin_start(12);
+            content.set_margin_end(12);
+
+            let icon = gtk::Image::from_icon_name(page.icon());
+            icon.set_pixel_size(16);
+
+            let label = gtk::Label::new(Some(&page.title()));
+            label.set_halign(gtk::Align::Start);
+
+            content.append(&icon);
+            content.append(&label);
+            row.set_child(Some(&content));
+            sidebar.append(&row);
+        }
+
+        sidebar.connect_row_activated({
+            let sender = sender.clone();
+            move |_, row| {
+                if let Some(page) = NAV_PAGES.get(row.index() as usize) {
+                    sender.input(AppMsg::Navigate(*page));
+                }
+            }
+        });
+
         let mut model = AppModel {
             current_page: NavPage::Home,
+            sidebar,
             nav_view: adw::NavigationView::new(),
             instance_page,
             download_view,
@@ -898,9 +971,11 @@ impl SimpleComponent for AppModel {
 
         let toast_overlay = &model.toast_overlay;
         let stack = &model.stack;
+        let sidebar = &model.sidebar;
         let widgets = view_output!();
 
         model.nav_view = widgets.nav_view.clone();
+        model.select_sidebar(NavPage::Home);
 
         for page in [
             &model.instance_page,
@@ -966,6 +1041,7 @@ impl SimpleComponent for AppModel {
         match msg {
             AppMsg::Navigate(page) => {
                 self.current_page = page;
+                self.select_sidebar(page);
             }
             AppMsg::ShowToast(msg) => {
                 let toast = adw::Toast::builder()

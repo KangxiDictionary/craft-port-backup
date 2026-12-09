@@ -13,16 +13,16 @@ BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  gcc
 BuildRequires:  pkgconf-pkg-config
-BuildRequires:  gtk4-devel >= 4.22
-BuildRequires:  libadwaita-devel >= 1.9
+BuildRequires:  gtk4-devel >= 4.18
+BuildRequires:  libadwaita-devel >= 1.7
 BuildRequires:  glib2-devel
 BuildRequires:  openssl-devel
 BuildRequires:  libxml2
 BuildRequires:  desktop-file-utils
 BuildRequires:  appstream
 
-Requires:       gtk4 >= 4.22
-Requires:       libadwaita >= 1.9
+Requires:       gtk4 >= 4.18
+Requires:       libadwaita >= 1.7
 Requires:       hicolor-icon-theme
 Recommends:     (gnome-keyring or kf6-kwallet or keepassxc)
 

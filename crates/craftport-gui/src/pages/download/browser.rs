@@ -1113,13 +1113,6 @@ impl Component for BrowserPage {
                     connect_clicked => BrowserInput::PrevPage,
 
                     gtk::Stack {
-                        #[watch]
-                        set_visible_child_name: if model.paging == Some(PageDirection::Prev) {
-                            "spinner"
-                        } else {
-                            "icon"
-                        },
-
                         add_named[Some("icon")] = &gtk::Image {
                             set_icon_name: Some("go-previous-symbolic"),
                         },
@@ -1127,6 +1120,15 @@ impl Component for BrowserPage {
                         add_named[Some("spinner")] = &adw::Spinner {
                             set_width_request: 16,
                             set_height_request: 16,
+                        },
+
+                        // Set after adding the children so the initial
+                        // evaluation does not warn about missing names.
+                        #[watch]
+                        set_visible_child_name: if model.paging == Some(PageDirection::Prev) {
+                            "spinner"
+                        } else {
+                            "icon"
                         },
                     },
                 },
@@ -1143,13 +1145,6 @@ impl Component for BrowserPage {
                     connect_clicked => BrowserInput::NextPage,
 
                     gtk::Stack {
-                        #[watch]
-                        set_visible_child_name: if model.paging == Some(PageDirection::Next) {
-                            "spinner"
-                        } else {
-                            "icon"
-                        },
-
                         add_named[Some("icon")] = &gtk::Image {
                             set_icon_name: Some("go-next-symbolic"),
                         },
@@ -1157,6 +1152,13 @@ impl Component for BrowserPage {
                         add_named[Some("spinner")] = &adw::Spinner {
                             set_width_request: 16,
                             set_height_request: 16,
+                        },
+
+                        #[watch]
+                        set_visible_child_name: if model.paging == Some(PageDirection::Next) {
+                            "spinner"
+                        } else {
+                            "icon"
                         },
                     },
                 },
