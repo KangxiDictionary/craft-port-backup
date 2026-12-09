@@ -21,7 +21,7 @@ use craftport_core::{
 };
 use craftport_minecraft::{
     AssetFile, AssetIndex, AssetItemData, AssetVersion, DownloadSource, MetaLoader,
-    MetaLoaderEntry, MinecraftError, ModpackLoader, ModpackManifest, ProjectType,
+    MetaLoaderEntry, MinecraftError, ModpackLoader, ModpackManifest, ProjectHost, ProjectType,
     VERSION_MANIFEST_URL, VersionEntry, VersionManifest, VersionMetadata,
     download::{DownloadProgress, DownloadTask, download_file_with_progress},
     forge::{self, ForgeManifest, ModernInstallProfile, NeoForgeManifest},
@@ -34,6 +34,14 @@ use tracing::{info, warn};
 
 use crate::{app::AppMsg, i18n::LocalizeError, t};
 
+/// A resource that was installed successfully into an instance.
+#[derive(Debug, Clone)]
+pub struct InstalledResource {
+    pub instance_id: String,
+    pub host: ProjectHost,
+    pub project_id: String,
+}
+
 pub struct InstallContext {
     pub mgr: Arc<SharedState<InstanceManager>>,
     pub client: reqwest::Client,
@@ -41,6 +49,7 @@ pub struct InstallContext {
     pub dirs: LauncherDirs,
     pub config: Arc<SharedState<LauncherConfig>>,
     pub active_install: Arc<Mutex<Option<String>>>,
+    pub installed_events: tokio::sync::broadcast::Sender<InstalledResource>,
 }
 
 #[derive(Debug, Clone)]
@@ -987,9 +996,12 @@ pub fn spawn_resource_install(
     );
     let stage_labels = vec![t!("install-stage-downloading-files", "Downloading files")];
 
+    let installed_events = ctx.installed_events.clone();
+
     tasks.submit(title, stage_labels, move |task_id, task_mgr| {
         let client = ctx.bulk_client.clone();
         let config = Arc::clone(&ctx.config);
+        let installed_events = installed_events.clone();
         let target = target.clone();
         let sender = sender.clone();
         // The task closure is `Fn` (it may be re-run on retry), so the plan has
@@ -1014,13 +1026,31 @@ pub fn spawn_resource_install(
                 };
 
                 match entry.version.primary_file.clone() {
-                    Some(file) => planned.push(PlannedResource {
-                        item: entry.item.clone(),
-                        version: entry.version.clone(),
-                        dir,
-                        file,
-                        replaces: entry.replaces.clone(),
-                    }),
+                    Some(file) => {
+                        // Reinstalling an existing project must replace the old
+                        // file, otherwise two versions would be loaded.
+                        let existing = craftport_core::resources::installed_metadata(&dir)
+                            .into_iter()
+                            .find(|metadata| {
+                                metadata.provider == entry.item.host
+                                    && metadata.project_id == entry.item.project_id
+                            })
+                            .map(|metadata| metadata.filename);
+
+                        let replaces = entry
+                            .replaces
+                            .clone()
+                            .or(existing)
+                            .filter(|name| name != &file.filename);
+
+                        planned.push(PlannedResource {
+                            item: entry.item.clone(),
+                            version: entry.version.clone(),
+                            dir,
+                            file,
+                            replaces,
+                        });
+                    }
                     None => manual.push(entry.item.title.clone()),
                 }
             }
@@ -1073,6 +1103,14 @@ pub fn spawn_resource_install(
 
                 match joined {
                     Ok(Ok(resource)) => {
+                        if let Some(instance_id) = target.instance_id() {
+                            let _ = installed_events.send(InstalledResource {
+                                instance_id: instance_id.to_string(),
+                                host: resource.item.host,
+                                project_id: resource.item.project_id.clone(),
+                            });
+                        }
+
                         match craftport_core::resources::record_install(
                             &resource.dir,
                             &resource.item,

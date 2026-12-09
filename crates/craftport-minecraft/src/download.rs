@@ -40,6 +40,29 @@ const RETRY_BASE_DELAY: Duration = Duration::from_millis(300);
 /// Suffix of the in-progress download file.
 const PART_SUFFIX: &str = ".part";
 
+/// Removes a partially downloaded file when the download future is dropped
+/// (for example when the user cancels a task) unless it was disarmed after a
+/// successful download.
+struct PartGuard(Option<PathBuf>);
+
+impl PartGuard {
+    fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for PartGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadTask {
     /// Label name used for logging.
@@ -157,6 +180,8 @@ where
             source,
         })?;
 
+    let mut part_guard = PartGuard::new(part.clone());
+
     let mut hasher = (!task.sha1.is_empty()).then(Sha1::new);
     let mut downloaded: u64 = 0;
 
@@ -202,6 +227,7 @@ where
         }
     }
 
+    part_guard.disarm();
     Ok(())
 }
 
@@ -396,6 +422,32 @@ where
 mod tests {
     use super::*;
     use craftport_common::fs::TempDirGuard;
+
+    #[test]
+    fn test_part_guard_removes_partial_file() {
+        let temp = TempDirGuard::create_in_temp("part_guard_remove")
+            .expect("failed to create temp test dir");
+        let part = temp.path().join("file.jar.part");
+        std::fs::write(&part, b"partial").expect("failed to write part file");
+
+        drop(PartGuard::new(part.clone()));
+
+        assert!(!part.exists());
+    }
+
+    #[test]
+    fn test_part_guard_keeps_disarmed_file() {
+        let temp = TempDirGuard::create_in_temp("part_guard_disarm")
+            .expect("failed to create temp test dir");
+        let part = temp.path().join("file.jar.part");
+        std::fs::write(&part, b"complete").expect("failed to write part file");
+
+        let mut guard = PartGuard::new(part.clone());
+        guard.disarm();
+        drop(guard);
+
+        assert!(part.exists());
+    }
     use sha1::{Digest, Sha1};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

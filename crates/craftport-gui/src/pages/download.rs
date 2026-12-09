@@ -17,7 +17,7 @@ use craftport_core::java::download::JavaProvider;
 use craftport_core::{LauncherConfig, manager::InstanceManager};
 use craftport_minecraft::{AssetItemData, ProjectHost, ProjectType, VersionEntry};
 use relm4::prelude::*;
-use relm4::{SharedState, SimpleComponent};
+use relm4::{SharedState, SimpleComponent, tokio};
 
 pub mod browser;
 pub mod game;
@@ -99,6 +99,7 @@ impl DownloadPage {
 }
 
 pub struct DownloadInit {
+    pub installed_events: tokio::sync::broadcast::Sender<crate::install::InstalledResource>,
     pub config: Arc<SharedState<LauncherConfig>>,
     pub mgr: Arc<SharedState<InstanceManager>>,
     pub client: reqwest::Client,
@@ -220,6 +221,7 @@ impl SimpleComponent for DownloadPage {
                     client: init.client.clone(),
                     cache_dir: init.cache_dir.clone(),
                     icon_cache: Arc::clone(&init.icon_cache),
+                    installed_events: init.installed_events.clone(),
                 })
                 .forward(sender.input_sender(), |msg| match msg {
                     BrowserOutput::Install { items, instance } => {

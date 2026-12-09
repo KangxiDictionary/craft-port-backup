@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::icons::PageIcon;
+use relm4::tokio;
 use std::{collections::HashSet, path::PathBuf, str::FromStr, sync::Arc, time::Duration};
 
 use crate::{
     i18n::{LocalizeError, apply_language},
     icon_cache::IconCache,
     install::{
-        InstallContext, InstallTarget, ModpackInstallSource, ResourceInstallItem, spawn_install,
-        spawn_java_install, spawn_modpack_install, spawn_resource_install,
+        InstallContext, InstallTarget, InstalledResource, ModpackInstallSource,
+        ResourceInstallItem, spawn_install, spawn_java_install, spawn_modpack_install,
+        spawn_resource_install,
     },
     pages::{
         accounts::{AccountsInit, AccountsOutput, AccountsPage},
@@ -187,6 +189,7 @@ pub struct AppModel {
     tasks: Arc<TaskManager>,
     dirs: LauncherDirs,
     active_install: Arc<Mutex<Option<String>>>,
+    installed_events: tokio::sync::broadcast::Sender<InstalledResource>,
 }
 
 impl AppModel {
@@ -238,6 +241,7 @@ impl AppModel {
             dirs: self.dirs.clone(),
             config: Arc::clone(&self.config),
             active_install: Arc::clone(&self.active_install),
+            installed_events: self.installed_events.clone(),
         }
     }
     fn populate_primary_menu(menu: &gtk::gio::Menu) {
@@ -592,6 +596,7 @@ impl SimpleComponent for AppModel {
             });
 
         let tasks = TaskManager::new();
+        let (installed_events, _) = tokio::sync::broadcast::channel(128);
 
         let active_install: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
@@ -726,6 +731,7 @@ impl SimpleComponent for AppModel {
                 cache_dir: dirs.cache_dir().to_path_buf(),
                 runtimes_dir: dirs.runtimes_dir(),
                 icon_cache: Arc::clone(&icon_cache),
+                installed_events: installed_events.clone(),
             })
             .forward(sender.input_sender(), |msg| match msg {
                 DownloadOutput::SelectGameVersion(entry) => AppMsg::OpenVanillaInstaller(entry),
@@ -887,6 +893,7 @@ impl SimpleComponent for AppModel {
             tasks: Arc::clone(&tasks),
             dirs,
             active_install,
+            installed_events,
         };
 
         let toast_overlay = &model.toast_overlay;

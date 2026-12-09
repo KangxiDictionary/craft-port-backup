@@ -21,10 +21,10 @@ use gtk::{
 };
 
 use relm4::{
-    Component, ComponentParts, ComponentSender, RelmWidgetExt, SharedState, adw,
+    Component, ComponentParts, ComponentSender, RelmWidgetExt, SharedState, adw, tokio,
     typed_view::list::{RelmListItem, TypedListView},
 };
-use tracing::{error, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::{
     i18n::LocalizeError,
@@ -403,6 +403,7 @@ pub struct TargetInstance {
 
 pub struct BrowserInit {
     pub project_type: ProjectType,
+    pub installed_events: tokio::sync::broadcast::Sender<crate::install::InstalledResource>,
     pub config: Arc<SharedState<LauncherConfig>>,
     pub mgr: Arc<SharedState<InstanceManager>>,
     pub client: reqwest::Client,
@@ -466,6 +467,9 @@ pub enum BrowserCmdOutput {
     VersionsLoaded {
         result: Result<Vec<String>, String>,
     },
+    /// A resource was installed successfully; clear its selection if it belongs
+    /// to the instance this browser is bound to.
+    ResourceInstalled(crate::install::InstalledResource),
 }
 
 impl BrowserPage {
@@ -622,6 +626,36 @@ impl BrowserPage {
         )
     }
 
+    /// Drop every selected item and uncheck the visible rows.
+    fn clear_selection(&mut self) {
+        self.selected.clear();
+        self.selected_ids.borrow_mut().clear();
+
+        let checkboxes: Vec<gtk::CheckButton> =
+            self.checkboxes.borrow().values().cloned().collect();
+        for checkbox in checkboxes {
+            checkbox.set_active(false);
+        }
+
+        self.selection_label.set_label(&self.selection_summary());
+    }
+
+    /// Drop a single item from the selection (used after a successful install).
+    fn remove_selected(&mut self, host: ProjectHost, project_id: &str) -> bool {
+        let before = self.selected.len();
+        self.selected
+            .retain(|item| !(item.host == host && item.project_id == project_id));
+        self.selected_ids.borrow_mut().remove(project_id);
+
+        let checkbox = self.checkboxes.borrow().get(project_id).cloned();
+        if let Some(checkbox) = checkbox {
+            checkbox.set_active(false);
+        }
+
+        self.selection_label.set_label(&self.selection_summary());
+        self.selected.len() != before
+    }
+
     /// Rebuild the virtual list from `current_items` so the checkboxes match the
     /// selection set again.
     fn rebuild_list(&mut self) {
@@ -747,6 +781,9 @@ impl BrowserPage {
         self.target_instance = target.map(|target| target.id);
 
         if target_changed {
+            debug!("Browser target changed: {:?}", self.target_instance);
+            // Selections belong to the instance they were made for.
+            self.clear_selection();
             self.refresh_installed();
         }
 
@@ -1141,6 +1178,32 @@ impl Component for BrowserPage {
     ) -> ComponentParts<Self> {
         init.config
             .subscribe(sender.input_sender(), |_| BrowserInput::Refresh);
+
+        {
+            let mut installed = init.installed_events.subscribe();
+            sender.command(move |out, shutdown| {
+                shutdown
+                    .register(async move {
+                        loop {
+                            match installed.recv().await {
+                                Ok(event) => {
+                                    if out
+                                        .send(BrowserCmdOutput::ResourceInstalled(event))
+                                        .is_err()
+                                    {
+                                        break;
+                                    }
+                                }
+                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                    continue;
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    })
+                    .drop_on_shutdown()
+            });
+        }
         init.mgr
             .subscribe(sender.input_sender(), |_| BrowserInput::InstancesUpdated);
 
@@ -1365,14 +1428,7 @@ impl Component for BrowserPage {
                 }
             }
             BrowserInput::ClearSelection => {
-                self.selected.clear();
-                self.selected_ids.borrow_mut().clear();
-
-                for checkbox in self.checkboxes.borrow().values() {
-                    checkbox.set_active(false);
-                }
-
-                self.selection_label.set_label(&self.selection_summary());
+                self.clear_selection();
             }
             BrowserInput::CommitSelection => {
                 if self.selected.is_empty() {
@@ -1437,6 +1493,16 @@ impl Component for BrowserPage {
                         self.state = LoadState::Error(msg.clone());
                         let _ = sender.output(BrowserOutput::ShowToast(msg));
                     }
+                }
+            }
+            BrowserCmdOutput::ResourceInstalled(event) => {
+                if self.target_instance.as_deref() == Some(event.instance_id.as_str())
+                    && self.remove_selected(event.host, &event.project_id)
+                {
+                    info!(
+                        "Installed resource {:?}/{}; cleared its selection",
+                        event.host, event.project_id
+                    );
                 }
             }
             BrowserCmdOutput::VersionsLoaded { result } => match result {
