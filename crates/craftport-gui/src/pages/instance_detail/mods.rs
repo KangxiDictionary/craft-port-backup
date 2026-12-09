@@ -1032,12 +1032,14 @@ impl ModsPage {
             },
         );
 
-        // Replacing a row makes the list view re-anchor and jump by one row;
-        // restore the previous position once the new row has been laid out.
-        let adjustment = self.adjustment.clone();
-        gtk::glib::idle_add_local_once(move || {
-            adjustment.set_value(scroll);
-        });
+        // Replacing a row makes the list view re-anchor (and move focus), which
+        // can jump by one row. Restore the position after layout has settled.
+        for delay in [16u64, 120] {
+            let adjustment = self.adjustment.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || {
+                adjustment.set_value(scroll);
+            });
+        }
     }
 
     fn format_batch_toggle_toast(enabled: bool, result: &BatchModResult) -> String {

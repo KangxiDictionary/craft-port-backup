@@ -159,6 +159,8 @@ pub struct ReviewPage {
 
     items: Vec<ReviewItem>,
     is_loading: bool,
+    /// Whether dependencies are currently being resolved.
+    resolving: bool,
     request_id: u64,
     dependency_request_id: u64,
 
@@ -217,7 +219,7 @@ impl ReviewPage {
     }
 
     fn can_install(&self) -> bool {
-        if self.is_loading || !self.has_items() {
+        if self.is_loading || self.resolving || !self.has_items() {
             return false;
         }
 
@@ -243,6 +245,14 @@ impl ReviewPage {
     }
 
     fn install_button_label(&self) -> String {
+        if self.is_loading {
+            return t!("installer-review-loading", "Loading Versions…");
+        }
+
+        if self.resolving {
+            return t!("installer-review-resolving", "Checking Dependencies…");
+        }
+
         t!(
             "installer-review-install-button",
             "Install {count}",
@@ -371,8 +381,11 @@ impl ReviewPage {
         self.render_warnings();
 
         if selection.is_empty() {
+            self.resolving = false;
             return;
         }
+
+        self.resolving = true;
 
         let client = self.client.clone();
         let cache_dir = self.cache_dir.clone();
@@ -543,9 +556,24 @@ impl Component for ReviewPage {
                     add_css_class: "suggested-action",
                     #[watch]
                     set_sensitive: model.can_install(),
-                    #[watch]
-                    set_label: &model.install_button_label(),
                     connect_clicked => ReviewInput::ConfirmInstall,
+
+                    gtk::Box {
+                        set_spacing: 8,
+                        set_halign: gtk::Align::Center,
+
+                        adw::Spinner {
+                            set_width_request: 16,
+                            set_height_request: 16,
+                            #[watch]
+                            set_visible: model.resolving || model.is_loading,
+                        },
+
+                        gtk::Label {
+                            #[watch]
+                            set_label: &model.install_button_label(),
+                        },
+                    },
                 }
             },
 
@@ -676,6 +704,7 @@ impl Component for ReviewPage {
             cache_dir: init.cache_dir,
             items: Vec::new(),
             is_loading: false,
+            resolving: false,
             request_id: 0,
             dependency_request_id: 0,
             dependencies: Vec::new(),
@@ -921,6 +950,7 @@ impl Component for ReviewPage {
                     return;
                 }
 
+                self.resolving = false;
                 self.dependencies = result.dependencies;
                 self.dependency_warnings = result.warnings;
 

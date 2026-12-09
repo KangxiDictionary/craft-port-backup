@@ -559,10 +559,14 @@ installer-review-change = 更改
 installer-review-install-button = 安装 { $count } 项
 # Source: Selected Resources
 installer-review-items-title = 已选资源
+# Source: Loading Versions…
+installer-review-loading = 正在获取版本…
 # Source: Remove from selection
 installer-review-remove = 从选择中移除
 # Source: Required by { $names }
 installer-review-required-by = 被 { $names } 依赖
+# Source: Checking Dependencies…
+installer-review-resolving = 正在检查依赖…
 # Source: Review
 installer-review-title = 确认安装
 # Source: Warnings

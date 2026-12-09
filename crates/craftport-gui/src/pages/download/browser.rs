@@ -355,6 +355,8 @@ pub struct BrowserPage {
     total_hits: u32,
     list_view: TypedListView<AssetRowItem, gtk::SingleSelection>,
     state: LoadState,
+    /// Page change in flight; the list stays visible and the clicked button spins.
+    paging: Option<PageDirection>,
     request_id: u64,
     icon_cache: Arc<IconCache>,
 
@@ -382,6 +384,13 @@ pub struct BrowserPage {
 
     selection_label: gtk::Label,
     sender: ComponentSender<BrowserPage>,
+}
+
+/// Which pagination button started the current page load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageDirection {
+    Prev,
+    Next,
 }
 
 /// Instance the browser is bound to, including the filters it implies.
@@ -465,6 +474,10 @@ impl BrowserPage {
     }
 
     fn content_page(&self) -> &'static str {
+        if self.paging.is_some() && !self.list_view.is_empty() {
+            return "list";
+        }
+
         let is_empty = self.list_view.is_empty();
         self.state.content_page(is_empty)
     }
@@ -484,7 +497,14 @@ impl BrowserPage {
         }
     }
 
-    fn spawn_search(&mut self, sender: &ComponentSender<Self>, offset: u32, force_refresh: bool) {
+    fn spawn_search(
+        &mut self,
+        sender: &ComponentSender<Self>,
+        offset: u32,
+        force_refresh: bool,
+        page: Option<PageDirection>,
+    ) {
+        self.paging = page;
         self.request_id = self.request_id.wrapping_add(1);
         let request_id = self.request_id;
 
@@ -731,7 +751,7 @@ impl BrowserPage {
         }
 
         if filters_changed {
-            self.spawn_search(sender, 0, false);
+            self.spawn_search(sender, 0, false, None);
         }
     }
 
@@ -1051,10 +1071,27 @@ impl Component for BrowserPage {
                 set_visible: model.content_page() == "list",
 
                 gtk::Button {
-                    set_icon_name: "go-previous-symbolic",
                     #[watch]
-                    set_sensitive: model.can_go_prev(),
+                    set_sensitive: model.paging.is_none() && model.can_go_prev(),
                     connect_clicked => BrowserInput::PrevPage,
+
+                    gtk::Stack {
+                        #[watch]
+                        set_visible_child_name: if model.paging == Some(PageDirection::Prev) {
+                            "spinner"
+                        } else {
+                            "icon"
+                        },
+
+                        add_named[Some("icon")] = &gtk::Image {
+                            set_icon_name: Some("go-previous-symbolic"),
+                        },
+
+                        add_named[Some("spinner")] = &adw::Spinner {
+                            set_width_request: 16,
+                            set_height_request: 16,
+                        },
+                    },
                 },
 
                 gtk::Label {
@@ -1064,10 +1101,27 @@ impl Component for BrowserPage {
                 },
 
                 gtk::Button {
-                    set_icon_name: "go-next-symbolic",
                     #[watch]
-                    set_sensitive: model.can_go_next(),
+                    set_sensitive: model.paging.is_none() && model.can_go_next(),
                     connect_clicked => BrowserInput::NextPage,
+
+                    gtk::Stack {
+                        #[watch]
+                        set_visible_child_name: if model.paging == Some(PageDirection::Next) {
+                            "spinner"
+                        } else {
+                            "icon"
+                        },
+
+                        add_named[Some("icon")] = &gtk::Image {
+                            set_icon_name: Some("go-next-symbolic"),
+                        },
+
+                        add_named[Some("spinner")] = &adw::Spinner {
+                            set_width_request: 16,
+                            set_height_request: 16,
+                        },
+                    },
                 },
             },
 
@@ -1145,6 +1199,7 @@ impl Component for BrowserPage {
             total_hits: 0,
             list_view,
             state: LoadState::Idle,
+            paging: None,
             request_id: 0,
             icon_cache: init.icon_cache,
             selected: Vec::new(),
@@ -1205,20 +1260,20 @@ impl Component for BrowserPage {
                     self.filter.host = host;
                     self.total_hits = 0;
                     self.list_view.clear();
-                    self.spawn_search(&sender, 0, false);
+                    self.spawn_search(&sender, 0, false, None);
                 }
             }
             BrowserInput::QueryChanged(query) => {
                 let query = query.trim().to_string();
                 if self.filter.query != query {
                     self.filter.query = query;
-                    self.spawn_search(&sender, 0, false);
+                    self.spawn_search(&sender, 0, false, None);
                 }
             }
             BrowserInput::LoaderChanged(loader) => {
                 if self.filter.loader != loader {
                     self.filter.loader = loader;
-                    self.spawn_search(&sender, 0, false);
+                    self.spawn_search(&sender, 0, false, None);
                 }
             }
             BrowserInput::GameVersionChanged(index) => {
@@ -1229,29 +1284,29 @@ impl Component for BrowserPage {
 
                 if self.filter.game_version != version {
                     self.filter.game_version = version;
-                    self.spawn_search(&sender, 0, false);
+                    self.spawn_search(&sender, 0, false, None);
                 }
             }
             BrowserInput::SortChanged(sort) => {
                 if self.filter.sort_by != sort {
                     self.filter.sort_by = sort;
-                    self.spawn_search(&sender, 0, false);
+                    self.spawn_search(&sender, 0, false, None);
                 }
             }
             BrowserInput::PrevPage => {
-                if self.can_go_prev() {
+                if self.can_go_prev() && self.paging.is_none() {
                     let target_offset = self.filter.offset.saturating_sub(PAGE_LIMIT);
-                    self.spawn_search(&sender, target_offset, false);
+                    self.spawn_search(&sender, target_offset, false, Some(PageDirection::Prev));
                 }
             }
             BrowserInput::NextPage => {
-                if self.can_go_next() {
+                if self.can_go_next() && self.paging.is_none() {
                     let target_offset = self.filter.offset.saturating_add(PAGE_LIMIT);
-                    self.spawn_search(&sender, target_offset, false);
+                    self.spawn_search(&sender, target_offset, false, Some(PageDirection::Next));
                 }
             }
             BrowserInput::RefreshForce => {
-                self.spawn_search(&sender, self.filter.offset, true);
+                self.spawn_search(&sender, self.filter.offset, true, None);
             }
             BrowserInput::ToggleSelect {
                 project_id,
@@ -1324,8 +1379,9 @@ impl Component for BrowserPage {
                     return;
                 }
 
-                let items = std::mem::take(&mut self.selected);
-                self.selected_ids.borrow_mut().clear();
+                // Keep the selection so the action bar and the checkboxes stay
+                // in sync when the user comes back from the review page.
+                let items = self.selected.clone();
 
                 let _ = sender.output(BrowserOutput::Install {
                     items,
@@ -1338,7 +1394,7 @@ impl Component for BrowserPage {
             }
             BrowserInput::EnsureLoaded => {
                 if matches!(self.state, LoadState::Idle | LoadState::Error(_)) {
-                    self.spawn_search(&sender, self.filter.offset, false);
+                    self.spawn_search(&sender, self.filter.offset, false, None);
                 }
             }
             BrowserInput::Refresh => {}
@@ -1357,6 +1413,8 @@ impl Component for BrowserPage {
                 if request_id != self.request_id {
                     return;
                 }
+
+                self.paging = None;
 
                 match result {
                     Ok((items, total_hits)) => {
