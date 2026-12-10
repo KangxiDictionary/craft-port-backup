@@ -6,11 +6,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use craftport_core::{manager::InstanceManager, resources::installed_projects};
 use craftport_minecraft::AssetItemData;
 use craftport_minecraft::details::{self, ProjectDetails};
 use gtk::gdk;
 use libadwaita::prelude::*;
-use relm4::{ComponentParts, prelude::*};
+use relm4::{ComponentParts, SharedState, prelude::*};
 use tracing::warn;
 
 use crate::icon_cache::IconCache;
@@ -22,9 +23,12 @@ use crate::t;
 const MAX_GALLERY_IMAGES: usize = 3;
 
 pub struct DetailsPage {
+    mgr: Arc<SharedState<InstanceManager>>,
     client: reqwest::Client,
     cache_dir: PathBuf,
     icon_cache: Arc<IconCache>,
+    /// Whether the project is already installed in the opened instance.
+    installed: bool,
     item: Option<AssetItemData>,
     instance: Option<String>,
     details: Option<ProjectDetails>,
@@ -36,6 +40,7 @@ pub struct DetailsPage {
 }
 
 pub struct DetailsInit {
+    pub mgr: Arc<SharedState<InstanceManager>>,
     pub client: reqwest::Client,
     pub cache_dir: PathBuf,
     pub icon_cache: Arc<IconCache>,
@@ -196,6 +201,16 @@ impl DetailsPage {
     ) {
         self.item = Some(*item);
         self.instance = instance;
+        self.installed = self
+            .instance
+            .as_deref()
+            .and_then(|id| self.mgr.read().instance(id).cloned())
+            .and_then(|instance| {
+                let item = self.item.as_ref()?;
+                let dir = instance.asset_dir(item.project_type)?;
+                Some(installed_projects(&dir).contains(&(item.host, item.project_id.clone())))
+            })
+            .unwrap_or(false);
         self.details = None;
         self.icon_texture = None;
         self.gallery.clear();
@@ -285,7 +300,7 @@ impl Component for DetailsPage {
                 pack_end = &gtk::Button {
                     add_css_class: "suggested-action",
                     #[watch]
-                    set_visible: model.item.is_some(),
+                    set_visible: model.item.is_some() && !model.installed,
                     #[watch]
                     set_sensitive: model.state == LoadState::Ready,
 
@@ -465,9 +480,11 @@ impl Component for DetailsPage {
         let gallery_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
 
         let model = DetailsPage {
+            mgr: init.mgr,
             client: init.client,
             cache_dir: init.cache_dir,
             icon_cache: init.icon_cache,
+            installed: false,
             item: None,
             instance: None,
             details: None,

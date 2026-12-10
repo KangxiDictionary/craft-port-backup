@@ -52,6 +52,7 @@ pub struct AssetRowItem {
     /// (rebuilding would reset the scroll position).
     checkboxes: Rc<RefCell<HashMap<String, gtk::CheckButton>>>,
     sender: ComponentSender<BrowserPage>,
+    compact: bool,
 }
 
 pub struct AssetRowWidgets {
@@ -333,6 +334,14 @@ impl RelmListItem for AssetRowItem {
             widgets.icon.set_icon_name(Some(placeholder_icon));
         }
 
+        if self.compact {
+            widgets.description.set_visible(false);
+            widgets.categories.set_visible(false);
+            widgets.icon.set_pixel_size(32);
+        } else {
+            widgets.icon.set_pixel_size(64);
+        }
+
         widgets.is_binding.set(false);
     }
 
@@ -359,6 +368,8 @@ pub struct BrowserPage {
     paging: Option<PageDirection>,
     request_id: u64,
     icon_cache: Arc<IconCache>,
+    /// Whether rows use the compact layout.
+    compact: bool,
 
     /// Items selected for installation, in selection order.
     selected: Vec<AssetItemData>,
@@ -681,6 +692,7 @@ impl BrowserPage {
                 installed: Rc::clone(&self.installed),
                 checkboxes: Rc::clone(&self.checkboxes),
                 sender: self.sender.clone(),
+                compact: self.compact,
             }));
     }
 
@@ -1117,7 +1129,7 @@ impl Component for BrowserPage {
                 set_spacing: 12,
                 set_margin_bottom: 16,
                 #[watch]
-                set_visible: model.content_page() == "list",
+                set_visible: model.content_page() == "list" && !model.has_selection(),
 
                 gtk::Button {
                     #[watch]
@@ -1267,6 +1279,8 @@ impl Component for BrowserPage {
 
         let version_model = gtk::StringList::new(&[&all_versions_label()]);
 
+        let compact = init.config.read().compact_resource_lists;
+
         let mut model = Self {
             config: init.config,
             mgr: Arc::clone(&init.mgr),
@@ -1279,6 +1293,7 @@ impl Component for BrowserPage {
             paging: None,
             request_id: 0,
             icon_cache: init.icon_cache,
+            compact,
             selected: Vec::new(),
             selected_ids: Rc::new(RefCell::new(HashSet::new())),
             current_items: Vec::new(),
@@ -1468,8 +1483,17 @@ impl Component for BrowserPage {
                     self.spawn_search(&sender, self.filter.offset, false, None);
                 }
             }
-            BrowserInput::Refresh => {}
+            BrowserInput::Refresh => {
+                let compact = self.config.read().compact_resource_lists;
+
+                if compact != self.compact {
+                    self.compact = compact;
+                    self.rebuild_list();
+                }
+            }
         }
+
+        self.announce_selection(&sender);
     }
 
     fn update_cmd(

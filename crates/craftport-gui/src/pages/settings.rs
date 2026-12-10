@@ -76,6 +76,7 @@ pub enum SettingsInput {
     SetLogColorize(bool),
     SetLogAlwaysScroll(bool),
     SetInstanceDefaultTab(InstanceDefaultTab),
+    SetCompactResourceLists(bool),
     SetLogWrapIndent(bool),
     SetProxyType(ProxyType),
     SetProxyHost(String),
@@ -667,6 +668,21 @@ impl SimpleComponent for SettingsPage {
                 #[watch]
                 set_title: &t!("settings-instances-title", "Instances"),
 
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!("settings-instances-compact-title", "Compact Resource Lists"),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-instances-compact-subtitle",
+                        "Hide descriptions and use smaller icons in mod and download lists"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().compact_resource_lists,
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetCompactResourceLists(row.is_active()));
+                    }
+                },
+
                 add = &adw::ComboRow {
                     #[watch]
                     set_title: &t!("settings-instances-default-tab-title", "Default Tab"),
@@ -938,6 +954,9 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetInstanceDefaultTab(value) => {
                 self.update_field(value, |c| &mut c.instance_default_tab, &sender);
+            }
+            SettingsInput::SetCompactResourceLists(value) => {
+                self.update_field(value, |c| &mut c.compact_resource_lists, &sender);
             }
             SettingsInput::SetProxyType(kind) => {
                 self.update_field(kind, |c| &mut c.proxy_type, &sender);

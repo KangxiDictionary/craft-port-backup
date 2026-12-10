@@ -40,6 +40,16 @@ pub struct TaskRow {
     stages: Vec<Controller<StageRow>>,
     /// Whether this task has an undo journal available.
     undoable: bool,
+    /// The available action is a redo instead of an undo.
+    redo: bool,
+    /// Registry used to look up fresh undo state for this row.
+    undo: Option<UndoRegistry>,
+}
+
+#[derive(Clone)]
+pub struct TaskRowInit {
+    pub snap: TaskSnapshot,
+    pub undo: UndoRegistry,
 }
 
 #[derive(Debug, Clone)]
@@ -47,7 +57,7 @@ pub enum TaskRowInput {
     Update(TaskSnapshot),
     Primary,
     CopyError,
-    SetUndoable(bool),
+
     Undo,
     Refresh,
 }
@@ -61,6 +71,24 @@ pub enum TaskRowOutput {
 }
 
 impl TaskRow {
+    /// Read the latest undo state from the shared registry.
+    fn sync_undo(&mut self) {
+        let Some(undo) = &self.undo else {
+            return;
+        };
+
+        match undo.lock().get(&self.snap.id) {
+            Some(record) => {
+                self.undoable = true;
+                self.redo = record.redo;
+            }
+            None => {
+                self.undoable = false;
+                self.redo = false;
+            }
+        }
+    }
+
     /// Calculate the percentage of the total progress based on the current progress
     fn percent_text(&self) -> String {
         let count = self.snap.stages.len();
@@ -164,7 +192,7 @@ impl TaskRow {
 
 #[relm4::factory(pub)]
 impl FactoryComponent for TaskRow {
-    type Init = TaskSnapshot;
+    type Init = TaskRowInit;
     type Input = TaskRowInput;
     type Output = (TaskId, TaskRowOutput);
     type CommandOutput = ();
@@ -187,8 +215,17 @@ impl FactoryComponent for TaskRow {
                 #[watch]
                 set_visible: self.undoable && matches!(self.snap.state, TaskState::Succeeded | TaskState::Failed(_)),
                 #[watch]
-                set_tooltip_text: Some(&t!("tasks-action-undo", "Undo")),
-                set_icon_name: "edit-undo-symbolic",
+                set_tooltip_text: Some(&if self.redo {
+                    t!("tasks-action-redo", "Redo")
+                } else {
+                    t!("tasks-action-undo", "Undo")
+                }),
+                #[watch]
+                set_icon_name: if self.redo {
+                    "edit-redo-symbolic"
+                } else {
+                    "edit-undo-symbolic"
+                },
                 connect_clicked => TaskRowInput::Undo,
             },
 
@@ -261,20 +298,23 @@ impl FactoryComponent for TaskRow {
         widgets
     }
 
-    fn init_model(snap: Self::Init, _index: &Self::Index, _sender: FactorySender<Self>) -> Self {
+    fn init_model(init: Self::Init, _index: &Self::Index, _sender: FactorySender<Self>) -> Self {
         // StageRow does not update the language
         // This is to ensure the simplicity of the code
         // And no one should switch languages in the middle of downloading.
-        let stages: Vec<Controller<StageRow>> = snap
+        let stages: Vec<Controller<StageRow>> = init
+            .snap
             .stages
             .iter()
             .map(|st| StageRow::builder().launch(st.clone()).detach())
             .collect();
 
         Self {
-            snap,
+            snap: init.snap,
             stages,
             undoable: false,
+            redo: false,
+            undo: Some(init.undo),
         }
     }
 
@@ -285,6 +325,7 @@ impl FactoryComponent for TaskRow {
                     stage_row.emit(stage.clone());
                 }
                 self.snap = snap;
+                self.sync_undo();
             }
             TaskRowInput::Primary => {
                 let action = match self.snap.state {
@@ -300,9 +341,6 @@ impl FactoryComponent for TaskRow {
                 {
                     display.clipboard().set_text(err);
                 }
-            }
-            TaskRowInput::SetUndoable(undoable) => {
-                self.undoable = undoable;
             }
             TaskRowInput::Undo => {
                 let _ = sender.output((self.snap.id, TaskRowOutput::Undo));
@@ -491,11 +529,12 @@ impl Component for TasksPage {
                     target.send(&id, TaskRowInput::Update(snap));
                 } else {
                     // Construct a TaskRow
-                    target.insert(id, snap);
+                    let init = TaskRowInit {
+                        snap,
+                        undo: Arc::clone(&self.undo),
+                    };
+                    target.insert(id, init);
                 }
-
-                let undoable = self.undo.lock().contains_key(&id);
-                target.send(&id, TaskRowInput::SetUndoable(undoable));
             }
         }
     }
@@ -532,6 +571,8 @@ mod tests {
             },
             stages: Vec::new(),
             undoable: false,
+            redo: false,
+            undo: None,
         }
     }
 

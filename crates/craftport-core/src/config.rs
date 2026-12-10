@@ -180,6 +180,9 @@ pub struct LauncherConfig {
     /// Indent wrapped log lines by the timestamp width.
     #[serde(default = "default_true")]
     pub log_wrap_indent: bool,
+    /// Use dense rows in resource lists.
+    #[serde(default)]
+    pub compact_resource_lists: bool,
 }
 
 fn default_true() -> bool {
@@ -221,6 +224,7 @@ impl Default for LauncherConfig {
             log_always_scroll: true,
             instance_default_tab: InstanceDefaultTab::Mods,
             log_wrap_indent: true,
+            compact_resource_lists: false,
         }
     }
 }
@@ -339,6 +343,7 @@ impl LauncherConfig {
             log_always_scroll: true,
             instance_default_tab: InstanceDefaultTab::Mods,
             log_wrap_indent: true,
+            compact_resource_lists: false,
         }
     }
 
@@ -527,6 +532,7 @@ mod tests {
                     log_always_scroll: enable_offline,
                     instance_default_tab: InstanceDefaultTab::Mods,
                     log_wrap_indent: true,
+                    compact_resource_lists: false,
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");

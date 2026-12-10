@@ -685,6 +685,8 @@ instance-logs-error = 读取日志失败
 instance-logs-paused = 日志自动滚动已暂停（再按 Pause/Break 恢复）
 # Source: Log auto-scroll resumed
 instance-logs-resumed = 日志自动滚动已恢复
+# Source: Check Updates
+instance-mods-action-check-updates = 检查更新
 # Source: Delete
 instance-mods-action-delete = 删除
 # Source: Deselect All
@@ -1129,6 +1131,10 @@ settings-graphics-system-native-libs-subtitle = 优先使用系统安装的 GLFW
 settings-graphics-system-native-libs-title = 使用系统原生库
 # Source: Graphics & Environment
 settings-graphics-title = 图形与环境
+# Source: Hide descriptions and use smaller icons in mod and download lists
+settings-instances-compact-subtitle = 在模组和下载列表中隐藏描述并使用更小的图标
+# Source: Compact Resource Lists
+settings-instances-compact-title = 紧凑资源列表
 # Source: Tab opened when entering an instance's settings
 settings-instances-default-tab-subtitle = 打开实例设置时默认进入的标签页
 # Source: Default Tab
@@ -1243,6 +1249,8 @@ settings-toast-remove-java-success = 已从列表中移除 Java。
 tasks-action-cancel = 取消
 # Source: Copy error
 tasks-action-copy-error = 复制错误
+# Source: Redo
+tasks-action-redo = 重做
 # Source: Remove
 tasks-action-remove = 移除
 # Source: Retry
@@ -1269,6 +1277,10 @@ tasks-install-resources = 安装 { $count } 个资源
 tasks-install-resources-done = 已安装 { $count } 个资源
 # Source: Installed { $count } resources, { $manual } require a manual download
 tasks-install-resources-partial = 已安装 { $count } 个资源，另有 { $manual } 个需要手动下载
+# Source: Redid the last install
+tasks-redo-done = 已重做上一次安装
+# Source: Redo last install
+tasks-redo-title = 重做上一次安装
 # Source: Cancelled
 tasks-subtitle-cancelled = 已取消
 # Source: Completed

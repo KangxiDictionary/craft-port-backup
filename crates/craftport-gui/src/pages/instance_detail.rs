@@ -342,6 +342,11 @@ pub enum InstanceDetailInput {
     ReloadPage,
     /// Multi-select mode of the mods page changed.
     SelectionModeChanged(bool),
+    /// Check updates only for the selected mods.
+    CheckSelectedUpdates {
+        instance_id: Option<String>,
+        files: Vec<String>,
+    },
     /// Open the project page of an installed mod.
     OpenProject {
         host: craftport_minecraft::ProjectHost,
@@ -364,6 +369,11 @@ pub enum InstanceDetailOutput {
     OpenDownload(String),
     /// Check this instance's resources for updates.
     CheckUpdates(String),
+    /// Check updates only for the selected mods.
+    CheckSelectedUpdates {
+        instance_id: String,
+        files: Vec<String>,
+    },
     /// Open the project page of an installed mod.
     OpenProject {
         host: craftport_minecraft::ProjectHost,
@@ -595,6 +605,9 @@ impl SimpleComponent for InstanceDetail {
                 ModsOutput::OpenUpdates => InstanceDetailInput::CheckUpdates,
                 ModsOutput::SelectionModeChanged(active) => {
                     InstanceDetailInput::SelectionModeChanged(active)
+                }
+                ModsOutput::CheckSelectedUpdates { instance_id, files } => {
+                    InstanceDetailInput::CheckSelectedUpdates { instance_id, files }
                 }
                 ModsOutput::OpenProject {
                     host,
@@ -846,6 +859,12 @@ impl SimpleComponent for InstanceDetail {
             InstanceDetailInput::SelectionModeChanged(active) => {
                 self.selection_active = active;
                 self.update_bottom_bar();
+            }
+            InstanceDetailInput::CheckSelectedUpdates { instance_id, files } => {
+                if let Some(instance_id) = instance_id {
+                    let _ = sender
+                        .output(InstanceDetailOutput::CheckSelectedUpdates { instance_id, files });
+                }
             }
             InstanceDetailInput::OpenProject {
                 host,

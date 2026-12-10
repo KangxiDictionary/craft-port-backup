@@ -41,6 +41,11 @@ pub struct UpdateInit {
 pub enum UpdateInput {
     /// Check the resources of the given instance.
     Open(String),
+    /// Check only the given files of an instance.
+    OpenSelected {
+        instance_id: String,
+        files: Vec<String>,
+    },
     Toggle {
         index: usize,
         enabled: bool,
@@ -82,6 +87,8 @@ pub struct UpdatePage {
     state: LoadState,
 
     candidates: Vec<UpdateCandidate>,
+    /// When set, only these installed files are checked.
+    only: Option<Vec<String>>,
     enabled: Vec<bool>,
     rows: Vec<UpdateRow>,
 
@@ -239,6 +246,7 @@ impl Component for UpdatePage {
             request_id: 0,
             state: LoadState::Idle,
             candidates: Vec::new(),
+            only: None,
             enabled: Vec::new(),
             rows: Vec::new(),
             group,
@@ -254,6 +262,12 @@ impl Component for UpdatePage {
         match msg {
             UpdateInput::Open(instance_id) => {
                 self.instance_id = Some(instance_id.clone());
+                self.only = None;
+                self.spawn_check(&sender, instance_id);
+            }
+            UpdateInput::OpenSelected { instance_id, files } => {
+                self.instance_id = Some(instance_id.clone());
+                self.only = Some(files);
                 self.spawn_check(&sender, instance_id);
             }
             UpdateInput::Toggle { index, enabled } => {
@@ -370,7 +384,13 @@ impl UpdatePage {
 
         let game_version = instance.config.game_version.clone();
         let loader = instance.config.mod_loader.as_modrinth_loader();
-        let installed = resources::installed_metadata(&instance.mods_dir());
+        let mut installed = resources::installed_metadata(&instance.mods_dir());
+
+        if let Some(only) = &self.only {
+            let base = |name: &str| name.strip_suffix(".disabled").unwrap_or(name).to_string();
+            let wanted: Vec<String> = only.iter().map(|name| base(name)).collect();
+            installed.retain(|metadata| wanted.contains(&base(&metadata.filename)));
+        }
 
         if installed.is_empty() {
             self.state = LoadState::Ready;

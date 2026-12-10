@@ -59,6 +59,9 @@ pub enum UndoChange {
 pub struct UndoRecord {
     pub instance_id: String,
     pub changes: Vec<UndoChange>,
+    /// Whether applying this record redoes a previously undone task.
+    #[serde(default)]
+    pub redo: bool,
 }
 
 /// Tasks that can be undone, keyed by task id.
@@ -1232,6 +1235,7 @@ pub fn spawn_resource_install(
                 let record = UndoRecord {
                     instance_id: instance.id().to_string(),
                     changes: undo_changes,
+                    redo: false,
                 };
                 save_undo(instance, &record);
                 undo_registry.lock().insert(task_id, record);
@@ -1291,7 +1295,11 @@ pub fn spawn_undo_task(
     ctx: InstallContext,
     sender: relm4::Sender<AppMsg>,
 ) -> TaskId {
-    let title = t!("tasks-undo-title", "Undo last install");
+    let title = if record.redo {
+        t!("tasks-redo-title", "Redo last install")
+    } else {
+        t!("tasks-undo-title", "Undo last install")
+    };
     let stage_labels = vec![t!("tasks-undo-stage", "Restoring files")];
     let registry = ctx.undo_registry.clone();
 
@@ -1311,7 +1319,8 @@ pub fn spawn_undo_task(
 
             // Restore removed files first: if any of them cannot be restored,
             // abort before deleting the files the task added.
-            let mut restored: Vec<(PathBuf, String, String)> = Vec::new();
+            let mut restored: Vec<(PathBuf, String, ResourceMetadata)> = Vec::new();
+            let mut removed_added: Vec<(PathBuf, String, Option<ResourceMetadata>)> = Vec::new();
 
             for change in &record.changes {
                 let UndoChange::Removed {
@@ -1361,7 +1370,7 @@ pub fn spawn_undo_task(
                     )
                 })?;
 
-                restored.push((dir.clone(), file.filename.clone(), metadata.slug.clone()));
+                restored.push((dir.clone(), file.filename.clone(), (**metadata).clone()));
             }
 
             for change in &record.changes {
@@ -1400,25 +1409,62 @@ pub fn spawn_undo_task(
                 }
 
                 // Keep the restored metadata if it belongs to the same project.
-                if !restored.iter().any(|(restored_dir, _, restored_slug)| {
-                    restored_dir == dir && restored_slug == &metadata.slug
+                if !restored.iter().any(|(restored_dir, _, restored)| {
+                    restored_dir == dir && restored.slug == metadata.slug
                 }) {
                     let _ = metadata::remove(dir, &metadata.slug);
                 }
+
+                removed_added.push((dir.clone(), filename.clone(), Some((**metadata).clone())));
             }
+
+            let mut reverse = Vec::new();
+
+            for (dir, filename, metadata) in &restored {
+                reverse.push(UndoChange::Added {
+                    dir: dir.clone(),
+                    filename: filename.clone(),
+                    metadata: Some(Box::new(metadata.clone())),
+                });
+            }
+
+            for (dir, filename, metadata) in &removed_added {
+                reverse.push(UndoChange::Removed {
+                    dir: dir.clone(),
+                    filename: filename.clone(),
+                    metadata: metadata.clone().map(Box::new),
+                });
+            }
+
+            let reverse_record = UndoRecord {
+                instance_id: record.instance_id.clone(),
+                changes: reverse,
+                redo: !record.redo,
+            };
 
             if let Some(instance) = mgr.read().instance(&record.instance_id) {
-                clear_undo(instance);
+                if reverse_record.changes.is_empty() {
+                    clear_undo(instance);
+                } else {
+                    save_undo(instance, &reverse_record);
+                }
             }
 
-            registry
-                .lock()
-                .retain(|_, entry| entry.instance_id != record.instance_id);
+            {
+                let mut registry = registry.lock();
+                registry.retain(|_, entry| entry.instance_id != record.instance_id);
 
-            let _ = sender.send(AppMsg::ShowToast(t!(
-                "tasks-undo-done",
-                "Undid the last install"
-            )));
+                if !reverse_record.changes.is_empty() {
+                    registry.insert(task_id, reverse_record);
+                }
+            }
+
+            let message = if record.redo {
+                t!("tasks-redo-done", "Redid the last install")
+            } else {
+                t!("tasks-undo-done", "Undid the last install")
+            };
+            let _ = sender.send(AppMsg::ShowToast(message));
             let _ = sender.send(AppMsg::ResourcesChanged(record.instance_id.clone()));
 
             Ok(())

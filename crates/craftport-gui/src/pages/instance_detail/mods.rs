@@ -92,6 +92,7 @@ pub struct ModRowItem {
     /// Live title labels keyed by the file name they are bound to, used to
     /// update a row in place when a mod is enabled or disabled.
     row_titles: RowTitleRegistry,
+    compact: bool,
     /// Scroll position captured when the row was pressed, so a click that
     /// focuses a partially visible row can be undone.
     scroll_anchor: Rc<Cell<f64>>,
@@ -338,6 +339,10 @@ impl RelmListItem for ModRowItem {
             &self.metadata.borrow(),
             &self.jar_names.borrow(),
         );
+        widgets
+            .icon
+            .set_pixel_size(if self.compact { 24 } else { 32 });
+        widgets.subtitle.set_visible(!self.compact);
         widgets.title.set_label(&title);
         if self.entry.enabled {
             widgets.title.remove_css_class("dim-label");
@@ -558,6 +563,8 @@ pub enum ModsInput {
     PerformAction(PendingModAction),
     /// Activate a row: open the mod's project page.
     ActivateMod(u32),
+    /// Check updates only for the selected mods.
+    CheckSelectedUpdates,
 }
 
 #[derive(Debug)]
@@ -569,6 +576,11 @@ pub enum ModsOutput {
     OpenUpdates,
     /// Multi-select mode was enabled or disabled.
     SelectionModeChanged(bool),
+    /// Check updates only for the selected files.
+    CheckSelectedUpdates {
+        instance_id: Option<String>,
+        files: Vec<String>,
+    },
     /// Open the project page of an installed mod.
     OpenProject {
         host: craftport_minecraft::ProjectHost,
@@ -614,6 +626,7 @@ pub enum ModsCmdOutput {
 }
 
 pub struct ModsPage {
+    config: Arc<SharedState<LauncherConfig>>,
     instances: Arc<SharedState<InstanceManager>>,
     current: Option<String>,
     mod_list: TypedListView<ModRowItem, gtk::NoSelection>,
@@ -628,6 +641,7 @@ pub struct ModsPage {
     textures: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
     icon_cache: Arc<IconCache>,
     game_running: Arc<SharedState<bool>>,
+    compact: bool,
     row_titles: RowTitleRegistry,
     scroll_anchor: Rc<Cell<f64>>,
     /// Current sort order of the list.
@@ -758,6 +772,7 @@ impl ModsPage {
             jar_names: Rc::clone(&self.jar_names),
             textures: Rc::clone(&self.textures),
             icon_cache: Arc::clone(&self.icon_cache),
+            compact: self.compact,
             row_titles: Rc::clone(&self.row_titles),
             scroll_anchor: Rc::clone(&self.scroll_anchor),
             adjustment: self.adjustment.clone(),
@@ -1615,6 +1630,14 @@ impl Component for ModsPage {
                     },
 
                     pack_end = &gtk::Button {
+                        #[watch]
+                        set_label: &t!("instance-mods-action-check-updates", "Check Updates"),
+                        #[watch]
+                        set_sensitive: model.has_selection() && !model.is_busy(),
+                        connect_clicked => ModsInput::CheckSelectedUpdates,
+                    },
+
+                    pack_end = &gtk::Button {
                         add_css_class: "destructive-action",
                         #[watch]
                         set_label: &t!("instance-mods-action-delete", "Delete"),
@@ -1770,7 +1793,10 @@ impl Component for ModsPage {
         let options_popover = gtk::Popover::new();
         options_popover.set_child(Some(&options));
 
+        let compact = init.config.read().compact_resource_lists;
+
         let mut model = Self {
+            config: Arc::clone(&init.config),
             instances: init.instances,
             current: None,
             mod_list,
@@ -1782,6 +1808,7 @@ impl Component for ModsPage {
             textures: Rc::new(RefCell::new(HashMap::new())),
             icon_cache: init.icon_cache,
             game_running: init.game_running,
+            compact,
             row_titles: Rc::new(RefCell::new(HashMap::new())),
             scroll_anchor: Rc::new(Cell::new(0.0)),
             sort: ModSort::default(),
@@ -1844,8 +1871,12 @@ impl Component for ModsPage {
                 }
             }
             ModsInput::Refresh => {
-                // Re-bind rows so localized tooltips (e.g. Delete) update on language change.
-                if !self.mod_list.is_empty() {
+                let compact = self.config.read().compact_resource_lists;
+                let compact_changed = compact != self.compact;
+                self.compact = compact;
+
+                // Re-bind rows so localized tooltips and the compact layout update.
+                if compact_changed || !self.mod_list.is_empty() {
                     self.rebuild_list(&sender);
                 }
             }
@@ -1948,6 +1979,16 @@ impl Component for ModsPage {
             ModsInput::PerformAction(action) => {
                 if !self.is_busy() {
                     self.perform_action(action, &sender);
+                }
+            }
+            ModsInput::CheckSelectedUpdates => {
+                let names: Vec<String> = self.selected.borrow().iter().cloned().collect();
+
+                if !names.is_empty() {
+                    let _ = sender.output(ModsOutput::CheckSelectedUpdates {
+                        instance_id: self.current.clone(),
+                        files: names,
+                    });
                 }
             }
             ModsInput::DeleteSelected => {

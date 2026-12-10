@@ -349,6 +349,11 @@ pub enum AppMsg {
     GameRunningChanged(bool),
     /// Undo the last resource task of an instance.
     UndoTask(TaskId),
+    /// Check updates only for the given installed files.
+    CheckSelectedUpdates {
+        instance_id: String,
+        files: Vec<String>,
+    },
     InstallModpack {
         name: String,
         source: ModpackInstallSource,
@@ -672,6 +677,9 @@ impl SimpleComponent for AppModel {
                     AppMsg::OpenDownloadForInstance(instance_id)
                 }
                 InstanceDetailOutput::CheckUpdates(instance_id) => AppMsg::OpenUpdates(instance_id),
+                InstanceDetailOutput::CheckSelectedUpdates { instance_id, files } => {
+                    AppMsg::CheckSelectedUpdates { instance_id, files }
+                }
                 InstanceDetailOutput::OpenProject {
                     host,
                     project_id,
@@ -819,6 +827,7 @@ impl SimpleComponent for AppModel {
 
         let details_page = DetailsPage::builder()
             .launch(DetailsInit {
+                mgr: Arc::clone(&instances_state),
                 client: client.clone(),
                 cache_dir: dirs.cache_dir().to_path_buf(),
                 icon_cache: Arc::clone(&icon_cache),
@@ -1154,6 +1163,11 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenUpdates(instance_id) => {
                 self.open_page(AppView::Updates);
                 self.update_page.emit(UpdateInput::Open(instance_id));
+            }
+            AppMsg::CheckSelectedUpdates { instance_id, files } => {
+                self.open_page(AppView::Updates);
+                self.update_page
+                    .emit(UpdateInput::OpenSelected { instance_id, files });
             }
             AppMsg::CloseUpdates => {
                 self.open_page(AppView::InstanceDetail);

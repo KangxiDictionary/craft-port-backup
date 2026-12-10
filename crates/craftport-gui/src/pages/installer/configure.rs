@@ -44,20 +44,85 @@ pub struct ConfigurePage {
     selected_loader: ModLoader,
     selected_loader_version: Option<String>,
     name_entry: adw::EntryRow,
+    /// Whether the user typed a name in this configuration session.
+    name_edited: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Set while the page itself writes into the name entry.
+    updating_name: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+/// Install selection helpers on the row and every child, since the editable
+/// text is a descendant widget that consumes pointer and key events.
+fn install_name_selection(
+    widget: &gtk::Widget,
+    entry: &adw::EntryRow,
+    edited: &std::rc::Rc<std::cell::Cell<bool>>,
+) {
+    let click = gtk::GestureClick::new();
+    click.connect_released({
+        let entry = entry.clone();
+        let edited = std::rc::Rc::clone(edited);
+        move |_, _, _, _| {
+            if !edited.get() {
+                entry.grab_focus();
+                entry.select_region(0, -1);
+            }
+        }
+    });
+    widget.add_controller(click);
+
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed({
+        let entry = entry.clone();
+        let edited = std::rc::Rc::clone(edited);
+        move |_, _, _, _| {
+            if !edited.get() {
+                entry.select_region(0, -1);
+            }
+            gtk::glib::Propagation::Proceed
+        }
+    });
+    widget.add_controller(keys);
+
+    let mut next = widget.first_child();
+
+    while let Some(child) = next {
+        install_name_selection(&child, entry, edited);
+        next = child.next_sibling();
+    }
 }
 
 impl ConfigurePage {
+    fn suggested_name(&self) -> String {
+        if self.selected_loader != ModLoader::Vanilla {
+            format!("{}-{}", self.game_version, self.selected_loader.label())
+        } else {
+            self.game_version.clone()
+        }
+    }
+
     fn effective_name(&self) -> String {
         let trimmed = self.instance_name.trim();
         if !trimmed.is_empty() {
             trimmed.to_string()
         } else {
-            if self.selected_loader != ModLoader::Vanilla {
-                format!("{}-{}", self.game_version, self.selected_loader.label(),)
-            } else {
-                self.game_version.to_string()
-            }
+            self.suggested_name()
         }
+    }
+
+    /// Write the suggestion into the entry unless the user already typed a
+    /// name; selected so typing replaces it.
+    fn apply_suggestion(&mut self) {
+        if self.name_edited.get() {
+            return;
+        }
+
+        let suggested = self.suggested_name();
+        self.instance_name = suggested.clone();
+        self.updating_name.set(true);
+        self.name_entry.set_text(&suggested);
+        self.updating_name.set(false);
+        self.name_entry.select_region(0, -1);
     }
 
     fn can_create(&self) -> bool {
@@ -241,9 +306,29 @@ impl SimpleComponent for ConfigurePage {
             selected_loader: ModLoader::Vanilla,
             selected_loader_version: None,
             name_entry: adw::EntryRow::new(),
+            name_edited: std::rc::Rc::new(std::cell::Cell::new(false)),
+            updating_name: std::rc::Rc::new(std::cell::Cell::new(false)),
         };
 
         let name_entry = model.name_entry.clone();
+
+        let focus = gtk::EventControllerFocus::new();
+        focus.connect_enter({
+            let name_entry = name_entry.clone();
+            let name_edited = std::rc::Rc::clone(&model.name_edited);
+            move |_| {
+                if !name_edited.get() {
+                    name_entry.select_region(0, -1);
+                }
+            }
+        });
+        name_entry.add_controller(focus);
+
+        install_name_selection(name_entry.upcast_ref(), &name_entry, &model.name_edited);
+
+        if let Some(delegate) = name_entry.delegate() {
+            install_name_selection(delegate.upcast_ref(), &name_entry, &model.name_edited);
+        }
 
         let widgets = view_output!();
 
@@ -264,19 +349,34 @@ impl SimpleComponent for ConfigurePage {
                 });
             }
             ConfigureInput::NameChanged(name) => {
-                self.instance_name = name;
+                // `set_text` may deliver `changed` asynchronously, after the
+                // programmatic-update guard has been reset; the text still
+                // matches what we stored, so it is not a user edit.
+                if self.updating_name.get() || name == self.instance_name {
+                    self.instance_name = name;
+                    return;
+                }
+
+                if name.trim().is_empty() {
+                    self.name_edited.set(false);
+                    self.apply_suggestion();
+                } else {
+                    self.name_edited.set(true);
+                    self.instance_name = name;
+                }
             }
             ConfigureInput::Refresh => {}
             ConfigureInput::SetGameVersion(version) => {
                 self.game_version = version;
-                self.instance_name = String::new();
                 self.selected_loader = ModLoader::Vanilla;
                 self.selected_loader_version = None;
-                self.name_entry.set_text("");
+                self.name_edited.set(false);
+                self.apply_suggestion();
             }
             ConfigureInput::SetLoader(loader, version) => {
                 self.selected_loader = loader;
                 self.selected_loader_version = version;
+                self.apply_suggestion();
             }
         }
     }
@@ -323,6 +423,8 @@ mod tests {
             selected_loader: ModLoader::Vanilla,
             selected_loader_version: None,
             name_entry: adw::EntryRow::new(),
+            name_edited: std::rc::Rc::new(std::cell::Cell::new(false)),
+            updating_name: std::rc::Rc::new(std::cell::Cell::new(false)),
         };
 
         // 1. effective_name tests
