@@ -508,6 +508,19 @@ impl BrowserPage {
         !self.selected.is_empty()
     }
 
+    /// Scroll the list to the top after a page or filter change. The idle
+    /// callback runs once the new rows have been allocated, so the adjustment
+    /// is not restored by the list view afterwards.
+    fn scroll_to_top(&self) {
+        let Some(adjustment) = self.list_view.view.vadjustment() else {
+            return;
+        };
+
+        adjustment.set_value(0.0);
+        let adjustment = adjustment.clone();
+        gtk::glib::idle_add_local_once(move || adjustment.set_value(0.0));
+    }
+
     fn announce_selection(&mut self, sender: &ComponentSender<Self>) {
         let selected = self.has_selection();
 
@@ -1112,82 +1125,85 @@ impl Component for BrowserPage {
                     set_margin_bottom: 12,
 
                     #[name = "list_clamp"]
-                    adw::ClampScrollable {
+                    adw::Clamp {
                         set_maximum_size: 720,
                         set_margin_start: 12,
                         set_margin_end: 12,
+
+                        #[name = "list_box"]
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+
+                    // Bottom: Pagination bar
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_halign: gtk::Align::Center,
+                        set_spacing: 12,
+                        set_margin_bottom: 16,
+                        gtk::Button {
+                            #[watch]
+                            set_sensitive: model.paging.is_none() && model.can_go_prev(),
+                            connect_clicked => BrowserInput::PrevPage,
+
+                            gtk::Stack {
+                                add_named[Some("icon")] = &gtk::Image {
+                                    set_icon_name: Some("go-previous-symbolic"),
+                                },
+
+                                add_named[Some("spinner")] = &adw::Spinner {
+                                    set_width_request: 16,
+                                    set_height_request: 16,
+                                },
+
+                                // Set after adding the children so the initial
+                                // evaluation does not warn about missing names.
+                                #[watch]
+                                set_visible_child_name: if model.paging == Some(PageDirection::Prev) {
+                                    "spinner"
+                                } else {
+                                    "icon"
+                                },
+                            },
+                        },
+
+                        gtk::Label {
+                            add_css_class: "numeric",
+                            #[watch]
+                            set_label: &model.current_page_display(),
+                        },
+
+                        gtk::Button {
+                            #[watch]
+                            set_sensitive: model.paging.is_none() && model.can_go_next(),
+                            connect_clicked => BrowserInput::NextPage,
+
+                            gtk::Stack {
+                                add_named[Some("icon")] = &gtk::Image {
+                                    set_icon_name: Some("go-next-symbolic"),
+                                },
+
+                                add_named[Some("spinner")] = &adw::Spinner {
+                                    set_width_request: 16,
+                                    set_height_request: 16,
+                                },
+
+                                #[watch]
+                                set_visible_child_name: if model.paging == Some(PageDirection::Next) {
+                                    "spinner"
+                                } else {
+                                    "icon"
+                                },
+                            },
+                        },
+                    },
+
+                        },
                     },
                 },
 
                 #[watch]
                 set_visible_child_name: model.content_page(),
             },
-            // Bottom: Pagination bar
-            gtk::Box {
-                set_orientation: gtk::Orientation::Horizontal,
-                set_halign: gtk::Align::Center,
-                set_spacing: 12,
-                set_margin_bottom: 16,
-                #[watch]
-                set_visible: model.content_page() == "list" && !model.has_selection(),
-
-                gtk::Button {
-                    #[watch]
-                    set_sensitive: model.paging.is_none() && model.can_go_prev(),
-                    connect_clicked => BrowserInput::PrevPage,
-
-                    gtk::Stack {
-                        add_named[Some("icon")] = &gtk::Image {
-                            set_icon_name: Some("go-previous-symbolic"),
-                        },
-
-                        add_named[Some("spinner")] = &adw::Spinner {
-                            set_width_request: 16,
-                            set_height_request: 16,
-                        },
-
-                        // Set after adding the children so the initial
-                        // evaluation does not warn about missing names.
-                        #[watch]
-                        set_visible_child_name: if model.paging == Some(PageDirection::Prev) {
-                            "spinner"
-                        } else {
-                            "icon"
-                        },
-                    },
-                },
-
-                gtk::Label {
-                    add_css_class: "numeric",
-                    #[watch]
-                    set_label: &model.current_page_display(),
-                },
-
-                gtk::Button {
-                    #[watch]
-                    set_sensitive: model.paging.is_none() && model.can_go_next(),
-                    connect_clicked => BrowserInput::NextPage,
-
-                    gtk::Stack {
-                        add_named[Some("icon")] = &gtk::Image {
-                            set_icon_name: Some("go-next-symbolic"),
-                        },
-
-                        add_named[Some("spinner")] = &adw::Spinner {
-                            set_width_request: 16,
-                            set_height_request: 16,
-                        },
-
-                        #[watch]
-                        set_visible_child_name: if model.paging == Some(PageDirection::Next) {
-                            "spinner"
-                        } else {
-                            "icon"
-                        },
-                    },
-                },
-            },
-
             // Bottom: contextual selection bar (GNOME HIG: contextual action bar)
             #[name = "action_bar"]
             gtk::ActionBar {
@@ -1241,6 +1257,8 @@ impl Component for BrowserPage {
         list_view.selection_model.set_can_unselect(true);
         list_view.view.add_css_class("navigation-sidebar");
         list_view.view.set_single_click_activate(true);
+        list_view.view.set_vexpand(false);
+        list_view.view.set_valign(gtk::Align::Start);
 
         // Activating a row opens the resource; the checkbox is the multi-select
         // control. Neither rebuilds the list, so the scroll position survives.
@@ -1317,7 +1335,7 @@ impl Component for BrowserPage {
         let widgets = view_output!();
 
         // Attach virtualized list view into the scrollable clamp
-        widgets.list_clamp.set_child(Some(&model.list_view.view));
+        widgets.list_box.prepend(&model.list_view.view);
 
         // Contextual action bar contents
         model.selection_label.add_css_class("numeric");
@@ -1517,10 +1535,7 @@ impl Component for BrowserPage {
                         self.total_hits = total_hits;
                         self.current_items = items;
                         self.rebuild_list();
-                        // Scroll the list back to the top
-                        if let Some(adj) = self.list_view.view.vadjustment() {
-                            adj.set_value(0.0);
-                        }
+                        self.scroll_to_top();
                     }
                     Err(err) => {
                         error!("Failed to search projects: {err}");
