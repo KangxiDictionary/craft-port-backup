@@ -152,6 +152,8 @@ pub enum HomeOutput {
     },
     OpenJavaDownload,
     GameCrashed(Box<CrashContext>),
+    /// A game process started or exited.
+    GameRunningChanged(bool),
 }
 
 #[derive(Debug)]
@@ -1297,9 +1299,11 @@ impl Component for HomePage {
             HomeCmdOutput::GameStarted { pid } => {
                 self.game_pid = pid;
                 self.stopping = false;
+                let _ = sender.output(HomeOutput::GameRunningChanged(pid.is_some()));
             }
             HomeCmdOutput::GameExited => {
                 self.game_pid = None;
+                let _ = sender.output(HomeOutput::GameRunningChanged(false));
                 if self.stopping {
                     let _ = sender.output(HomeOutput::ShowToast(t!(
                         "home-page-game-stopped",

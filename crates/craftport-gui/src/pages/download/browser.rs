@@ -383,6 +383,7 @@ pub struct BrowserPage {
     checkboxes: Rc<RefCell<HashMap<String, gtk::CheckButton>>>,
 
     selection_label: gtk::Label,
+    selection_announced: bool,
     sender: ComponentSender<BrowserPage>,
 }
 
@@ -456,6 +457,8 @@ pub enum BrowserOutput {
         instance: Option<String>,
     },
     ShowToast(String),
+    /// Selection changed; used to hide the bottom navigation bar.
+    SelectionChanged(bool),
 }
 
 #[derive(Debug)]
@@ -492,6 +495,15 @@ impl BrowserPage {
 
     fn has_selection(&self) -> bool {
         !self.selected.is_empty()
+    }
+
+    fn announce_selection(&mut self, sender: &ComponentSender<Self>) {
+        let selected = self.has_selection();
+
+        if selected != self.selection_announced {
+            self.selection_announced = selected;
+            let _ = sender.output(BrowserOutput::SelectionChanged(selected));
+        }
     }
 
     fn clamp_total_hits(host: ProjectHost, total_count: u32) -> u32 {
@@ -1281,6 +1293,7 @@ impl Component for BrowserPage {
             target_instance: None,
             checkboxes,
             selection_label: gtk::Label::new(None),
+            selection_announced: false,
             sender: sender.clone(),
         };
 
@@ -1520,6 +1533,8 @@ impl Component for BrowserPage {
                 Err(err) => warn!("Failed to load Minecraft versions for the filter: {err}"),
             },
         }
+
+        self.announce_selection(&sender);
     }
 }
 

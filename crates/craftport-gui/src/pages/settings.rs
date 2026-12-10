@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craftport_common::Language;
 use craftport_common::platform::is_flatpak;
 use craftport_common::string::{format_env_vars, parse_env_vars};
-use craftport_core::config::ProxyType;
+use craftport_core::config::{InstanceDefaultTab, ProxyType};
 use craftport_core::java::{self, JavaInstallation, JavaSource};
 use craftport_core::{LauncherConfig, LauncherDirs};
 use craftport_minecraft::DownloadSource;
@@ -75,6 +75,8 @@ pub enum SettingsInput {
     SetLogWordWrap(bool),
     SetLogColorize(bool),
     SetLogAlwaysScroll(bool),
+    SetInstanceDefaultTab(InstanceDefaultTab),
+    SetLogWrapIndent(bool),
     SetProxyType(ProxyType),
     SetProxyHost(String),
     SetProxyPort(u16),
@@ -630,6 +632,21 @@ impl SimpleComponent for SettingsPage {
 
                 add = &adw::SwitchRow {
                     #[watch]
+                    set_title: &t!("settings-logs-wrap-indent-title", "Indent Wrapped Lines"),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-logs-wrap-indent-subtitle",
+                        "Align continuation lines after the timestamp"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().log_wrap_indent,
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetLogWrapIndent(row.is_active()));
+                    }
+                },
+
+                add = &adw::SwitchRow {
+                    #[watch]
                     set_title: &t!("settings-logs-always-scroll-title", "Always Scroll Logs"),
                     #[watch]
                     set_subtitle: &t!(
@@ -640,6 +657,34 @@ impl SimpleComponent for SettingsPage {
                     set_active: model.config.read().log_always_scroll,
                     connect_active_notify[sender] => move |row| {
                         sender.input(SettingsInput::SetLogAlwaysScroll(row.is_active()));
+                    }
+                },
+            },
+
+            adw::PreferencesGroup {
+                #[watch]
+                set_visible: model.is_launcher_scope(),
+                #[watch]
+                set_title: &t!("settings-instances-title", "Instances"),
+
+                add = &adw::ComboRow {
+                    #[watch]
+                    set_title: &t!("settings-instances-default-tab-title", "Default Tab"),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-instances-default-tab-subtitle",
+                        "Tab opened when entering an instance's settings"
+                    ),
+                    set_model: Some(&instance_tab_model),
+                    #[watch]
+                    set_selected: model.config.read().instance_default_tab.to_index(),
+                    connect_selected_notify[sender] => move |row| {
+                        let index = row.selected();
+                        if index != gtk::INVALID_LIST_POSITION {
+                            sender.input(SettingsInput::SetInstanceDefaultTab(
+                                InstanceDefaultTab::from_index(index),
+                            ));
+                        }
                     }
                 },
             },
@@ -743,6 +788,16 @@ impl SimpleComponent for SettingsPage {
         sender: relm4::prelude::ComponentSender<Self>,
     ) -> relm4::prelude::ComponentParts<Self> {
         let language_model = gtk::StringList::new(&[]);
+
+        let instance_tab_model = gtk::StringList::new(&[
+            &t!("instance-navigation-page-settings", "Settings"),
+            &t!("instance-navigation-page-logs", "Logs"),
+            &t!("instance-navigation-page-mods", "Mods"),
+            &t!("instance-tab-resource-packs", "Resource Packs"),
+            &t!("instance-tab-worlds", "Worlds"),
+            &t!("instance-tab-shader-packs", "Shader Packs"),
+            &t!("instance-tab-schematics", "Schematics"),
+        ]);
 
         let download_source_model = gtk::StringList::new(
             &DownloadSource::ALL
@@ -877,6 +932,12 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetLogAlwaysScroll(value) => {
                 self.update_field(value, |c| &mut c.log_always_scroll, &sender);
+            }
+            SettingsInput::SetLogWrapIndent(value) => {
+                self.update_field(value, |c| &mut c.log_wrap_indent, &sender);
+            }
+            SettingsInput::SetInstanceDefaultTab(value) => {
+                self.update_field(value, |c| &mut c.instance_default_tab, &sender);
             }
             SettingsInput::SetProxyType(kind) => {
                 self.update_field(kind, |c| &mut c.proxy_type, &sender);

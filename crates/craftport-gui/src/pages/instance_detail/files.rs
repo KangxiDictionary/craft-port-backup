@@ -82,6 +82,42 @@ impl FilesKind {
     pub fn icon_name(self) -> &'static str {
         self.icon()
     }
+
+    fn empty_title(self) -> String {
+        match self {
+            Self::ResourcePacks => t!(
+                "instance-files-empty-resourcepacks-title",
+                "No resource packs yet"
+            ),
+            Self::ShaderPacks => t!(
+                "instance-files-empty-shaderpacks-title",
+                "No shader packs yet"
+            ),
+            Self::Worlds => t!("instance-files-empty-worlds-title", "No worlds yet"),
+            Self::Schematics => t!("instance-files-empty-schematics-title", "No schematics yet"),
+        }
+    }
+
+    fn empty_description(self) -> String {
+        match self {
+            Self::ResourcePacks => t!(
+                "instance-files-empty-resourcepacks-description",
+                "Downloaded resource packs appear here; you can also drop files into the resourcepacks folder."
+            ),
+            Self::ShaderPacks => t!(
+                "instance-files-empty-shaderpacks-description",
+                "Shader packs appear here. Install a shader loader such as Iris to use them."
+            ),
+            Self::Worlds => t!(
+                "instance-files-empty-worlds-description",
+                "Single-player worlds appear here after you create one in the game."
+            ),
+            Self::Schematics => t!(
+                "instance-files-empty-schematics-description",
+                "Schematic files appear here; save them from a mod such as Litematica."
+            ),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -106,10 +142,12 @@ impl FileEntry {
 pub struct FilesPage {
     instances: Arc<SharedState<InstanceManager>>,
     kind: FilesKind,
+    game_running: Arc<SharedState<bool>>,
     current: Option<String>,
     group: adw::PreferencesGroup,
     rows: Vec<adw::ActionRow>,
     entries: Vec<FileEntry>,
+    dir_exists: bool,
     state: LoadState,
     monitor: Option<gio::FileMonitor>,
     request_id: u64,
@@ -118,16 +156,27 @@ pub struct FilesPage {
 pub struct FilesInit {
     pub instances: Arc<SharedState<InstanceManager>>,
     pub kind: FilesKind,
+    pub game_running: Arc<SharedState<bool>>,
 }
 
 #[derive(Debug)]
 pub enum FilesInput {
     SetInstance(String),
     Reload,
-    Toggle { file_name: String, enabled: bool },
+    Toggle {
+        file_name: String,
+        enabled: bool,
+    },
+    /// Toggle after the user confirmed it while the game is running.
+    ConfirmToggle {
+        file_name: String,
+        enabled: bool,
+    },
     Reveal(String),
     RequestDelete(String),
+    RequestDeleteFolder,
     ConfirmDelete(PathBuf),
+    ConfirmDeleteFolder,
     Refresh,
 }
 
@@ -228,17 +277,26 @@ impl FilesPage {
 
         let reveal = gtk::Button::builder()
             .icon_name("folder-symbolic")
-            .tooltip_text(t!("instance-files-reveal", "Show in Files"))
+            .tooltip_text(if entry.is_dir {
+                t!("instance-files-open-folder", "Open Folder")
+            } else {
+                t!("instance-files-reveal", "Show in Files")
+            })
             .css_classes(["flat"])
             .valign(gtk::Align::Center)
             .build();
         reveal.connect_clicked({
             let sender = sender.clone();
             let path = entry.path.clone();
+            let is_dir = entry.is_dir;
             move |_| {
-                sender.input(FilesInput::Reveal(
-                    path.parent().unwrap_or(&path).display().to_string(),
-                ));
+                let target = if is_dir {
+                    path.clone()
+                } else {
+                    path.parent().unwrap_or(&path).to_path_buf()
+                };
+
+                sender.input(FilesInput::Reveal(target.display().to_string()));
             }
         });
         row.add_suffix(&reveal);
@@ -257,6 +315,35 @@ impl FilesPage {
         row.add_suffix(&delete);
 
         row
+    }
+
+    fn can_delete_folder(&self) -> bool {
+        matches!(self.state, LoadState::Ready) && self.entries.is_empty() && self.dir_exists
+    }
+
+    fn toggle_file(&mut self, file_name: &str, enabled: bool, sender: &ComponentSender<Self>) {
+        let Some(dir) = self.directory() else {
+            return;
+        };
+
+        let target = if enabled {
+            file_name
+                .strip_suffix(DISABLED_SUFFIX)
+                .map(str::to_string)
+                .unwrap_or_else(|| file_name.to_string())
+        } else {
+            format!("{file_name}{DISABLED_SUFFIX}")
+        };
+
+        if let Err(err) = fs::rename(dir.join(file_name), dir.join(&target)) {
+            let _ = sender.output(FilesOutput::ShowToast(t!(
+                "instance-files-error-rename",
+                "Failed to rename the file: {err}",
+                err = err
+            )));
+        }
+
+        self.reload(sender);
     }
 
     fn subtitle(&self, entry: &FileEntry) -> String {
@@ -328,12 +415,20 @@ impl Component for FilesPage {
                     #[watch]
                     set_icon_name: Some(model.kind.icon()),
                     #[watch]
-                    set_title: &t!("instance-files-empty-title", "Nothing here yet"),
+                    set_title: &model.kind.empty_title(),
                     #[watch]
-                    set_description: Some(&t!(
-                        "instance-files-empty-description",
-                        "Files created by the game or its mods will show up here automatically."
-                    )),
+                    set_description: Some(&model.kind.empty_description()),
+
+                    #[wrap(Some)]
+                    set_child = &gtk::Button {
+                        add_css_class: "destructive-action",
+                        set_halign: gtk::Align::Center,
+                        #[watch]
+                        set_visible: model.can_delete_folder(),
+                        #[watch]
+                        set_label: &t!("instance-files-delete-folder", "Delete Empty Folder"),
+                        connect_clicked => FilesInput::RequestDeleteFolder,
+                    },
                 },
 
                 add_named[Some("list")] = &adw::PreferencesPage {
@@ -367,10 +462,12 @@ impl Component for FilesPage {
         let model = FilesPage {
             instances: init.instances,
             kind: init.kind,
+            game_running: init.game_running,
             current: None,
             group,
             rows: Vec::new(),
             entries: Vec::new(),
+            dir_exists: false,
             state: LoadState::Idle,
             monitor: None,
             request_id: 0,
@@ -394,26 +491,38 @@ impl Component for FilesPage {
                 self.reload(&sender);
             }
             FilesInput::Toggle { file_name, enabled } => {
-                let Some(dir) = self.directory() else {
-                    return;
-                };
-                let target = if enabled {
-                    file_name
-                        .strip_suffix(DISABLED_SUFFIX)
-                        .map(str::to_string)
-                        .unwrap_or_else(|| file_name.clone())
-                } else {
-                    format!("{file_name}{DISABLED_SUFFIX}")
-                };
+                if *self.game_running.read() {
+                    let heading = t!("instance-files-running-title", "The game is running");
+                    let body = t!(
+                        "instance-files-running-body",
+                        "Changing files while Minecraft is running can crash the game. Continue anyway?"
+                    );
+                    let cancel = t!("instance-files-running-cancel", "Cancel");
+                    let confirm = t!("instance-files-running-confirm", "Continue");
+                    let dialog = relm4::adw::AlertDialog::new(Some(&heading), Some(&body));
+                    dialog.add_responses(&[("cancel", &cancel), ("change", &confirm)]);
+                    dialog.set_close_response("cancel");
+                    dialog.set_default_response(Some("cancel"));
 
-                if let Err(err) = fs::rename(dir.join(&file_name), dir.join(&target)) {
-                    let _ = sender.output(FilesOutput::ShowToast(t!(
-                        "instance-files-error-rename",
-                        "Failed to rename the file: {err}",
-                        err = err
-                    )));
+                    let sender = sender.clone();
+                    dialog.choose(
+                        None::<&gtk::Widget>,
+                        None::<&gio::Cancellable>,
+                        move |response| {
+                            if response == "change" {
+                                sender.input(FilesInput::ConfirmToggle {
+                                    file_name: file_name.clone(),
+                                    enabled,
+                                });
+                            }
+                        },
+                    );
+                } else {
+                    self.toggle_file(&file_name, enabled, &sender);
                 }
-                self.reload(&sender);
+            }
+            FilesInput::ConfirmToggle { file_name, enabled } => {
+                self.toggle_file(&file_name, enabled, &sender);
             }
             FilesInput::Reveal(path) => {
                 if let Err(err) = crate::open::open_directory(&PathBuf::from(path)) {
@@ -431,10 +540,24 @@ impl Component for FilesPage {
                     "Delete “{name}”?",
                     name = file_name
                 );
-                let body = t!(
-                    "instance-files-delete-body",
-                    "This permanently deletes the file from the instance."
-                );
+                let body = if *self.game_running.read() {
+                    format!(
+                        "{}\n\n{}",
+                        t!(
+                            "instance-files-delete-body",
+                            "This permanently deletes the file from the instance."
+                        ),
+                        t!(
+                            "instance-files-delete-running-warning",
+                            "Minecraft is running; deleting files now may crash it."
+                        )
+                    )
+                } else {
+                    t!(
+                        "instance-files-delete-body",
+                        "This permanently deletes the file from the instance."
+                    )
+                };
                 let cancel = t!("instance-files-delete-cancel", "Cancel");
                 let confirm = t!("instance-files-delete-confirm", "Delete");
 
@@ -471,6 +594,56 @@ impl Component for FilesPage {
                 }
                 self.reload(&sender);
             }
+            FilesInput::RequestDeleteFolder => {
+                let Some(dir) = self.directory() else {
+                    return;
+                };
+
+                if !dir.is_dir() {
+                    return;
+                }
+
+                let heading = t!("instance-files-delete-folder-title", "Delete this folder?");
+                let body = t!(
+                    "instance-files-delete-folder-body",
+                    "The “{name}” folder is empty. Deleting it hides this tab from the instance menu.",
+                    name = self.kind.title()
+                );
+                let cancel = t!("instance-files-delete-cancel", "Cancel");
+                let confirm = t!("instance-files-delete-folder-confirm", "Delete Folder");
+
+                let dialog = relm4::adw::AlertDialog::new(Some(&heading), Some(&body));
+                dialog.add_responses(&[("cancel", &cancel), ("delete", &confirm)]);
+                dialog.set_close_response("cancel");
+                dialog.set_default_response(Some("cancel"));
+
+                let sender = sender.clone();
+                dialog.choose(
+                    None::<&gtk::Widget>,
+                    None::<&gio::Cancellable>,
+                    move |response| {
+                        if response == "delete" {
+                            sender.input(FilesInput::ConfirmDeleteFolder);
+                        }
+                    },
+                );
+            }
+            FilesInput::ConfirmDeleteFolder => {
+                let Some(dir) = self.directory() else {
+                    return;
+                };
+
+                if let Err(err) = fs::remove_dir(&dir) {
+                    error!("Failed to delete folder {}: {err}", dir.display());
+                    let _ = sender.output(FilesOutput::ShowToast(t!(
+                        "instance-files-error-delete-folder",
+                        "Failed to delete the folder: {err}",
+                        err = err
+                    )));
+                }
+
+                self.reload(&sender);
+            }
             FilesInput::Refresh => {
                 self.rebuild(&sender);
             }
@@ -492,12 +665,14 @@ impl Component for FilesPage {
                 match result {
                     Ok(entries) => {
                         self.entries = entries;
+                        self.dir_exists = self.directory().is_some_and(|dir| dir.is_dir());
                         self.state = LoadState::Ready;
                         self.rebuild(&sender);
                     }
                     Err(err) => {
                         warn!("Failed to list instance files: {err}");
                         self.entries.clear();
+                        self.dir_exists = false;
                         self.state = LoadState::Error(err);
                         self.rebuild(&sender);
                     }

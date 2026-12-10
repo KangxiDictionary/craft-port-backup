@@ -30,6 +30,8 @@ pub struct LogsPage {
     tags: LogTags,
     /// Whether level colours are currently applied.
     colorize: bool,
+    /// Whether wrapped lines are indented after the timestamp.
+    wrap_indent: bool,
     /// Whether the view always follows the newest line.
     always_scroll: bool,
     /// Temporarily paused with Pause/Break while `always_scroll` is on.
@@ -170,12 +172,14 @@ impl LogsPage {
         self.buffer.set_text("");
         append_text(&self.buffer, &self.tags, &log.text, self.colorize);
         cap_lines(&self.buffer, MAX_LINES);
+        self.apply_wrap_indent();
         self.offset = log.offset;
     }
 
     fn apply_incremental(&mut self, log: &LoadedLog) {
         append_text(&self.buffer, &self.tags, &log.text, self.colorize);
         cap_lines(&self.buffer, MAX_LINES);
+        self.apply_wrap_indent();
         self.offset = log.offset;
     }
 
@@ -185,6 +189,25 @@ impl LogsPage {
         glib::idle_add_local_once(move || {
             adjustment.set_value(adjustment.upper() - adjustment.page_size());
         });
+    }
+
+    /// Apply or remove the hanging indent used for wrapped log lines.
+    fn apply_wrap_indent(&self) {
+        let buffer = &self.buffer;
+        let start = buffer.start_iter();
+        let end = buffer.end_iter();
+
+        if !self.wrap_indent {
+            buffer.remove_tag(&self.tags.wrap_indent, &start, &end);
+            return;
+        }
+
+        let layout = self.text_view.create_pango_layout(Some("00:00:00 "));
+        let width = layout.pixel_size().0.max(0);
+
+        self.tags.wrap_indent.set_left_margin(width);
+        self.tags.wrap_indent.set_indent(-width);
+        buffer.apply_tag(&self.tags.wrap_indent, &start, &end);
     }
 
     fn at_bottom(&self) -> bool {
@@ -210,6 +233,7 @@ struct LogTags {
     error: gtk::TextTag,
     fatal: gtk::TextTag,
     stack: gtk::TextTag,
+    wrap_indent: gtk::TextTag,
 }
 
 impl LogTags {
@@ -231,6 +255,7 @@ impl LogTags {
         fatal.set_weight(700);
         let stack = tag(buffer);
         stack.set_style(gtk::pango::Style::Italic);
+        let wrap_indent = tag(buffer);
 
         let tags = Self {
             timestamp,
@@ -240,6 +265,7 @@ impl LogTags {
             error,
             fatal,
             stack,
+            wrap_indent,
         };
         tags.apply_palette(adw::StyleManager::default().is_dark());
         tags
@@ -512,6 +538,7 @@ impl Component for LogsPage {
 
         let colorize = init.config.read().log_colorize;
         let always_scroll = init.config.read().log_always_scroll;
+        let wrap_indent = init.config.read().log_wrap_indent;
         text_view.set_wrap_mode(wrap_mode(init.config.read().log_word_wrap));
 
         init.config
@@ -569,6 +596,7 @@ impl Component for LogsPage {
             scrolled,
             tags,
             colorize,
+            wrap_indent,
             always_scroll,
             paused: false,
             monitor: None,
@@ -581,6 +609,8 @@ impl Component for LogsPage {
         let scrolled = &model.scrolled;
         let text_view = &model.text_view;
         let widgets = view_output!();
+
+        model.apply_wrap_indent();
 
         ComponentParts { model, widgets }
     }
@@ -602,16 +632,19 @@ impl Component for LogsPage {
                 self.queue_reload(&sender);
             }
             LogsInput::SettingsChanged => {
-                let (wrap, colorize, always_scroll) = {
+                let (wrap, colorize, always_scroll, wrap_indent) = {
                     let config = self.config.read();
                     (
                         config.log_word_wrap,
                         config.log_colorize,
                         config.log_always_scroll,
+                        config.log_wrap_indent,
                     )
                 };
 
                 self.text_view.set_wrap_mode(wrap_mode(wrap));
+                self.wrap_indent = wrap_indent;
+                self.apply_wrap_indent();
 
                 let always_scroll_changed = always_scroll != self.always_scroll;
                 self.always_scroll = always_scroll;

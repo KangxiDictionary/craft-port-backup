@@ -64,6 +64,47 @@ impl ProxyType {
     }
 }
 
+/// Tab opened first when an instance's settings are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum InstanceDefaultTab {
+    #[default]
+    Mods,
+    Settings,
+    Logs,
+    ResourcePacks,
+    Worlds,
+    ShaderPacks,
+    Schematics,
+}
+
+impl InstanceDefaultTab {
+    pub fn to_index(self) -> u32 {
+        match self {
+            Self::Settings => 0,
+            Self::Logs => 1,
+            Self::Mods => 2,
+            Self::ResourcePacks => 3,
+            Self::Worlds => 4,
+            Self::ShaderPacks => 5,
+            Self::Schematics => 6,
+        }
+    }
+
+    pub fn from_index(index: u32) -> Self {
+        match index {
+            0 => Self::Settings,
+            1 => Self::Logs,
+            2 => Self::Mods,
+            3 => Self::ResourcePacks,
+            4 => Self::Worlds,
+            5 => Self::ShaderPacks,
+            6 => Self::Schematics,
+            _ => Self::Mods,
+        }
+    }
+}
+
 /// Global launcher configuration stored in `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,6 +174,12 @@ pub struct LauncherConfig {
     /// Always follow the newest log line (Pause/Break pauses it temporarily).
     #[serde(default = "default_true")]
     pub log_always_scroll: bool,
+    /// Tab shown first when opening an instance's settings.
+    #[serde(default)]
+    pub instance_default_tab: InstanceDefaultTab,
+    /// Indent wrapped log lines by the timestamp width.
+    #[serde(default = "default_true")]
+    pub log_wrap_indent: bool,
 }
 
 fn default_true() -> bool {
@@ -172,6 +219,8 @@ impl Default for LauncherConfig {
             log_word_wrap: false,
             log_colorize: true,
             log_always_scroll: true,
+            instance_default_tab: InstanceDefaultTab::Mods,
+            log_wrap_indent: true,
         }
     }
 }
@@ -288,6 +337,8 @@ impl LauncherConfig {
             log_word_wrap: false,
             log_colorize: true,
             log_always_scroll: true,
+            instance_default_tab: InstanceDefaultTab::Mods,
+            log_wrap_indent: true,
         }
     }
 
@@ -474,6 +525,8 @@ mod tests {
                     log_word_wrap: enable_offline,
                     log_colorize: !enable_offline,
                     log_always_scroll: enable_offline,
+                    instance_default_tab: InstanceDefaultTab::Mods,
+                    log_wrap_indent: true,
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");

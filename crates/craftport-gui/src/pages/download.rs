@@ -83,9 +83,23 @@ pub struct DownloadPage {
     resource_pack_page: Controller<BrowserPage>,
     shader_page: Controller<BrowserPage>,
     java_page: Controller<JavaPage>,
+    switcher_bar: adw::ViewSwitcherBar,
+    selected_pages: Vec<ProjectType>,
 }
 
 impl DownloadPage {
+    fn update_switcher(&self) {
+        let project_type = match self.current_page {
+            NavPage::Mod => Some(ProjectType::Mod),
+            NavPage::Modpack => Some(ProjectType::Modpack),
+            NavPage::ResourcePack => Some(ProjectType::ResourcePack),
+            NavPage::Shader => Some(ProjectType::Shader),
+            NavPage::Game | NavPage::Java => None,
+        };
+        let hide = project_type.is_some_and(|kind| self.selected_pages.contains(&kind));
+        self.switcher_bar.set_reveal(!hide);
+    }
+
     fn activate_current_page(&self) {
         match self.current_page {
             NavPage::Game => self.game_page.emit(GameInput::EnsureLoaded),
@@ -134,6 +148,8 @@ pub enum DownloadInput {
     },
     OpenJava,
     Activate,
+    /// A browser's selection changed; hide the bottom bar while it is active.
+    SelectionChanged(ProjectType, bool),
 }
 
 #[derive(Debug)]
@@ -222,7 +238,7 @@ impl SimpleComponent for DownloadPage {
                     icon_cache: Arc::clone(&init.icon_cache),
                     installed_events: init.installed_events.clone(),
                 })
-                .forward(sender.input_sender(), |msg| match msg {
+                .forward(sender.input_sender(), move |msg| match msg {
                     BrowserOutput::Install { items, instance } => {
                         DownloadInput::InstallResources { items, instance }
                     }
@@ -230,6 +246,9 @@ impl SimpleComponent for DownloadPage {
                         DownloadInput::OpenDetails { item, instance }
                     }
                     BrowserOutput::ShowToast(message) => DownloadInput::ShowToast(message),
+                    BrowserOutput::SelectionChanged(selected) => {
+                        DownloadInput::SelectionChanged(project_type, selected)
+                    }
                 })
         };
 
@@ -258,14 +277,15 @@ impl SimpleComponent for DownloadPage {
             resource_pack_page,
             shader_page,
             java_page,
+            switcher_bar: adw::ViewSwitcherBar::new(),
+            selected_pages: Vec::new(),
         };
 
         let stack = &model.stack;
 
-        let switcher_bar = adw::ViewSwitcherBar::new();
-        switcher_bar.set_stack(Some(stack));
-        switcher_bar.set_reveal(true);
-        root.add_bottom_bar(&switcher_bar);
+        model.switcher_bar.set_stack(Some(stack));
+        model.switcher_bar.set_reveal(true);
+        root.add_bottom_bar(&model.switcher_bar);
 
         let widgets = view_output!();
 
@@ -339,6 +359,16 @@ impl SimpleComponent for DownloadPage {
             DownloadInput::Navigate(nav) => {
                 self.current_page = nav;
                 self.activate_current_page();
+                self.update_switcher();
+            }
+            DownloadInput::SelectionChanged(project_type, selected) => {
+                self.selected_pages.retain(|kind| *kind != project_type);
+
+                if selected {
+                    self.selected_pages.push(project_type);
+                }
+
+                self.update_switcher();
             }
             DownloadInput::Activate => {
                 self.activate_current_page();

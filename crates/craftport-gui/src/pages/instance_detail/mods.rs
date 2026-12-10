@@ -506,6 +506,14 @@ pub struct ModsInit {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub instances: Arc<SharedState<InstanceManager>>,
     pub icon_cache: Arc<IconCache>,
+    pub game_running: Arc<SharedState<bool>>,
+}
+
+/// Mod operation waiting for the "game is running" confirmation.
+#[derive(Debug, Clone)]
+pub enum PendingModAction {
+    Toggle { file_name: String, enabled: bool },
+    BatchToggle { names: Vec<String>, enabled: bool },
 }
 
 #[derive(Debug)]
@@ -546,6 +554,10 @@ pub enum ModsInput {
     /// Local `.jar` / `.jar.disabled` import (file dialog or drag-and-drop).
     OpenImportDialog,
     ImportFiles(Vec<PathBuf>),
+    /// Run a toggle after the user confirmed it while the game is running.
+    PerformAction(PendingModAction),
+    /// Activate a row: open the mod's project page.
+    ActivateMod(u32),
 }
 
 #[derive(Debug)]
@@ -555,6 +567,16 @@ pub enum ModsOutput {
     OpenDownload,
     /// Check the current instance's mods for updates.
     OpenUpdates,
+    /// Multi-select mode was enabled or disabled.
+    SelectionModeChanged(bool),
+    /// Open the project page of an installed mod.
+    OpenProject {
+        host: craftport_minecraft::ProjectHost,
+        project_id: String,
+        title: String,
+        icon_url: Option<String>,
+        instance: Option<String>,
+    },
 }
 
 #[derive(Debug)]
@@ -605,6 +627,7 @@ pub struct ModsPage {
     /// Icons embedded in jars, decoded once per scan.
     textures: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
     icon_cache: Arc<IconCache>,
+    game_running: Arc<SharedState<bool>>,
     row_titles: RowTitleRegistry,
     scroll_anchor: Rc<Cell<f64>>,
     /// Current sort order of the list.
@@ -990,11 +1013,49 @@ impl ModsPage {
         });
     }
 
+    fn confirm_running(&self, action: PendingModAction, sender: &ComponentSender<Self>) {
+        let heading = t!("instance-mods-running-title", "The game is running");
+        let body = t!(
+            "instance-mods-running-body",
+            "Changing mods while Minecraft is running can crash the game. Continue anyway?"
+        );
+        let cancel = t!("instance-mods-running-cancel", "Cancel");
+        let confirm = t!("instance-mods-running-confirm", "Continue");
+
+        let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
+        dialog.add_responses(&[("cancel", &cancel), ("change", &confirm)]);
+        dialog.set_close_response("cancel");
+        dialog.set_default_response(Some("cancel"));
+
+        let sender = sender.clone();
+        dialog.choose(
+            None::<&gtk::Widget>,
+            None::<&gtk::gio::Cancellable>,
+            move |response| {
+                if response == "change" {
+                    sender.input(ModsInput::PerformAction(action.clone()));
+                }
+            },
+        );
+    }
+
+    fn perform_action(&mut self, action: PendingModAction, sender: &ComponentSender<Self>) {
+        match action {
+            PendingModAction::Toggle { file_name, enabled } => {
+                self.spawn_toggle_mod(sender, file_name, enabled);
+            }
+            PendingModAction::BatchToggle { names, enabled } => {
+                self.spawn_batch_toggle(sender, names, enabled);
+            }
+        }
+    }
+
     fn present_delete_dialog(
         &self,
         names: Vec<String>,
         sender: &ComponentSender<Self>,
         root: &gtk::Stack,
+        warn_running: bool,
     ) {
         let body = if names.len() == 1 {
             t!(
@@ -1008,6 +1069,18 @@ impl ModsPage {
                 "Are you sure you want to delete {count} selected mods?",
                 count = names.len()
             )
+        };
+
+        let body = if warn_running {
+            format!(
+                "{body}\n\n{}",
+                t!(
+                    "instance-mods-delete-running-warning",
+                    "Minecraft is running; deleting files now may crash it."
+                )
+            )
+        } else {
+            body
         };
 
         let dialog = adw::AlertDialog::builder()
@@ -1586,6 +1659,11 @@ impl Component for ModsPage {
         let mut mod_list: TypedListView<ModRowItem, gtk::NoSelection> = TypedListView::new();
         mod_list.view.add_css_class("navigation-sidebar");
         mod_list.view.add_css_class("mod-list");
+        mod_list.view.set_single_click_activate(true);
+        mod_list.view.connect_activate({
+            let sender = sender.clone();
+            move |_, position| sender.input(ModsInput::ActivateMod(position))
+        });
 
         mod_list.add_filter({
             let state = Rc::clone(&filter_state);
@@ -1703,6 +1781,7 @@ impl Component for ModsPage {
             jar_names: Rc::new(RefCell::new(HashMap::new())),
             textures: Rc::new(RefCell::new(HashMap::new())),
             icon_cache: init.icon_cache,
+            game_running: init.game_running,
             row_titles: Rc::new(RefCell::new(HashMap::new())),
             scroll_anchor: Rc::new(Cell::new(0.0)),
             sort: ModSort::default(),
@@ -1802,6 +1881,7 @@ impl Component for ModsPage {
             }
 
             ModsInput::SelectionModeChanged(active) => {
+                let _ = sender.output(ModsOutput::SelectionModeChanged(active));
                 if !active {
                     let had_selection = !self.selected.borrow().is_empty();
                     self.selected.borrow_mut().clear();
@@ -1841,7 +1921,13 @@ impl Component for ModsPage {
 
             ModsInput::SetModEnabled { file_name, enabled } => {
                 if !self.is_busy() {
-                    self.spawn_toggle_mod(&sender, file_name, enabled);
+                    let action = PendingModAction::Toggle { file_name, enabled };
+
+                    if *self.game_running.read() {
+                        self.confirm_running(action, &sender);
+                    } else {
+                        self.perform_action(action, &sender);
+                    }
                 }
             }
 
@@ -1849,22 +1935,33 @@ impl Component for ModsPage {
                 if !self.is_busy() {
                     let names: Vec<String> = self.selected.borrow().iter().cloned().collect();
                     if !names.is_empty() {
-                        self.spawn_batch_toggle(&sender, names, enabled);
+                        let action = PendingModAction::BatchToggle { names, enabled };
+
+                        if *self.game_running.read() {
+                            self.confirm_running(action, &sender);
+                        } else {
+                            self.perform_action(action, &sender);
+                        }
                     }
+                }
+            }
+            ModsInput::PerformAction(action) => {
+                if !self.is_busy() {
+                    self.perform_action(action, &sender);
                 }
             }
             ModsInput::DeleteSelected => {
                 if !self.is_busy() {
                     let names: Vec<String> = self.selected.borrow().iter().cloned().collect();
                     if !names.is_empty() {
-                        self.present_delete_dialog(names, &sender, root);
+                        self.present_delete_dialog(names, &sender, root, *self.game_running.read());
                     }
                 }
             }
 
             ModsInput::RequestDelete(names) => {
                 if !names.is_empty() && !self.is_busy() {
-                    self.present_delete_dialog(names, &sender, root);
+                    self.present_delete_dialog(names, &sender, root, *self.game_running.read());
                 }
             }
 
@@ -1877,6 +1974,43 @@ impl Component for ModsPage {
             ModsInput::OpenImportDialog => {
                 if !self.is_vanilla() && !self.is_busy() {
                     self.open_import_dialog(&sender);
+                }
+            }
+
+            ModsInput::ActivateMod(position) => {
+                let Some(item) = self.mod_list.get(position) else {
+                    return;
+                };
+                let entry = item.borrow().entry.clone();
+                let document = {
+                    let metadata = self.metadata.borrow();
+                    metadata
+                        .get(&entry.file_name)
+                        .or_else(|| {
+                            base_file_name(&entry.file_name)
+                                .ne(&entry.file_name)
+                                .then(|| metadata.get(base_file_name(&entry.file_name)))
+                                .flatten()
+                        })
+                        .cloned()
+                };
+
+                match document {
+                    Some(document) => {
+                        let _ = sender.output(ModsOutput::OpenProject {
+                            host: document.provider,
+                            project_id: document.project_id,
+                            title: document.name,
+                            icon_url: document.icon_url,
+                            instance: self.current.clone(),
+                        });
+                    }
+                    None => {
+                        let _ = sender.output(ModsOutput::ShowToast(t!(
+                            "instance-mods-no-source",
+                            "This mod has no source information"
+                        )));
+                    }
                 }
             }
 

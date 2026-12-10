@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::icons::PageIcon;
+use crate::install::UndoRegistry;
 use std::sync::Arc;
 
 use craftport_core::{
@@ -37,6 +38,8 @@ fn format_duration(secs: u64) -> String {
 pub struct TaskRow {
     snap: TaskSnapshot, // "snap" stands for snapshot — not that terrible package manager.
     stages: Vec<Controller<StageRow>>,
+    /// Whether this task has an undo journal available.
+    undoable: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -44,6 +47,8 @@ pub enum TaskRowInput {
     Update(TaskSnapshot),
     Primary,
     CopyError,
+    SetUndoable(bool),
+    Undo,
     Refresh,
 }
 
@@ -52,6 +57,7 @@ pub enum TaskRowOutput {
     Cancel,
     Retry,
     Dismiss,
+    Undo,
 }
 
 impl TaskRow {
@@ -179,6 +185,18 @@ impl FactoryComponent for TaskRow {
                 add_css_class: "flat",
                 add_css_class: "circular",
                 #[watch]
+                set_visible: self.undoable && matches!(self.snap.state, TaskState::Succeeded | TaskState::Failed(_)),
+                #[watch]
+                set_tooltip_text: Some(&t!("tasks-action-undo", "Undo")),
+                set_icon_name: "edit-undo-symbolic",
+                connect_clicked => TaskRowInput::Undo,
+            },
+
+            add_suffix = &gtk::Button {
+                set_valign: gtk::Align::Center,
+                add_css_class: "flat",
+                add_css_class: "circular",
+                #[watch]
                 set_icon_name: self.primary_icon(),
                 #[watch]
                 set_tooltip_text: Some(&self.primary_tooltip()),
@@ -253,7 +271,11 @@ impl FactoryComponent for TaskRow {
             .map(|st| StageRow::builder().launch(st.clone()).detach())
             .collect();
 
-        Self { snap, stages }
+        Self {
+            snap,
+            stages,
+            undoable: false,
+        }
     }
 
     fn update(&mut self, msg: Self::Input, sender: FactorySender<Self>) {
@@ -279,6 +301,12 @@ impl FactoryComponent for TaskRow {
                     display.clipboard().set_text(err);
                 }
             }
+            TaskRowInput::SetUndoable(undoable) => {
+                self.undoable = undoable;
+            }
+            TaskRowInput::Undo => {
+                let _ = sender.output((self.snap.id, TaskRowOutput::Undo));
+            }
             TaskRowInput::Refresh => {}
         }
     }
@@ -288,6 +316,7 @@ impl FactoryComponent for TaskRow {
 pub struct TasksInit {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub tasks: Arc<TaskManager>,
+    pub undo: UndoRegistry,
 }
 
 #[derive(Debug, Clone)]
@@ -298,10 +327,14 @@ pub enum TasksInput {
 }
 
 #[derive(Debug, Clone)]
-pub enum TasksOutput {}
+pub enum TasksOutput {
+    /// Undo the task with this id.
+    Undo(TaskId),
+}
 
 pub struct TasksPage {
     tasks: Arc<TaskManager>,
+    undo: UndoRegistry,
     running: FactoryHashMap<TaskId, TaskRow>,
     finished: FactoryHashMap<TaskId, TaskRow>,
 }
@@ -402,6 +435,7 @@ impl Component for TasksPage {
 
         let model = Self {
             tasks: init.tasks,
+            undo: init.undo,
             running,
             finished,
         };
@@ -413,12 +447,15 @@ impl Component for TasksPage {
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>, _root: &Self::Root) {
+    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>, _root: &Self::Root) {
         match msg {
             TasksInput::Action(id, action) => match action {
                 TaskRowOutput::Cancel => self.tasks.cancel(id),
                 TaskRowOutput::Dismiss => self.tasks.remove(id),
                 TaskRowOutput::Retry => self.tasks.retry(id),
+                TaskRowOutput::Undo => {
+                    let _ = sender.output(TasksOutput::Undo(id));
+                }
             },
             TasksInput::ClearFinished => self.tasks.clear_finished(),
             TasksInput::Refresh => {
@@ -456,6 +493,9 @@ impl Component for TasksPage {
                     // Construct a TaskRow
                     target.insert(id, snap);
                 }
+
+                let undoable = self.undo.lock().contains_key(&id);
+                target.send(&id, TaskRowInput::SetUndoable(undoable));
             }
         }
     }
@@ -491,6 +531,7 @@ mod tests {
                 elapsed_secs,
             },
             stages: Vec::new(),
+            undoable: false,
         }
     }
 

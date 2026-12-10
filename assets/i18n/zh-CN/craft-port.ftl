@@ -339,6 +339,8 @@ download-java-subtitle-8 = Minecraft 1.16.5 及更早版本
 download-modpack-import-dialog-title = 导入整合包
 # Source: Modpack Files (*.mrpack, *.zip)
 download-modpack-import-filter = 整合包文件 (*.mrpack, *.zip)
+# Source: Modpacks
+download-nav-modpack = 整合包
 # Source: Game
 download-navigation-page-game = 游戏
 # Source: Java
@@ -543,6 +545,14 @@ installer-manual-subtitle-ready = { $name } · 已就绪
 installer-manual-subtitle-required = { $name } · 剩余 { $count } 个必需文件
 # Source: Manual Downloads
 installer-manual-title = 手动下载
+# Source: The instance does not have these folders yet: { $folders }. They will be created for the installation.
+installer-missing-folder-body = 目标实例还没有这些文件夹：{ $folders }。安装时会自动创建。
+# Source: Cancel
+installer-missing-folder-cancel = 取消
+# Source: Continue
+installer-missing-folder-confirm = 继续
+# Source: Create missing folders?
+installer-missing-folder-title = 创建缺失的文件夹？
 # Source: Modpack Files
 installer-modpack-files-label = 整合包文件
 # Source: Modpack Information
@@ -589,24 +599,66 @@ instance-files-delete-body = 这会从实例中永久删除该文件。
 instance-files-delete-cancel = 取消
 # Source: Delete
 instance-files-delete-confirm = 删除
+# Source: Delete Empty Folder
+instance-files-delete-folder = 删除空文件夹
+# Source: The “{ $name }” folder is empty. Deleting it hides this tab from the instance menu.
+instance-files-delete-folder-body = “{ $name }”文件夹是空的。删除后该标签页会从实例菜单中隐藏。
+# Source: Delete Folder
+instance-files-delete-folder-confirm = 删除文件夹
+# Source: Delete this folder?
+instance-files-delete-folder-title = 删除这个文件夹？
+# Source: Minecraft is running; deleting files now may crash it.
+instance-files-delete-running-warning = Minecraft 正在运行，此时删除文件可能导致游戏崩溃。
 # Source: Delete “{ $name }”?
 instance-files-delete-title = 删除“{ $name }”？
 # Source: Disabled
 instance-files-disabled = 已禁用
-# Source: Files created by the game or its mods will show up here automatically.
-instance-files-empty-description = 游戏或模组创建的文件会自动出现在这里。
-# Source: Nothing here yet
-instance-files-empty-title = 这里还是空的
+# Source: Downloaded resource packs appear here; you can also drop files into the resourcepacks folder.
+instance-files-empty-resourcepacks-description = 下载的资源包会出现在这里，也可以直接把文件放进 resourcepacks 文件夹。
+# Source: No resource packs yet
+instance-files-empty-resourcepacks-title = 还没有资源包
+# Source: Schematic files appear here; save them from a mod such as Litematica.
+instance-files-empty-schematics-description = 投影文件会出现在这里，可以在 Litematica 等模组中保存投影。
+# Source: No schematics yet
+instance-files-empty-schematics-title = 还没有投影
+# Source: Shader packs appear here. Install a shader loader such as Iris to use them.
+instance-files-empty-shaderpacks-description = 光影包会出现在这里。需要安装 Iris 等光影加载器才能使用。
+# Source: No shader packs yet
+instance-files-empty-shaderpacks-title = 还没有光影包
+# Source: Single-player worlds appear here after you create one in the game.
+instance-files-empty-worlds-description = 在游戏中创建单人世界后，存档会出现在这里。
+# Source: No worlds yet
+instance-files-empty-worlds-title = 还没有世界
 # Source: Enabled
 instance-files-enabled = 已启用
 # Source: Failed to delete the file: { $err }
 instance-files-error-delete = 删除文件失败：{ $err }
+# Source: Failed to delete the folder: { $err }
+instance-files-error-delete-folder = 删除文件夹失败：{ $err }
 # Source: Failed to rename the file: { $err }
 instance-files-error-rename = 重命名文件失败：{ $err }
+# Source: Open Folder
+instance-files-open-folder = 打开文件夹
 # Source: Show in Files
 instance-files-reveal = 在文件管理器中显示
+# Source: Changing files while Minecraft is running can crash the game. Continue anyway?
+instance-files-running-body = Minecraft 正在运行时修改文件可能导致游戏崩溃。仍要继续吗？
+# Source: Cancel
+instance-files-running-cancel = 取消
+# Source: Continue
+instance-files-running-confirm = 继续
+# Source: The game is running
+instance-files-running-title = 游戏正在运行
 # Source: Logs
 instance-folder-logs = 日志文件夹
+# Source: This instance is missing “{ $folder }”. Create it and open it?
+instance-folder-missing-body = 这个实例还没有“{ $folder }”。要创建并打开它吗？
+# Source: Cancel
+instance-folder-missing-cancel = 取消
+# Source: Create
+instance-folder-missing-create = 创建
+# Source: Folder not found
+instance-folder-missing-title = 文件夹不存在
 # Source: Mods
 instance-folder-mods = 模组文件夹
 # Source: Resource Packs
@@ -657,6 +709,8 @@ instance-mods-delete-dialog-cancel = 取消
 instance-mods-delete-dialog-confirm = 删除
 # Source: Delete Mods
 instance-mods-delete-dialog-heading = 删除模组
+# Source: Minecraft is running; deleting files now may crash it.
+instance-mods-delete-running-warning = Minecraft 正在运行，此时删除模组可能导致游戏崩溃。
 # Source: Download Mods
 instance-mods-download = 下载模组
 # Source: Import .jar files or drag and drop them here to install mods
@@ -685,10 +739,20 @@ instance-mods-loading = 正在加载模组...
 instance-mods-no-match-description = 请尝试调整搜索词或筛选条件
 # Source: No Matching Mods
 instance-mods-no-match-title = 未找到匹配的模组
+# Source: This mod has no source information
+instance-mods-no-source = 这个模组没有来源信息
 # Source: Filter and sort
 instance-mods-options-tooltip = 筛选与排序
 # Source: Refresh
 instance-mods-refresh = 刷新
+# Source: Changing mods while Minecraft is running can crash the game. Continue anyway?
+instance-mods-running-body = Minecraft 正在运行时修改模组可能导致游戏崩溃。仍要继续吗？
+# Source: Cancel
+instance-mods-running-cancel = 取消
+# Source: Continue
+instance-mods-running-confirm = 继续
+# Source: The game is running
+instance-mods-running-title = 游戏正在运行
 # Source: Search mods...
 instance-mods-search-placeholder = 搜索模组...
 # Source: Select mods
@@ -1065,6 +1129,12 @@ settings-graphics-system-native-libs-subtitle = 优先使用系统安装的 GLFW
 settings-graphics-system-native-libs-title = 使用系统原生库
 # Source: Graphics & Environment
 settings-graphics-title = 图形与环境
+# Source: Tab opened when entering an instance's settings
+settings-instances-default-tab-subtitle = 打开实例设置时默认进入的标签页
+# Source: Default Tab
+settings-instances-default-tab-title = 默认标签页
+# Source: Instances
+settings-instances-title = 实例
 # Source: Auto-detect (Recommended)
 settings-java-auto-detect = 自动检测（推荐）
 # Source: Automatically allocate maximum memory based on available RAM
@@ -1127,6 +1197,10 @@ settings-logs-color-subtitle = 为时间戳、警告、错误和堆栈着色
 settings-logs-color-title = 日志着色
 # Source: Logs
 settings-logs-title = 日志
+# Source: Align continuation lines after the timestamp
+settings-logs-wrap-indent-subtitle = 自动换行时，延续行按时间戳宽度缩进
+# Source: Indent Wrapped Lines
+settings-logs-wrap-indent-title = 换行缩进
 # Source: Wrap long lines instead of scrolling horizontally
 settings-logs-wrap-subtitle = 长行自动换行，而不是横向滚动
 # Source: Wrap Log Lines
@@ -1173,6 +1247,8 @@ tasks-action-copy-error = 复制错误
 tasks-action-remove = 移除
 # Source: Retry
 tasks-action-retry = 重试
+# Source: Undo
+tasks-action-undo = 撤销
 # Source: Clear Finished
 tasks-button-clear = 清除已完成
 # Source: Downloads and instance installations will appear here
@@ -1205,6 +1281,22 @@ tasks-subtitle-failed = 失败
 tasks-subtitle-stage = 阶段 { $current }/{ $total } · { $label }
 # Source: Starting...
 tasks-subtitle-starting = 正在开始...
+# Source: Undid the last install
+tasks-undo-done = 已撤销上一次安装
+# Source: Cannot restore { $name }: no download information was recorded
+tasks-undo-error-missing-file = 无法恢复 { $name }：没有记录下载信息
+# Source: Failed to remove { $name }: { $err }
+tasks-undo-error-remove = 删除 { $name } 失败：{ $err }
+# Source: Failed to restore metadata for { $name }: { $err }
+tasks-undo-error-save-metadata = 恢复 { $name } 的元数据失败：{ $err }
+# Source: Cannot restore { $name }: its source is unknown
+tasks-undo-error-unknown-source = 无法恢复 { $name }：来源未知
+# Source: Restoring files
+tasks-undo-stage = 恢复文件
+# Source: Undo last install
+tasks-undo-title = 撤销上一次安装
+# Source: Nothing to undo for this task
+tasks-undo-unavailable = 这个任务没有可撤销的内容
 # Source: Update { $count }
 updates-apply-button = 更新 { $count } 项
 # Source: Checking for updates...

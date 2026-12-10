@@ -40,6 +40,21 @@ pub enum FolderKind {
     Logs,
 }
 
+impl FolderKind {
+    fn label(self) -> String {
+        match self {
+            Self::Root => t!("instance-folder-root", "Instance Directory"),
+            Self::Saves => t!("instance-folder-saves", "Saves"),
+            Self::Screenshots => t!("instance-folder-screenshots", "Screenshots"),
+            Self::Mods => t!("instance-folder-mods", "Mods"),
+            Self::ResourcePacks => t!("instance-folder-resourcepacks", "Resource Packs"),
+            Self::ShaderPacks => t!("instance-folder-shaderpacks", "Shader Packs"),
+            Self::Schematics => t!("instance-folder-schematics", "Schematics"),
+            Self::Logs => t!("instance-folder-logs", "Logs"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NavPage {
     #[default]
@@ -62,6 +77,20 @@ impl NavPage {
             Self::ShaderPacks => "shaderpacks",
             Self::Worlds => "worlds",
             Self::Schematics => "schematics",
+        }
+    }
+
+    fn from_default(tab: craftport_core::config::InstanceDefaultTab) -> Self {
+        use craftport_core::config::InstanceDefaultTab;
+
+        match tab {
+            InstanceDefaultTab::Mods => Self::Mods,
+            InstanceDefaultTab::Settings => Self::Settings,
+            InstanceDefaultTab::Logs => Self::Logs,
+            InstanceDefaultTab::ResourcePacks => Self::ResourcePacks,
+            InstanceDefaultTab::Worlds => Self::Worlds,
+            InstanceDefaultTab::ShaderPacks => Self::ShaderPacks,
+            InstanceDefaultTab::Schematics => Self::Schematics,
         }
     }
 
@@ -99,14 +128,18 @@ pub struct InstanceDetail {
     current_page: NavPage,
     current: Option<String>,
     stack: adw::ViewStack,
+    config: Arc<SharedState<LauncherConfig>>,
     instances: Arc<SharedState<InstanceManager>>,
     settings: Controller<InstanceSettings>,
     mods: Controller<ModsPage>,
     logs: Controller<LogsPage>,
-    /// Pages whose tab only exists while the corresponding folder exists.
+    /// Pages whose tab is only shown while the corresponding folder exists.
     files: Vec<(FilesKind, Controller<FilesPage>)>,
     /// Watches the instance directory so new folders add their tab.
     tab_monitor: Option<gtk::gio::FileMonitor>,
+    switcher_bar: adw::ViewSwitcherBar,
+    /// Whether the mods page is in multi-select mode.
+    selection_active: bool,
 }
 
 impl InstanceDetail {
@@ -214,21 +247,48 @@ impl InstanceDetail {
     }
 
     /// Add or remove the optional tabs based on which folders exist.
-    /// Show a tab if it exists in the stack.
-    fn show_page(&self, page: NavPage) {
-        if self.stack.child_by_name(page.as_str()).is_some() {
-            self.stack.set_visible_child_name(page.as_str());
-        }
+    fn preferred_page(&self) -> NavPage {
+        NavPage::from_default(self.config.read().instance_default_tab)
+    }
+
+    fn page_visible(&self, page: NavPage) -> bool {
+        self.tab_widget(page)
+            .is_some_and(|(widget, _)| self.stack.page(&widget).is_visible())
+    }
+
+    /// Show a page, falling back to the configured default (or Mods) when its
+    /// folder is missing.
+    fn show_page(&mut self, page: NavPage) {
+        let page = if self.page_visible(page) {
+            page
+        } else {
+            let preferred = self.preferred_page();
+
+            if self.page_visible(preferred) {
+                preferred
+            } else {
+                NavPage::Mods
+            }
+        };
+
+        self.current_page = page;
+        self.stack.set_visible_child_name(page.as_str());
+    }
+
+    /// Hide the tab bar while a contextual selection action bar is shown.
+    fn update_bottom_bar(&self) {
+        let hide = self.selection_active && self.current_page == NavPage::Mods;
+        self.switcher_bar.set_reveal(!hide);
     }
 
     fn refresh_tabs(&mut self, _sender: &ComponentSender<Self>) {
-        let Some(id) = self.current.as_deref() else {
+        let Some(id) = self.current.clone() else {
             return;
         };
 
         let existing: Vec<FilesKind> = {
             let guard = self.instances.read();
-            let Some(instance) = guard.instance(id) else {
+            let Some(instance) = guard.instance(&id) else {
                 return;
             };
             self.files
@@ -240,26 +300,28 @@ impl InstanceDetail {
 
         for (kind, page) in &self.files {
             let exists = existing.contains(kind);
-            let added = self.stack.child_by_name(kind.as_str()).is_some();
+            let stack_page = self.stack.page(page.widget());
 
-            if exists && !added {
-                self.stack.add_titled_with_icon(
-                    page.widget(),
-                    Some(kind.as_str()),
-                    &kind.title_label(),
-                    kind.icon_name(),
-                );
-                page.emit(FilesInput::Reload);
-            } else if !exists && added {
-                self.stack.remove(page.widget());
+            if stack_page.is_visible() == exists {
+                continue;
+            }
 
-                if self.current_page == kind.as_str().parse().unwrap_or(NavPage::Mods) {
-                    self.current_page = NavPage::Mods;
-                }
+            stack_page.set_visible(exists);
+
+            if exists {
+                // Re-read the folder and (re)start its file monitor.
+                page.emit(FilesInput::SetInstance(id.clone()));
             }
         }
 
-        self.show_page(self.current_page);
+        if !self.page_visible(self.current_page) {
+            let preferred = self.preferred_page();
+            self.current_page = if self.page_visible(preferred) {
+                preferred
+            } else {
+                NavPage::Mods
+            };
+        }
     }
 }
 
@@ -268,6 +330,8 @@ pub enum InstanceDetailInput {
     ShowToast(String),
     SetCurrentInstance(String),
     OpenFolder(FolderKind),
+    /// Create the folder after the user confirmed it is missing.
+    ConfirmCreateFolder(FolderKind),
     Navigate(NavPage),
     ImportMods,
     /// A batch install finished and touched this instance's resources.
@@ -276,6 +340,16 @@ pub enum InstanceDetailInput {
     RefreshTabs,
     /// Reload the currently visible page.
     ReloadPage,
+    /// Multi-select mode of the mods page changed.
+    SelectionModeChanged(bool),
+    /// Open the project page of an installed mod.
+    OpenProject {
+        host: craftport_minecraft::ProjectHost,
+        project_id: String,
+        title: String,
+        icon_url: Option<String>,
+        instance: Option<String>,
+    },
     /// The header "Download Mods" action was activated.
     OpenDownload,
     /// The header "Check for Updates" action was activated.
@@ -290,12 +364,21 @@ pub enum InstanceDetailOutput {
     OpenDownload(String),
     /// Check this instance's resources for updates.
     CheckUpdates(String),
+    /// Open the project page of an installed mod.
+    OpenProject {
+        host: craftport_minecraft::ProjectHost,
+        project_id: String,
+        title: String,
+        icon_url: Option<String>,
+        instance: Option<String>,
+    },
 }
 
 pub struct InstanceDetailInit {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub instances: Arc<SharedState<InstanceManager>>,
     pub icon_cache: Arc<crate::icon_cache::IconCache>,
+    pub game_running: Arc<SharedState<bool>>,
 }
 
 #[relm4::component(pub)]
@@ -501,20 +584,37 @@ impl SimpleComponent for InstanceDetail {
 
         let mods = ModsPage::builder()
             .launch(ModsInit {
-                config: init.config,
+                config: Arc::clone(&init.config),
                 instances: Arc::clone(&init.instances),
                 icon_cache: Arc::clone(&init.icon_cache),
+                game_running: Arc::clone(&init.game_running),
             })
             .forward(sender.input_sender(), |msg| match msg {
                 ModsOutput::ShowToast(message) => InstanceDetailInput::ShowToast(message),
                 ModsOutput::OpenDownload => InstanceDetailInput::OpenDownload,
                 ModsOutput::OpenUpdates => InstanceDetailInput::CheckUpdates,
+                ModsOutput::SelectionModeChanged(active) => {
+                    InstanceDetailInput::SelectionModeChanged(active)
+                }
+                ModsOutput::OpenProject {
+                    host,
+                    project_id,
+                    title,
+                    icon_url,
+                    instance,
+                } => InstanceDetailInput::OpenProject {
+                    host,
+                    project_id,
+                    title,
+                    icon_url,
+                    instance,
+                },
             });
 
         let files: Vec<(FilesKind, Controller<FilesPage>)> = [
             FilesKind::ResourcePacks,
-            FilesKind::ShaderPacks,
             FilesKind::Worlds,
+            FilesKind::ShaderPacks,
             FilesKind::Schematics,
         ]
         .into_iter()
@@ -523,6 +623,7 @@ impl SimpleComponent for InstanceDetail {
                 .launch(FilesInit {
                     instances: Arc::clone(&init.instances),
                     kind,
+                    game_running: Arc::clone(&init.game_running),
                 })
                 .forward(sender.input_sender(), |msg| match msg {
                     FilesOutput::ShowToast(message) => InstanceDetailInput::ShowToast(message),
@@ -535,28 +636,45 @@ impl SimpleComponent for InstanceDetail {
             current_page: NavPage::Settings,
             current: None,
             stack: adw::ViewStack::new(),
+            config: init.config,
             instances: init.instances,
             settings,
             mods,
             logs,
             files,
             tab_monitor: None,
+            switcher_bar: adw::ViewSwitcherBar::new(),
+            selection_active: false,
         };
 
         let stack = &model.stack;
 
         // The tabs live in a bottom bar at every width; the header only shows
         // the instance name.
-        let switcher_bar = adw::ViewSwitcherBar::new();
-        switcher_bar.set_stack(Some(stack));
-        switcher_bar.set_reveal(true);
-        root.add_bottom_bar(&switcher_bar);
+        model.switcher_bar.set_stack(Some(stack));
+        model.switcher_bar.set_reveal(true);
+        root.add_bottom_bar(&model.switcher_bar);
 
         let widgets = view_output!();
 
-        model.add_tab(NavPage::Mods);
-        model.add_tab(NavPage::Logs);
-        model.add_tab(NavPage::Settings);
+        // Fixed order: settings, logs, mods, resource packs, worlds, shaders,
+        // schematics. Optional tabs are hidden instead of removed so the
+        // bottom switcher keeps a stable order.
+        for page in [
+            NavPage::Settings,
+            NavPage::Logs,
+            NavPage::Mods,
+            NavPage::ResourcePacks,
+            NavPage::Worlds,
+            NavPage::ShaderPacks,
+            NavPage::Schematics,
+        ] {
+            model.add_tab(page);
+        }
+
+        for (_, page) in &model.files {
+            model.stack.page(page.widget()).set_visible(false);
+        }
 
         model.stack.connect_visible_child_name_notify({
             let sender = sender.clone();
@@ -579,7 +697,7 @@ impl SimpleComponent for InstanceDetail {
             }
             InstanceDetailInput::SetCurrentInstance(id) => {
                 self.current = Some(id.clone());
-                self.current_page = NavPage::default();
+                self.current_page = self.preferred_page();
                 self.settings
                     .emit(InstanceSettingsInput::SetCurrentInstance(id.clone()));
                 self.mods.emit(ModsInput::SetCurrentInstance(id.clone()));
@@ -595,6 +713,56 @@ impl SimpleComponent for InstanceDetail {
                 self.show_page(self.current_page);
             }
             InstanceDetailInput::OpenFolder(kind) => {
+                let Some(id) = self.current.as_deref() else {
+                    return;
+                };
+                let instances = self.instances.read();
+                let Some(instance) = instances.instance(id) else {
+                    return;
+                };
+
+                let target_dir = match kind {
+                    FolderKind::Root => instance.game_dir().to_path_buf(),
+                    FolderKind::Saves => instance.saves_dir(),
+                    FolderKind::Screenshots => instance.screenshots_dir(),
+                    FolderKind::Mods => instance.mods_dir(),
+                    FolderKind::ResourcePacks => instance.resourcepacks_dir(),
+                    FolderKind::ShaderPacks => instance.shaderpacks_dir(),
+                    FolderKind::Schematics => instance.schematics_dir(),
+                    FolderKind::Logs => instance.logs_dir(),
+                };
+
+                if target_dir.is_dir() {
+                    if let Err(err) = crate::open::open_directory(&target_dir) {
+                        let _ = sender.output(InstanceDetailOutput::ShowToast(err));
+                    }
+                } else {
+                    let heading = t!("instance-folder-missing-title", "Folder not found");
+                    let body = t!(
+                        "instance-folder-missing-body",
+                        "This instance is missing “{folder}”. Create it and open it?",
+                        folder = kind.label()
+                    );
+                    let cancel = t!("instance-folder-missing-cancel", "Cancel");
+                    let confirm = t!("instance-folder-missing-create", "Create");
+                    let dialog = relm4::adw::AlertDialog::new(Some(&heading), Some(&body));
+                    dialog.add_responses(&[("cancel", &cancel), ("create", &confirm)]);
+                    dialog.set_close_response("cancel");
+                    dialog.set_default_response(Some("create"));
+
+                    let sender = sender.clone();
+                    dialog.choose(
+                        None::<&gtk::Widget>,
+                        None::<&gtk::gio::Cancellable>,
+                        move |response| {
+                            if response == "create" {
+                                sender.input(InstanceDetailInput::ConfirmCreateFolder(kind));
+                            }
+                        },
+                    );
+                }
+            }
+            InstanceDetailInput::ConfirmCreateFolder(kind) => {
                 let Some(id) = self.current.as_deref() else {
                     return;
                 };
@@ -647,6 +815,7 @@ impl SimpleComponent for InstanceDetail {
                     return;
                 }
                 self.refresh_tabs(&sender);
+                self.show_page(self.current_page);
             }
             InstanceDetailInput::Refresh => {
                 for page in [
@@ -672,6 +841,26 @@ impl SimpleComponent for InstanceDetail {
             InstanceDetailInput::Navigate(page) => {
                 self.current_page = page;
                 self.show_page(page);
+                self.update_bottom_bar();
+            }
+            InstanceDetailInput::SelectionModeChanged(active) => {
+                self.selection_active = active;
+                self.update_bottom_bar();
+            }
+            InstanceDetailInput::OpenProject {
+                host,
+                project_id,
+                title,
+                icon_url,
+                instance,
+            } => {
+                let _ = sender.output(InstanceDetailOutput::OpenProject {
+                    host,
+                    project_id,
+                    title,
+                    icon_url,
+                    instance,
+                });
             }
             InstanceDetailInput::ImportMods => {
                 self.mods.emit(ModsInput::OpenImportDialog);

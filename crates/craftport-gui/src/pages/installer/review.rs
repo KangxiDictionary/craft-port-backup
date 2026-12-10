@@ -17,8 +17,8 @@ use craftport_core::{
     Instance, LauncherConfig, manager::InstanceManager, resources::installed_metadata,
 };
 use craftport_minecraft::{
-    AssetItemData, AssetVersion, Catalog, DependencyResolution, ProjectHost, ResolveContext,
-    ResolvedDependency, dependencies, match_best_version,
+    AssetItemData, AssetVersion, Catalog, DependencyResolution, ProjectHost, ProjectType,
+    ResolveContext, ResolvedDependency, dependencies, match_best_version,
 };
 use gtk::prelude::*;
 use libadwaita::prelude::*;
@@ -121,6 +121,11 @@ pub enum ReviewInput {
     Refresh,
     /// The instance list changed; keep the drop-down in sync.
     InstancesUpdated,
+    /// Install after the user confirmed creating missing folders.
+    PerformInstall {
+        items: Vec<ResourceInstallItem>,
+        target: InstallTarget,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -894,6 +899,41 @@ impl Component for ReviewPage {
                     });
                 }
 
+                let missing = missing_folders(&target, &items);
+
+                if missing.is_empty() {
+                    let _ = sender.output(ReviewOutput::Install { items, target });
+                } else {
+                    let heading = t!("installer-missing-folder-title", "Create missing folders?");
+                    let body = t!(
+                        "installer-missing-folder-body",
+                        "The instance does not have these folders yet: {folders}. They will be created for the installation.",
+                        folders = missing.join(", ")
+                    );
+                    let cancel = t!("installer-missing-folder-cancel", "Cancel");
+                    let confirm = t!("installer-missing-folder-confirm", "Continue");
+                    let dialog = relm4::adw::AlertDialog::new(Some(&heading), Some(&body));
+                    dialog.add_responses(&[("cancel", &cancel), ("install", &confirm)]);
+                    dialog.set_close_response("cancel");
+                    dialog.set_default_response(Some("install"));
+
+                    let sender = sender.clone();
+                    dialog.choose(
+                        None::<&gtk::Widget>,
+                        None::<&gtk::gio::Cancellable>,
+                        move |response| {
+                            if response == "install" {
+                                sender.input(ReviewInput::PerformInstall {
+                                    items: items.clone(),
+                                    target: target.clone(),
+                                });
+                            }
+                        },
+                    );
+                }
+            }
+
+            ReviewInput::PerformInstall { items, target } => {
                 let _ = sender.output(ReviewOutput::Install { items, target });
             }
 
@@ -963,6 +1003,41 @@ impl Component for ReviewPage {
             }
         }
     }
+}
+
+/// Resource folders that the target instance does not have yet.
+fn missing_folders(target: &InstallTarget, items: &[ResourceInstallItem]) -> Vec<String> {
+    let InstallTarget::Instance(instance) = target else {
+        return Vec::new();
+    };
+
+    let mut kinds: Vec<ProjectType> = Vec::new();
+
+    for item in items {
+        if !kinds.contains(&item.item.project_type) {
+            kinds.push(item.item.project_type);
+        }
+    }
+
+    kinds
+        .into_iter()
+        .filter_map(|kind| {
+            let dir = instance.asset_dir(kind)?;
+
+            if dir.is_dir() {
+                None
+            } else {
+                Some(match kind {
+                    ProjectType::Mod => t!("instance-navigation-page-mods", "Mods"),
+                    ProjectType::ResourcePack => {
+                        t!("instance-tab-resource-packs", "Resource Packs")
+                    }
+                    ProjectType::Shader => t!("instance-tab-shader-packs", "Shader Packs"),
+                    ProjectType::Modpack => t!("download-nav-modpack", "Modpacks"),
+                })
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

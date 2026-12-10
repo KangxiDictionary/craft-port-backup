@@ -10,8 +10,8 @@ use crate::{
     icon_cache::IconCache,
     install::{
         InstallContext, InstallTarget, InstalledResource, ModpackInstallSource,
-        ResourceInstallItem, spawn_install, spawn_java_install, spawn_modpack_install,
-        spawn_resource_install,
+        ResourceInstallItem, UndoRegistry, spawn_install, spawn_java_install,
+        spawn_modpack_install, spawn_resource_install, spawn_undo_task,
     },
     pages::{
         accounts::{AccountsInit, AccountsOutput, AccountsPage},
@@ -49,7 +49,7 @@ use craftport_core::{
     crash::CrashContext,
     java::{JavaInstallation, JavaSource, ManagedJavaVersion, download::JavaProvider},
     manager::InstanceManager,
-    task::TaskManager,
+    task::{TaskId, TaskManager},
 };
 use tracing::{error, warn};
 
@@ -209,6 +209,8 @@ pub struct AppModel {
     dirs: LauncherDirs,
     active_install: Arc<Mutex<Option<String>>>,
     installed_events: tokio::sync::broadcast::Sender<InstalledResource>,
+    game_running: Arc<SharedState<bool>>,
+    undo_registry: UndoRegistry,
 }
 
 impl AppModel {
@@ -275,6 +277,7 @@ impl AppModel {
             config: Arc::clone(&self.config),
             active_install: Arc::clone(&self.active_install),
             installed_events: self.installed_events.clone(),
+            undo_registry: self.undo_registry.clone(),
         }
     }
     fn populate_primary_menu(menu: &gtk::gio::Menu) {
@@ -342,6 +345,10 @@ pub enum AppMsg {
     },
     /// A batch install finished; refresh the affected instance's resource list.
     ResourcesChanged(String),
+    /// A game process started or exited.
+    GameRunningChanged(bool),
+    /// Undo the last resource task of an instance.
+    UndoTask(TaskId),
     InstallModpack {
         name: String,
         source: ModpackInstallSource,
@@ -631,6 +638,8 @@ impl SimpleComponent for AppModel {
 
         let tasks = TaskManager::new();
         let (installed_events, _) = tokio::sync::broadcast::channel(128);
+        let game_running = Arc::new(SharedState::<bool>::new());
+        let undo_registry: UndoRegistry = Arc::new(Mutex::new(std::collections::HashMap::new()));
 
         let active_install: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
@@ -655,6 +664,7 @@ impl SimpleComponent for AppModel {
                 config: Arc::clone(&config_state),
                 instances: Arc::clone(&instances_state),
                 icon_cache: Arc::clone(&icon_cache),
+                game_running: Arc::clone(&game_running),
             })
             .forward(sender.input_sender(), |msg| match msg {
                 InstanceDetailOutput::ShowToast(message) => AppMsg::ShowToast(message),
@@ -662,6 +672,28 @@ impl SimpleComponent for AppModel {
                     AppMsg::OpenDownloadForInstance(instance_id)
                 }
                 InstanceDetailOutput::CheckUpdates(instance_id) => AppMsg::OpenUpdates(instance_id),
+                InstanceDetailOutput::OpenProject {
+                    host,
+                    project_id,
+                    title,
+                    icon_url,
+                    instance,
+                } => AppMsg::OpenResourceDetails {
+                    item: craftport_minecraft::AssetItemData {
+                        host,
+                        project_type: craftport_minecraft::ProjectType::Mod,
+                        project_id,
+                        title,
+                        author: String::new(),
+                        description: String::new(),
+                        icon_url,
+                        downloads: 0,
+                        display_categories: Vec::new(),
+                        latest_version: None,
+                        website_url: None,
+                    },
+                    instance,
+                },
             });
 
         let update_page = UpdatePage::builder()
@@ -702,6 +734,7 @@ impl SimpleComponent for AppModel {
                 },
                 HomeOutput::OpenJavaDownload => AppMsg::OpenJavaDownload,
                 HomeOutput::GameCrashed(ctx) => AppMsg::GameCrashed(ctx),
+                HomeOutput::GameRunningChanged(running) => AppMsg::GameRunningChanged(running),
             });
         let instances_page = InstancesPage::builder()
             .launch(InstancesInit {
@@ -754,8 +787,11 @@ impl SimpleComponent for AppModel {
             .launch(TasksInit {
                 config: Arc::clone(&config_state),
                 tasks: Arc::clone(&tasks),
+                undo: Arc::clone(&undo_registry),
             })
-            .forward(sender.input_sender(), |msg| match msg {});
+            .forward(sender.input_sender(), |msg| match msg {
+                crate::pages::tasks::TasksOutput::Undo(id) => AppMsg::UndoTask(id),
+            });
 
         let download_page = DownloadPage::builder()
             .launch(DownloadInit {
@@ -967,6 +1003,8 @@ impl SimpleComponent for AppModel {
             dirs,
             active_install,
             installed_events,
+            game_running,
+            undo_registry,
         };
 
         let toast_overlay = &model.toast_overlay;
@@ -1168,7 +1206,7 @@ impl SimpleComponent for AppModel {
                 self.open_page(AppView::Installer);
             }
             AppMsg::ResourceInstall { items, target } => {
-                spawn_resource_install(
+                let _ = spawn_resource_install(
                     &self.tasks,
                     items,
                     target,
@@ -1181,6 +1219,31 @@ impl SimpleComponent for AppModel {
             AppMsg::ResourcesChanged(instance_id) => {
                 self.instance_detail
                     .emit(InstanceDetailInput::ResourcesChanged(instance_id));
+            }
+            AppMsg::UndoTask(task_id) => {
+                let record = self.undo_registry.lock().get(&task_id).cloned();
+
+                match record {
+                    Some(record) => {
+                        spawn_undo_task(
+                            &self.tasks,
+                            record,
+                            self.install_context(),
+                            sender.input_sender().clone(),
+                        );
+                        self.current_page = NavPage::Tasks;
+                        self.open_page(AppView::Main);
+                    }
+                    None => {
+                        sender.input(AppMsg::ShowToast(t!(
+                            "tasks-undo-unavailable",
+                            "Nothing to undo for this task"
+                        )));
+                    }
+                }
+            }
+            AppMsg::GameRunningChanged(running) => {
+                *self.game_running.write() = running;
             }
             AppMsg::InstallModpack { name, source } => {
                 spawn_modpack_install(

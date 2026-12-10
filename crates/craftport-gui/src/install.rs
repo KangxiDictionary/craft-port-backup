@@ -22,17 +22,68 @@ use craftport_core::{
 use craftport_minecraft::{
     AssetFile, AssetIndex, AssetItemData, AssetVersion, DownloadSource, MetaLoader,
     MetaLoaderEntry, MinecraftError, ModpackLoader, ModpackManifest, ProjectHost, ProjectType,
-    VERSION_MANIFEST_URL, VersionEntry, VersionManifest, VersionMetadata,
+    ResourceMetadata, VERSION_MANIFEST_URL, VersionEntry, VersionManifest, VersionMetadata,
     download::{DownloadProgress, DownloadTask, download_file_with_progress},
     forge::{self, ForgeManifest, ModernInstallProfile, NeoForgeManifest},
+    metadata,
     native_patch::NativePatchTable,
 };
 
 use parking_lot::Mutex;
 use relm4::{SharedState, tokio};
+use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::{app::AppMsg, i18n::LocalizeError, t};
+
+/// A file changed by a task, kept so the task can be undone.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum UndoChange {
+    /// A file created by the task.
+    Added {
+        dir: PathBuf,
+        filename: String,
+        metadata: Option<Box<ResourceMetadata>>,
+    },
+    /// A file removed (replaced) by the task.
+    Removed {
+        dir: PathBuf,
+        filename: String,
+        metadata: Option<Box<ResourceMetadata>>,
+    },
+}
+
+/// The changes of the most recent task for an instance.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UndoRecord {
+    pub instance_id: String,
+    pub changes: Vec<UndoChange>,
+}
+
+/// Tasks that can be undone, keyed by task id.
+pub type UndoRegistry = Arc<Mutex<std::collections::HashMap<TaskId, UndoRecord>>>;
+
+const UNDO_FILE: &str = ".craftport-undo.json";
+
+fn undo_path(instance: &Instance) -> PathBuf {
+    instance.dir.join(UNDO_FILE)
+}
+
+fn save_undo(instance: &Instance, record: &UndoRecord) {
+    match serde_json::to_vec_pretty(record) {
+        Ok(bytes) => {
+            if let Err(err) = std::fs::write(undo_path(instance), bytes) {
+                warn!("Failed to write undo journal: {err}");
+            }
+        }
+        Err(err) => warn!("Failed to serialize undo journal: {err}"),
+    }
+}
+
+fn clear_undo(instance: &Instance) {
+    let _ = std::fs::remove_file(undo_path(instance));
+}
 
 /// A resource that was installed successfully into an instance.
 #[derive(Debug, Clone)]
@@ -50,6 +101,7 @@ pub struct InstallContext {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub active_install: Arc<Mutex<Option<String>>>,
     pub installed_events: tokio::sync::broadcast::Sender<InstalledResource>,
+    pub undo_registry: UndoRegistry,
 }
 
 #[derive(Debug, Clone)]
@@ -969,6 +1021,8 @@ struct PlannedResource {
     file: AssetFile,
     /// Previous file name to delete after a successful install.
     replaces: Option<String>,
+    /// Metadata of the previous file, so an undo can restore it.
+    old_metadata: Option<ResourceMetadata>,
 }
 
 /// Install a batch of resources into an instance or a folder.
@@ -983,9 +1037,9 @@ pub fn spawn_resource_install(
     target: InstallTarget,
     ctx: InstallContext,
     sender: relm4::Sender<AppMsg>,
-) {
+) -> Option<TaskId> {
     if items.is_empty() {
-        return;
+        return None;
     }
 
     let total = items.len();
@@ -997,11 +1051,24 @@ pub fn spawn_resource_install(
     let stage_labels = vec![t!("install-stage-downloading-files", "Downloading files")];
 
     let installed_events = ctx.installed_events.clone();
+    let undo_registry = ctx.undo_registry.clone();
+    let instance = match &target {
+        InstallTarget::Instance(instance) => Some((**instance).clone()),
+        InstallTarget::CustomDir(_) => None,
+    };
 
-    tasks.submit(title, stage_labels, move |task_id, task_mgr| {
+    if let Some(instance) = &instance {
+        undo_registry
+            .lock()
+            .retain(|_, record| record.instance_id != instance.id());
+    }
+
+    let task_id = tasks.submit(title, stage_labels, move |task_id, task_mgr| {
         let client = ctx.bulk_client.clone();
         let config = Arc::clone(&ctx.config);
         let installed_events = installed_events.clone();
+        let undo_registry = undo_registry.clone();
+        let instance = instance.clone();
         let target = target.clone();
         let sender = sender.clone();
         // The task closure is `Fn` (it may be re-run on retry), so the plan has
@@ -1034,13 +1101,12 @@ pub fn spawn_resource_install(
                             .find(|metadata| {
                                 metadata.provider == entry.item.host
                                     && metadata.project_id == entry.item.project_id
-                            })
-                            .map(|metadata| metadata.filename);
+                            });
 
                         let replaces = entry
                             .replaces
                             .clone()
-                            .or(existing)
+                            .or_else(|| existing.as_ref().map(|metadata| metadata.filename.clone()))
                             .filter(|name| name != &file.filename);
 
                         planned.push(PlannedResource {
@@ -1049,6 +1115,7 @@ pub fn spawn_resource_install(
                             dir,
                             file,
                             replaces,
+                            old_metadata: existing,
                         });
                     }
                     None => manual.push(entry.item.title.clone()),
@@ -1096,6 +1163,7 @@ pub fn spawn_resource_install(
             let mut installed = 0u64;
             let mut failures = Vec::new();
             let mut recorded = Vec::new();
+            let mut undo_changes = Vec::new();
 
             while let Some(joined) = join_set.join_next().await {
                 installed = installed.saturating_add(1);
@@ -1131,7 +1199,19 @@ pub fn spawn_resource_install(
                                             old_path.display()
                                         );
                                     }
+
+                                    undo_changes.push(UndoChange::Removed {
+                                        dir: resource.dir.clone(),
+                                        filename: previous.clone(),
+                                        metadata: resource.old_metadata.clone().map(Box::new),
+                                    });
                                 }
+
+                                undo_changes.push(UndoChange::Added {
+                                    dir: resource.dir.clone(),
+                                    filename: resource.file.filename.clone(),
+                                    metadata: Some(Box::new(metadata.clone())),
+                                });
 
                                 recorded.push(metadata);
                             }
@@ -1144,6 +1224,17 @@ pub fn spawn_resource_install(
                     Ok(Err(reason)) => failures.push(reason),
                     Err(err) => failures.push(format!("Download task panicked: {err}")),
                 }
+            }
+
+            if let Some(instance) = &instance
+                && !undo_changes.is_empty()
+            {
+                let record = UndoRecord {
+                    instance_id: instance.id().to_string(),
+                    changes: undo_changes,
+                };
+                save_undo(instance, &record);
+                undo_registry.lock().insert(task_id, record);
             }
 
             if !failures.is_empty() {
@@ -1189,6 +1280,150 @@ pub fn spawn_resource_install(
             Ok(())
         }
     });
+
+    Some(task_id)
+}
+
+/// Undo the changes recorded for the most recent resource task of an instance.
+pub fn spawn_undo_task(
+    tasks: &Arc<TaskManager>,
+    record: UndoRecord,
+    ctx: InstallContext,
+    sender: relm4::Sender<AppMsg>,
+) -> TaskId {
+    let title = t!("tasks-undo-title", "Undo last install");
+    let stage_labels = vec![t!("tasks-undo-stage", "Restoring files")];
+    let registry = ctx.undo_registry.clone();
+
+    tasks.submit(title, stage_labels, move |task_id, task_mgr| {
+        let client = ctx.bulk_client.clone();
+        let config = Arc::clone(&ctx.config);
+        let mgr = Arc::clone(&ctx.mgr);
+        let registry = registry.clone();
+        let record = record.clone();
+        let sender = sender.clone();
+
+        async move {
+            task_mgr.set_stage_unit(task_id, 0, ProgressUnit::Count);
+            task_mgr.start_stage(task_id, 0);
+
+            let download_source = config.read().download_source;
+
+            // Restore removed files first: if any of them cannot be restored,
+            // abort before deleting the files the task added.
+            let mut restored: Vec<(PathBuf, String, String)> = Vec::new();
+
+            for change in &record.changes {
+                let UndoChange::Removed {
+                    dir,
+                    filename,
+                    metadata,
+                } = change
+                else {
+                    continue;
+                };
+
+                let Some(metadata) = metadata else {
+                    return Err(t!(
+                        "tasks-undo-error-unknown-source",
+                        "Cannot restore {name}: its source is unknown",
+                        name = filename
+                    ));
+                };
+
+                let Some(file) = metadata.file.clone() else {
+                    return Err(t!(
+                        "tasks-undo-error-missing-file",
+                        "Cannot restore {name}: no download information was recorded",
+                        name = metadata.name
+                    ));
+                };
+
+                let download = DownloadTask {
+                    name: file.filename.clone(),
+                    url: file.url.clone(),
+                    destination: dir.join(&file.filename),
+                    sha1: file.sha1.clone().unwrap_or_default(),
+                    size: file.size,
+                };
+
+                let mut ignore = |_: u64, _: u64| {};
+                download_file_with_progress(&client, &download, download_source, &mut ignore)
+                    .await
+                    .map_err(|err| format!("{}: {err}", metadata.name))?;
+
+                metadata::save(dir, metadata).map_err(|err| {
+                    t!(
+                        "tasks-undo-error-save-metadata",
+                        "Failed to restore metadata for {name}: {err}",
+                        name = metadata.name,
+                        err = err
+                    )
+                })?;
+
+                restored.push((dir.clone(), file.filename.clone(), metadata.slug.clone()));
+            }
+
+            for change in &record.changes {
+                let UndoChange::Added {
+                    dir,
+                    filename,
+                    metadata,
+                } = change
+                else {
+                    continue;
+                };
+
+                // Files without a known source are always kept.
+                let Some(metadata) = metadata else {
+                    continue;
+                };
+
+                let path = dir.join(filename);
+
+                // A restored file with the same name is the desired end state.
+                if restored.iter().any(|(restored_dir, restored_name, _)| {
+                    restored_dir == dir && restored_name == filename
+                }) {
+                    continue;
+                }
+
+                if path.exists() {
+                    std::fs::remove_file(&path).map_err(|err| {
+                        t!(
+                            "tasks-undo-error-remove",
+                            "Failed to remove {name}: {err}",
+                            name = filename,
+                            err = err
+                        )
+                    })?;
+                }
+
+                // Keep the restored metadata if it belongs to the same project.
+                if !restored.iter().any(|(restored_dir, _, restored_slug)| {
+                    restored_dir == dir && restored_slug == &metadata.slug
+                }) {
+                    let _ = metadata::remove(dir, &metadata.slug);
+                }
+            }
+
+            if let Some(instance) = mgr.read().instance(&record.instance_id) {
+                clear_undo(instance);
+            }
+
+            registry
+                .lock()
+                .retain(|_, entry| entry.instance_id != record.instance_id);
+
+            let _ = sender.send(AppMsg::ShowToast(t!(
+                "tasks-undo-done",
+                "Undid the last install"
+            )));
+            let _ = sender.send(AppMsg::ResourcesChanged(record.instance_id.clone()));
+
+            Ok(())
+        }
+    })
 }
 
 #[cfg(test)]

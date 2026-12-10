@@ -514,6 +514,7 @@ dependencies = [
  "relm4",
  "reqwest",
  "rust-embed",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
