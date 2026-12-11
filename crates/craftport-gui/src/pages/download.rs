@@ -16,6 +16,7 @@ use craftport_core::java::ManagedJavaVersion;
 use craftport_core::java::download::JavaProvider;
 use craftport_core::{LauncherConfig, manager::InstanceManager};
 use craftport_minecraft::{AssetItemData, ProjectHost, ProjectType, VersionEntry};
+use gtk::prelude::*;
 use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent, tokio};
 
@@ -76,6 +77,7 @@ impl FromStr for NavPage {
 
 pub struct DownloadPage {
     current_page: NavPage,
+    config: Arc<SharedState<LauncherConfig>>,
     stack: adw::ViewStack,
     game_page: Controller<GamePage>,
     mod_page: Controller<BrowserPage>,
@@ -85,6 +87,7 @@ pub struct DownloadPage {
     java_page: Controller<JavaPage>,
     switcher_bar: adw::ViewSwitcherBar,
     selected_pages: Vec<ProjectType>,
+    page_cell: std::rc::Rc<std::cell::Cell<NavPage>>,
 }
 
 impl DownloadPage {
@@ -98,6 +101,20 @@ impl DownloadPage {
         };
         let hide = project_type.is_some_and(|kind| self.selected_pages.contains(&kind));
         self.switcher_bar.set_reveal(!hide);
+    }
+
+    fn focus_current_browser(&self) {
+        let page = match self.current_page {
+            NavPage::Mod => Some(&self.mod_page),
+            NavPage::Modpack => Some(&self.modpack_page),
+            NavPage::ResourcePack => Some(&self.resource_pack_page),
+            NavPage::Shader => Some(&self.shader_page),
+            NavPage::Game | NavPage::Java => None,
+        };
+
+        if let Some(page) = page {
+            page.emit(BrowserInput::KeyboardFocusList);
+        }
     }
 
     fn activate_current_page(&self) {
@@ -150,6 +167,21 @@ pub enum DownloadInput {
     Activate,
     /// A browser's selection changed; hide the bottom bar while it is active.
     SelectionChanged(ProjectType, bool),
+    /// Keyboard shortcut routed from the download page to the active browser.
+    BrowserShortcut(BrowserShortcut),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum BrowserShortcut {
+    Toggle,
+    Open,
+    Move(i32),
+    Range(i32),
+    Prev,
+    Next,
+    First,
+    Last,
+    Scroll(bool),
 }
 
 #[derive(Debug)]
@@ -270,6 +302,7 @@ impl SimpleComponent for DownloadPage {
 
         let model = DownloadPage {
             current_page: NavPage::Game,
+            config: Arc::clone(&init.config),
             stack: adw::ViewStack::new(),
             game_page,
             mod_page,
@@ -279,6 +312,7 @@ impl SimpleComponent for DownloadPage {
             java_page,
             switcher_bar: adw::ViewSwitcherBar::new(),
             selected_pages: Vec::new(),
+            page_cell: std::rc::Rc::new(std::cell::Cell::new(NavPage::Game)),
         };
 
         let stack = &model.stack;
@@ -288,6 +322,71 @@ impl SimpleComponent for DownloadPage {
         root.add_bottom_bar(&model.switcher_bar);
 
         let widgets = view_output!();
+
+        let key_root = root.clone();
+        let focus_root = root.clone();
+        let key_config = Arc::clone(&model.config);
+        let page_cell = std::rc::Rc::clone(&model.page_cell);
+        let switcher = model.switcher_bar.clone();
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed({
+            let sender = sender.clone();
+
+            move |_, key, _, state| {
+                if !key_config.read().keyboard_shortcuts {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                if !matches!(
+                    page_cell.get(),
+                    NavPage::Mod | NavPage::Modpack | NavPage::ResourcePack | NavPage::Shader
+                ) {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let focus = focus_root
+                    .root()
+                    .and_then(|root| root.downcast::<gtk::Window>().ok())
+                    .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+                    .filter(|_| focus_root.is_mapped());
+
+                if crate::widgets::shortcuts::is_text_input(focus.as_ref()) {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let focus_in_switcher = focus
+                    .as_ref()
+                    .is_some_and(|focus| &switcher == focus || switcher.is_ancestor(focus));
+                let button = crate::widgets::shortcuts::is_button(focus.as_ref());
+                let shift = state.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+                let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+
+                let shortcut = match key {
+                    gtk::gdk::Key::space if !button || focus_in_switcher => BrowserShortcut::Toggle,
+                    gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter
+                        if !button || focus_in_switcher =>
+                    {
+                        BrowserShortcut::Open
+                    }
+                    gtk::gdk::Key::Up if shift => BrowserShortcut::Range(-1),
+                    gtk::gdk::Key::Down if shift => BrowserShortcut::Range(1),
+                    gtk::gdk::Key::Up => BrowserShortcut::Move(-1),
+                    gtk::gdk::Key::Down => BrowserShortcut::Move(1),
+                    gtk::gdk::Key::Left => BrowserShortcut::Prev,
+                    gtk::gdk::Key::Right => BrowserShortcut::Next,
+                    gtk::gdk::Key::Home if ctrl => BrowserShortcut::First,
+                    gtk::gdk::Key::End if ctrl => BrowserShortcut::Last,
+                    gtk::gdk::Key::Home => BrowserShortcut::Scroll(false),
+                    gtk::gdk::Key::End => BrowserShortcut::Scroll(true),
+                    _ => return gtk::glib::Propagation::Proceed,
+                };
+
+                sender.input(DownloadInput::BrowserShortcut(shortcut));
+                gtk::glib::Propagation::Stop
+            }
+        });
+        key_root.add_controller(keys);
 
         model.stack.connect_visible_child_name_notify({
             let sender = sender.clone();
@@ -358,8 +457,32 @@ impl SimpleComponent for DownloadPage {
             }
             DownloadInput::Navigate(nav) => {
                 self.current_page = nav;
+                self.page_cell.set(nav);
                 self.activate_current_page();
+                self.focus_current_browser();
                 self.update_switcher();
+            }
+            DownloadInput::BrowserShortcut(shortcut) => {
+                let page = match self.current_page {
+                    NavPage::Mod => &self.mod_page,
+                    NavPage::Modpack => &self.modpack_page,
+                    NavPage::ResourcePack => &self.resource_pack_page,
+                    NavPage::Shader => &self.shader_page,
+                    NavPage::Game | NavPage::Java => return,
+                };
+
+                let input = match shortcut {
+                    BrowserShortcut::Toggle => BrowserInput::KeyboardToggle,
+                    BrowserShortcut::Open => BrowserInput::KeyboardOpen,
+                    BrowserShortcut::Move(delta) => BrowserInput::KeyboardMove(delta),
+                    BrowserShortcut::Range(delta) => BrowserInput::KeyboardRange(delta),
+                    BrowserShortcut::Prev => BrowserInput::PrevPage,
+                    BrowserShortcut::Next => BrowserInput::NextPage,
+                    BrowserShortcut::First => BrowserInput::FirstPage,
+                    BrowserShortcut::Last => BrowserInput::LastPage,
+                    BrowserShortcut::Scroll(bottom) => BrowserInput::KeyboardScroll(bottom),
+                };
+                page.emit(input);
             }
             DownloadInput::SelectionChanged(project_type, selected) => {
                 self.selected_pages.retain(|kind| *kind != project_type);
@@ -372,6 +495,7 @@ impl SimpleComponent for DownloadPage {
             }
             DownloadInput::Activate => {
                 self.activate_current_page();
+                self.focus_current_browser();
             }
             DownloadInput::InstallJava { version, provider } => {
                 let _ = sender.output(DownloadOutput::InstallJava { version, provider });

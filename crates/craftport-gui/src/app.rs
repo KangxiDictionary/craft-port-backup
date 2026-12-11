@@ -17,7 +17,8 @@ use crate::{
         accounts::{AccountsInit, AccountsOutput, AccountsPage},
         details::{DetailsInit, DetailsInput, DetailsOutput, DetailsPage},
         download::{
-            DownloadInit, DownloadInput, DownloadOutput, DownloadPage, browser::TargetInstance,
+            BrowserShortcut, DownloadInit, DownloadInput, DownloadOutput, DownloadPage,
+            browser::TargetInstance,
         },
         home::{HomeInit, HomeInput, HomeOutput, HomePage},
         installer::{InstallerInit, InstallerInput, InstallerOutput, InstallerPage},
@@ -365,6 +366,8 @@ pub enum AppMsg {
     Back,
     /// Files were dropped onto the window.
     DropFiles(Vec<PathBuf>),
+    /// Keyboard shortcut for the active download browser.
+    DownloadShortcut(BrowserShortcut),
     /// Check updates only for the given installed files.
     CheckSelectedUpdates {
         instance_id: String,
@@ -1101,7 +1104,38 @@ impl SimpleComponent for AppModel {
                     return gtk::glib::Propagation::Proceed;
                 }
 
-                if !config.read().keyboard_shortcuts || page_cell.get() != NavPage::Instances {
+                if !config.read().keyboard_shortcuts {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let on_download =
+                    nav_view.visible_page_tag().as_deref() == Some(AppView::Download.tag());
+
+                if on_download {
+                    let shift = _state.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+                    let ctrl = _state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+
+                    let shortcut = match key {
+                        gtk::gdk::Key::space => BrowserShortcut::Toggle,
+                        gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter => BrowserShortcut::Open,
+                        gtk::gdk::Key::Up if shift => BrowserShortcut::Range(-1),
+                        gtk::gdk::Key::Down if shift => BrowserShortcut::Range(1),
+                        gtk::gdk::Key::Up => BrowserShortcut::Move(-1),
+                        gtk::gdk::Key::Down => BrowserShortcut::Move(1),
+                        gtk::gdk::Key::Left => BrowserShortcut::Prev,
+                        gtk::gdk::Key::Right => BrowserShortcut::Next,
+                        gtk::gdk::Key::Home if ctrl => BrowserShortcut::First,
+                        gtk::gdk::Key::End if ctrl => BrowserShortcut::Last,
+                        gtk::gdk::Key::Home => BrowserShortcut::Scroll(false),
+                        gtk::gdk::Key::End => BrowserShortcut::Scroll(true),
+                        _ => return gtk::glib::Propagation::Proceed,
+                    };
+
+                    sender.input(AppMsg::DownloadShortcut(shortcut));
+                    return gtk::glib::Propagation::Stop;
+                }
+
+                if page_cell.get() != NavPage::Instances {
                     return gtk::glib::Propagation::Proceed;
                 }
 
@@ -1357,6 +1391,12 @@ impl SimpleComponent for AppModel {
                     for path in paths {
                         sender.input(AppMsg::ImportLocalModpack(path));
                     }
+                }
+            }
+            AppMsg::DownloadShortcut(shortcut) => {
+                if self.shows(AppView::Download) {
+                    self.download_page
+                        .emit(DownloadInput::BrowserShortcut(shortcut));
                 }
             }
             AppMsg::InstanceShortcut(shortcut) => {

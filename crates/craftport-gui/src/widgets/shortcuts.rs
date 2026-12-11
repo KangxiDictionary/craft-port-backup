@@ -50,3 +50,18 @@ pub fn text_input_is_empty(focus: Option<&gtk::Widget>) -> bool {
 
     false
 }
+
+/// Whether the focus widget lives inside a view switcher (bottom tab bar).
+pub fn is_in_view_switcher(focus: Option<&gtk::Widget>) -> bool {
+    let mut current = focus.cloned();
+
+    while let Some(widget) = current {
+        if widget.is::<libadwaita::ViewSwitcherBar>() {
+            return true;
+        }
+
+        current = widget.parent();
+    }
+
+    false
+}
