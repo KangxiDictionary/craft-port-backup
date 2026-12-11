@@ -1072,7 +1072,9 @@ impl SimpleComponent for AppModel {
                     .is_some_and(|tag| tag != AppView::Main.tag());
 
                 if key == gtk::gdk::Key::BackSpace {
-                    if text_input && !empty_input {
+                    // Never steal Backspace from a text field, even when it is
+                    // currently empty: it belongs to the editor.
+                    if text_input {
                         return gtk::glib::Propagation::Proceed;
                     }
 
