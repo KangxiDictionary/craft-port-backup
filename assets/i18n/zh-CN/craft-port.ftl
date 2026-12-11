@@ -599,6 +599,8 @@ instance-detail-error-open-directory = 打开目录失败：{ $err }
 instance-detail-refresh-page = 刷新
 # Source: Open Folder
 instance-detail-tooltip-open-folder = 打开文件夹
+# Source: Drop resource files onto a resource tab
+instance-drop-not-resource = 请把资源文件拖到对应的资源标签页
 # Source: Delete
 instance-files-delete = 删除
 # Source: This permanently deletes the file from the instance.
@@ -621,6 +623,20 @@ instance-files-delete-running-warning = Minecraft 正在运行，此时删除文
 instance-files-delete-title = 删除“{ $name }”？
 # Source: Disabled
 instance-files-disabled = 已禁用
+# Source: Added { $count } files
+instance-files-drop-added = 已添加 { $count } 个文件
+# Source: Cancel
+instance-files-drop-cancel = 取消
+# Source: Add Anyway
+instance-files-drop-confirm = 仍然添加
+# Source: Failed to add files: { $err }
+instance-files-drop-error = 添加文件失败：{ $err }
+# Source: Some dropped files do not look like { $kind }. Add them anyway?
+instance-files-drop-mismatch-body = 部分拖入的文件看起来不是{ $kind }。仍要添加吗？
+# Source: Not a { $kind } file
+instance-files-drop-mismatch-title = 不是{ $kind }文件
+# Source: Added { $count } files, { $failed } failed
+instance-files-drop-partial = 已添加 { $count } 个文件，{ $failed } 个失败
 # Source: Downloaded resource packs appear here; you can also drop files into the resourcepacks folder.
 instance-files-empty-resourcepacks-description = 下载的资源包会出现在这里，也可以直接把文件放进 resourcepacks 文件夹。
 # Source: No resource packs yet
@@ -723,6 +739,14 @@ instance-mods-delete-dialog-heading = 删除模组
 instance-mods-delete-running-warning = Minecraft 正在运行，此时删除模组可能导致游戏崩溃。
 # Source: Download Mods
 instance-mods-download = 下载模组
+# Source: Cancel
+instance-mods-drop-cancel = 取消
+# Source: Add Anyway
+instance-mods-drop-confirm = 仍然添加
+# Source: Some dropped files do not look like mods. Add them anyway?
+instance-mods-drop-mismatch-body = 部分拖入的文件看起来不是模组。仍要添加吗？
+# Source: Not a mod file
+instance-mods-drop-mismatch-title = 不是模组文件
 # Source: Import .jar files or drag and drop them here to install mods
 instance-mods-empty-description = 导入 .jar 文件或拖拽到此处以安装模组
 # Source: No Mods Installed

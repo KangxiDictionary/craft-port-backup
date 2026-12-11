@@ -361,6 +361,10 @@ pub enum AppMsg {
     UndoTask(TaskId),
     /// Keyboard navigation on the instance management page.
     InstanceShortcut(InstanceShortcut),
+    /// Go back one navigation page.
+    Back,
+    /// Files were dropped onto the window.
+    DropFiles(Vec<PathBuf>),
     /// Check updates only for the given installed files.
     CheckSelectedUpdates {
         instance_id: String,
@@ -421,20 +425,25 @@ impl SimpleComponent for AppModel {
                 ],
 
                 connect_drop[sender] => move |_, value, _, _| {
-                    let path = if let Ok(file_list) =
-                    value.get::<gtk::gdk::FileList>() {
-                        file_list.files().into_iter().find_map(|f| f.path())
-                    } else if let Ok(file) = value.get::<gtk::gio::File>() {
-                        file.path()
-                    } else {
-                        None
-                    };
+                    let mut paths = Vec::new();
 
-                    if let Some(path) = path {
-                        sender.input(AppMsg::ImportLocalModpack(path));
-                        true
-                    } else {
+                    if let Ok(files) = value.get::<gtk::gdk::FileList>() {
+                        for file in files.files() {
+                            if let Some(path) = file.path() {
+                                paths.push(path);
+                            }
+                        }
+                    } else if let Ok(file) = value.get::<gtk::gio::File>()
+                        && let Some(path) = file.path()
+                    {
+                        paths.push(path);
+                    }
+
+                    if paths.is_empty() {
                         false
+                    } else {
+                        sender.input(AppMsg::DropFiles(paths));
+                        true
                     }
                 }
             },
@@ -689,6 +698,7 @@ impl SimpleComponent for AppModel {
                     AppMsg::OpenDownloadForInstance(instance_id)
                 }
                 InstanceDetailOutput::CheckUpdates(instance_id) => AppMsg::OpenUpdates(instance_id),
+                InstanceDetailOutput::ImportModpack(path) => AppMsg::ImportLocalModpack(path),
                 InstanceDetailOutput::CheckSelectedUpdates { instance_id, files } => {
                     AppMsg::CheckSelectedUpdates { instance_id, files }
                 }
@@ -1048,6 +1058,36 @@ impl SimpleComponent for AppModel {
             let focus_root = root.clone();
 
             move |_, key, _, _state| {
+                let focus = focus_root
+                    .root()
+                    .and_then(|root| root.downcast::<gtk::Window>().ok())
+                    .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+                    .filter(|_| focus_root.is_mapped());
+
+                let text_input = crate::widgets::shortcuts::is_text_input(focus.as_ref());
+                let empty_input = crate::widgets::shortcuts::text_input_is_empty(focus.as_ref());
+                let can_go_back = nav_view
+                    .visible_page_tag()
+                    .as_deref()
+                    .is_some_and(|tag| tag != AppView::Main.tag());
+
+                if key == gtk::gdk::Key::BackSpace {
+                    if text_input && !empty_input {
+                        return gtk::glib::Propagation::Proceed;
+                    }
+
+                    if can_go_back {
+                        sender.input(AppMsg::Back);
+                        return gtk::glib::Propagation::Stop;
+                    }
+
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                if text_input && !empty_input {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
                 if !config.read().keyboard_shortcuts || page_cell.get() != NavPage::Instances {
                     return gtk::glib::Propagation::Proceed;
                 }
@@ -1058,16 +1098,6 @@ impl SimpleComponent for AppModel {
                     .is_none_or(|tag| tag == AppView::Main.tag());
 
                 if !on_main {
-                    return gtk::glib::Propagation::Proceed;
-                }
-
-                let focus = focus_root
-                    .root()
-                    .and_then(|root| root.downcast::<gtk::Window>().ok())
-                    .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
-                    .filter(|_| focus_root.is_mapped());
-
-                if crate::widgets::shortcuts::is_text_input(focus.as_ref()) {
                     return gtk::glib::Propagation::Proceed;
                 }
 
@@ -1302,6 +1332,19 @@ impl SimpleComponent for AppModel {
             AppMsg::ResourcesChanged(instance_id) => {
                 self.instance_detail
                     .emit(InstanceDetailInput::ResourcesChanged(instance_id));
+            }
+            AppMsg::Back => {
+                self.back();
+            }
+            AppMsg::DropFiles(paths) => {
+                if self.shows(AppView::InstanceDetail) {
+                    self.instance_detail
+                        .emit(InstanceDetailInput::DropFiles(paths));
+                } else {
+                    for path in paths {
+                        sender.input(AppMsg::ImportLocalModpack(path));
+                    }
+                }
             }
             AppMsg::InstanceShortcut(shortcut) => {
                 if self.current_page != NavPage::Instances || !self.shows(AppView::Main) {

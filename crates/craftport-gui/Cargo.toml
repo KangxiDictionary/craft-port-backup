@@ -37,6 +37,7 @@ fluent = { workspace = true }
 
 serde = { workspace = true }
 serde_json = { workspace = true }
+zip = { workspace = true }
 image = { workspace = true }
 lru = { workspace = true }
 parking_lot = { workspace = true }

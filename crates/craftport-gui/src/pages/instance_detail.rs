@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::icons::PageIcon;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -334,6 +334,8 @@ pub enum InstanceDetailInput {
     ConfirmCreateFolder(FolderKind),
     Navigate(NavPage),
     ImportMods,
+    /// Files dropped on the window while this instance is open.
+    DropFiles(Vec<PathBuf>),
     /// A batch install finished and touched this instance's resources.
     ResourcesChanged(String),
     /// The instance directory changed; re-evaluate the optional tabs.
@@ -369,6 +371,8 @@ pub enum InstanceDetailOutput {
     OpenDownload(String),
     /// Check this instance's resources for updates.
     CheckUpdates(String),
+    /// Import a dropped modpack as a new instance.
+    ImportModpack(PathBuf),
     /// Check updates only for the selected mods.
     CheckSelectedUpdates {
         instance_id: String,
@@ -444,10 +448,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::ReloadPage);
                     },
-                    adw::ButtonContent {
-                        set_icon_name: "view-refresh-symbolic",
-                        #[watch]
-                        set_label: &t!("instance-detail-refresh-page", "Refresh"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some("view-refresh-symbolic"),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-detail-refresh-page", "Refresh"),
+                        },
                     }
                 },
 
@@ -459,10 +472,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::Root));
                     },
-                    adw::ButtonContent {
-                        set_icon_name: "folder-symbolic",
-                        #[watch]
-                        set_label: &t!("instance-folder-root", "Instance Directory"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some("folder-symbolic"),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-folder-root", "Instance Directory"),
+                        },
                     }
                 },
 
@@ -472,10 +494,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::Saves));
                     },
-                    adw::ButtonContent {
-                        set_icon_name: "document-save-symbolic",
-                        #[watch]
-                        set_label: &t!("instance-folder-saves", "Saves"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some("document-save-symbolic"),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-folder-saves", "Saves"),
+                        },
                     }
                 },
 
@@ -485,10 +516,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::Screenshots));
                     },
-                    adw::ButtonContent {
-                        set_icon_name: "image-x-generic-symbolic",
-                        #[watch]
-                        set_label: &t!("instance-folder-screenshots", "Screenshots"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some("image-x-generic-symbolic"),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-folder-screenshots", "Screenshots"),
+                        },
                     }
                 },
 
@@ -498,10 +538,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::Mods));
                     },
-                    adw::ButtonContent {
-                        set_icon_name: PageIcon::Mods.name(),
-                        #[watch]
-                        set_label: &t!("instance-folder-mods", "Mods"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some(PageIcon::Mods.name()),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-folder-mods", "Mods"),
+                        },
                     }
                 },
 
@@ -511,10 +560,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::ResourcePacks));
                     },
-                    adw::ButtonContent {
-                        set_icon_name: PageIcon::ResourcePacks.name(),
-                        #[watch]
-                        set_label: &t!("instance-folder-resourcepacks", "Resource Packs"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some(PageIcon::ResourcePacks.name()),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-folder-resourcepacks", "Resource Packs"),
+                        },
                     }
                 },
 
@@ -524,10 +582,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::ShaderPacks));
                     },
-                    adw::ButtonContent {
-                        set_icon_name: PageIcon::ShaderPacks.name(),
-                        #[watch]
-                        set_label: &t!("instance-folder-shaderpacks", "Shader Packs"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some(PageIcon::ShaderPacks.name()),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-folder-shaderpacks", "Shader Packs"),
+                        },
                     }
                 },
 
@@ -537,10 +604,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::Schematics));
                     },
-                    adw::ButtonContent {
-                         set_icon_name: "x-office-drawing-symbolic",
-                        #[watch]
-                        set_label: &t!("instance-folder-schematics", "Schematics"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some("x-office-drawing-symbolic"),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-folder-schematics", "Schematics"),
+                        },
                     }
                 },
 
@@ -550,10 +626,19 @@ impl SimpleComponent for InstanceDetail {
                         folder_popover.popdown();
                         sender.input(InstanceDetailInput::OpenFolder(FolderKind::Logs));
                     },
-                    adw::ButtonContent {
-                        set_icon_name: "utilities-terminal-symbolic",
-                        #[watch]
-                        set_label: &t!("instance-folder-logs", "Logs"),
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 12,
+                        gtk::Image {
+                            set_icon_name: Some("utilities-terminal-symbolic"),
+                            set_halign: gtk::Align::Start,
+                        },
+                        gtk::Label {
+                            set_hexpand: true,
+                            set_halign: gtk::Align::End,
+                            #[watch]
+                            set_label: &t!("instance-folder-logs", "Logs"),
+                        },
                     }
                 },
 
@@ -881,6 +966,44 @@ impl SimpleComponent for InstanceDetail {
                     instance,
                 });
             }
+            InstanceDetailInput::DropFiles(paths) => match self.current_page {
+                NavPage::Mods => {
+                    self.mods.emit(ModsInput::DropFiles(paths));
+                }
+                NavPage::ResourcePacks
+                | NavPage::ShaderPacks
+                | NavPage::Worlds
+                | NavPage::Schematics => {
+                    let kind = match self.current_page {
+                        NavPage::ResourcePacks => FilesKind::ResourcePacks,
+                        NavPage::ShaderPacks => FilesKind::ShaderPacks,
+                        NavPage::Worlds => FilesKind::Worlds,
+                        _ => FilesKind::Schematics,
+                    };
+
+                    if let Some((_, page)) =
+                        self.files.iter().find(|(candidate, _)| *candidate == kind)
+                    {
+                        page.emit(FilesInput::DropFiles(paths));
+                    }
+                }
+                _ => {
+                    for path in paths {
+                        if path
+                            .extension()
+                            .and_then(|ext| ext.to_str())
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+                        {
+                            let _ = sender.output(InstanceDetailOutput::ImportModpack(path));
+                        } else {
+                            let _ = sender.output(InstanceDetailOutput::ShowToast(t!(
+                                "instance-drop-not-resource",
+                                "Drop resource files onto a resource tab"
+                            )));
+                        }
+                    }
+                }
+            },
             InstanceDetailInput::ImportMods => {
                 self.mods.emit(ModsInput::OpenImportDialog);
             }

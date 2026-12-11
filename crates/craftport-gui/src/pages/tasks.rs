@@ -60,6 +60,7 @@ pub enum TaskRowInput {
 
     Undo,
     Refresh,
+    SyncUndo,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -346,6 +347,7 @@ impl FactoryComponent for TaskRow {
                 let _ = sender.output((self.snap.id, TaskRowOutput::Undo));
             }
             TaskRowInput::Refresh => {}
+            TaskRowInput::SyncUndo => self.sync_undo(),
         }
     }
 }
@@ -361,6 +363,7 @@ pub struct TasksInit {
 pub enum TasksInput {
     Refresh,
     Action(TaskId, TaskRowOutput),
+    SyncUndo(TaskId),
     ClearFinished,
 }
 
@@ -495,6 +498,11 @@ impl Component for TasksPage {
                     let _ = sender.output(TasksOutput::Undo(id));
                 }
             },
+            TasksInput::SyncUndo(id) => {
+                if self.finished.get(&id).is_some() {
+                    self.finished.send(&id, TaskRowInput::SyncUndo);
+                }
+            }
             TasksInput::ClearFinished => self.tasks.clear_finished(),
             TasksInput::Refresh => {
                 self.finished.broadcast(TaskRowInput::Refresh);
@@ -506,7 +514,7 @@ impl Component for TasksPage {
     fn update_cmd(
         &mut self,
         msg: Self::CommandOutput,
-        _sender: ComponentSender<Self>,
+        sender: ComponentSender<Self>,
         _root: &Self::Root,
     ) {
         match msg {
@@ -535,6 +543,16 @@ impl Component for TasksPage {
                     };
                     target.insert(id, init);
                 }
+
+                // Undo state may be registered just after the task reports
+                // finished; refresh it once the task manager has settled.
+                let sender = sender.clone();
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(250),
+                    move || {
+                        sender.input(TasksInput::SyncUndo(id));
+                    },
+                );
             }
         }
     }

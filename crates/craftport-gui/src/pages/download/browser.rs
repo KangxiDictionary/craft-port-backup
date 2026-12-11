@@ -400,6 +400,8 @@ pub struct BrowserPage {
 
     selection_label: gtk::Label,
     selection_announced: bool,
+    /// Anchor for Shift+Up/Down range selection.
+    range_anchor: Option<usize>,
     sender: ComponentSender<BrowserPage>,
 }
 
@@ -446,6 +448,8 @@ pub enum BrowserInput {
     KeyboardOpen,
     /// Keyboard: move the current row by this many places.
     KeyboardMove(i32),
+    /// Keyboard: extend the selection range by this many places.
+    KeyboardRange(i32),
     /// Keyboard: select every row on the current page.
     KeyboardSelectAll,
     /// Keyboard: clear the selection.
@@ -1490,6 +1494,7 @@ impl Component for BrowserPage {
             checkboxes,
             selection_label: gtk::Label::new(None),
             selection_announced: false,
+            range_anchor: None,
             sender: sender.clone(),
         };
 
@@ -1528,6 +1533,7 @@ impl Component for BrowserPage {
                 }
 
                 let button = crate::widgets::shortcuts::is_button(focus.as_ref());
+                let shift = state.contains(gtk::gdk::ModifierType::SHIFT_MASK);
                 let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
 
                 match key {
@@ -1537,6 +1543,8 @@ impl Component for BrowserPage {
                     gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter if !button => {
                         sender.input(BrowserInput::KeyboardOpen);
                     }
+                    gtk::gdk::Key::Up if shift => sender.input(BrowserInput::KeyboardRange(-1)),
+                    gtk::gdk::Key::Down if shift => sender.input(BrowserInput::KeyboardRange(1)),
                     gtk::gdk::Key::Up => sender.input(BrowserInput::KeyboardMove(-1)),
                     gtk::gdk::Key::Down => sender.input(BrowserInput::KeyboardMove(1)),
                     gtk::gdk::Key::Left => sender.input(BrowserInput::PrevPage),
@@ -1627,6 +1635,7 @@ impl Component for BrowserPage {
                     && let Some(item) = self.current_items.get(position)
                 {
                     let selected = !self.selected_ids.borrow().contains(&item.project_id);
+                    self.range_anchor = Some(position);
                     sender.input(BrowserInput::ToggleSelect {
                         project_id: item.project_id.clone(),
                         selected,
@@ -1653,10 +1662,41 @@ impl Component for BrowserPage {
 
                 let target = (position as i32 + delta).clamp(0, count as i32 - 1) as u32;
                 self.list_view.selection_model.set_selected(target);
+                self.range_anchor = None;
                 self.list_view.view.grab_focus();
                 self.list_view
                     .view
                     .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+            }
+            BrowserInput::KeyboardRange(delta) => {
+                let Some(current) = self.current_position() else {
+                    return;
+                };
+
+                let count = self.current_items.len();
+
+                if count == 0 {
+                    return;
+                }
+
+                let anchor = self.range_anchor.unwrap_or(current);
+                let target = (current as i32 + delta).clamp(0, count as i32 - 1) as usize;
+                let start = anchor.min(target);
+                let end = anchor.max(target);
+                let items: Vec<_> = self.current_items[start..=end].to_vec();
+
+                for item in items {
+                    if !self.selected_ids.borrow().contains(&item.project_id) {
+                        sender.input(BrowserInput::ToggleSelect {
+                            project_id: item.project_id,
+                            selected: true,
+                        });
+                    }
+                }
+
+                self.list_view.selection_model.set_selected(target as u32);
+                self.list_view.view.grab_focus();
+                self.range_anchor = Some(anchor);
             }
             BrowserInput::KeyboardSelectAll => {
                 let items = self.current_items.clone();
@@ -1671,6 +1711,7 @@ impl Component for BrowserPage {
                 }
             }
             BrowserInput::KeyboardClear => {
+                self.range_anchor = None;
                 self.clear_selection();
             }
             BrowserInput::KeyboardScroll(to_bottom) => {
@@ -1870,6 +1911,7 @@ impl Component for BrowserPage {
                         self.state = LoadState::Ready;
                         self.total_hits = total_hits;
                         self.current_items = items;
+                        self.range_anchor = None;
                         self.sync_page_adjustment();
                         self.rebuild_list();
 

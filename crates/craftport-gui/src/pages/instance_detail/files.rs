@@ -5,6 +5,7 @@
 //! schematics and worlds.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -64,6 +65,18 @@ impl FilesKind {
 
     fn is_worlds(self) -> bool {
         self == Self::Worlds
+    }
+
+    fn accepts_file(self, path: &Path) -> bool {
+        let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+            return false;
+        };
+        let ext = ext.to_ascii_lowercase();
+
+        match self {
+            Self::ResourcePacks | Self::ShaderPacks | Self::Worlds => ext == "zip",
+            Self::Schematics => matches!(ext.as_str(), "litematic" | "schematic" | "schem" | "nbt"),
+        }
     }
 
     pub fn as_str(self) -> &'static str {
@@ -177,6 +190,10 @@ pub enum FilesInput {
     RequestDeleteFolder,
     ConfirmDelete(PathBuf),
     ConfirmDeleteFolder,
+    /// Import files dropped on this page.
+    DropFiles(Vec<PathBuf>),
+    /// Import dropped files after confirmation.
+    ConfirmDropFiles(Vec<PathBuf>),
     Refresh,
 }
 
@@ -194,6 +211,58 @@ pub enum FilesCmdOutput {
 }
 
 impl FilesPage {
+    fn add_dropped_files(&mut self, paths: Vec<PathBuf>, sender: &ComponentSender<Self>) {
+        let Some(dir) = self.directory() else {
+            return;
+        };
+
+        if let Err(err) = fs::create_dir_all(&dir) {
+            let _ = sender.output(FilesOutput::ShowToast(t!(
+                "instance-files-drop-error",
+                "Failed to add files: {err}",
+                err = err
+            )));
+            return;
+        }
+
+        let mut added = 0usize;
+        let mut failed = 0usize;
+
+        for path in paths {
+            let result = if self.kind.is_worlds() {
+                extract_world(&dir, &path)
+            } else {
+                copy_into_directory(&dir, &path)
+            };
+
+            match result {
+                Ok(()) => added += 1,
+                Err(err) => {
+                    warn!("Failed to add '{}': {err}", path.display());
+                    failed += 1;
+                }
+            }
+        }
+
+        self.reload(sender);
+
+        let message = if failed == 0 {
+            t!(
+                "instance-files-drop-added",
+                "Added {count} files",
+                count = added
+            )
+        } else {
+            t!(
+                "instance-files-drop-partial",
+                "Added {count} files, {failed} failed",
+                count = added,
+                failed = failed
+            )
+        };
+        let _ = sender.output(FilesOutput::ShowToast(message));
+    }
+
     fn directory(&self) -> Option<PathBuf> {
         let id = self.current.as_deref()?;
         self.instances
@@ -644,6 +713,48 @@ impl Component for FilesPage {
 
                 self.reload(&sender);
             }
+            FilesInput::ConfirmDropFiles(paths) => {
+                self.add_dropped_files(paths, &sender);
+            }
+            FilesInput::DropFiles(paths) => {
+                let (accepted, rejected): (Vec<PathBuf>, Vec<PathBuf>) = paths
+                    .into_iter()
+                    .partition(|path| self.kind.accepts_file(path));
+
+                if rejected.is_empty() {
+                    self.add_dropped_files(accepted, &sender);
+                } else {
+                    let heading = t!(
+                        "instance-files-drop-mismatch-title",
+                        "Not a {kind} file",
+                        kind = self.kind.title()
+                    );
+                    let body = t!(
+                        "instance-files-drop-mismatch-body",
+                        "Some dropped files do not look like {kind}. Add them anyway?",
+                        kind = self.kind.title()
+                    );
+                    let cancel = t!("instance-files-drop-cancel", "Cancel");
+                    let confirm = t!("instance-files-drop-confirm", "Add Anyway");
+                    let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
+                    dialog.add_responses(&[("cancel", &cancel), ("add", &confirm)]);
+                    dialog.set_close_response("cancel");
+                    dialog.set_default_response(Some("cancel"));
+
+                    let mut all = accepted;
+                    all.extend(rejected);
+                    let sender = sender.clone();
+                    dialog.choose(
+                        None::<&gtk::Widget>,
+                        None::<&gtk::gio::Cancellable>,
+                        move |response| {
+                            if response == "add" {
+                                sender.input(FilesInput::ConfirmDropFiles(all.clone()));
+                            }
+                        },
+                    );
+                }
+            }
             FilesInput::Refresh => {
                 self.rebuild(&sender);
             }
@@ -680,6 +791,86 @@ impl Component for FilesPage {
             }
         }
     }
+}
+
+fn unique_file_path(dir: &Path, file_name: &str) -> PathBuf {
+    let mut candidate = dir.join(file_name);
+
+    if !candidate.exists() {
+        return candidate;
+    }
+
+    let path = Path::new(file_name);
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(file_name);
+    let extension = path.extension().and_then(|ext| ext.to_str());
+    let mut index = 2;
+
+    loop {
+        let name = match extension {
+            Some(extension) => format!("{stem} ({index}).{extension}"),
+            None => format!("{stem} ({index})"),
+        };
+        candidate = dir.join(name);
+
+        if !candidate.exists() {
+            return candidate;
+        }
+
+        index += 1;
+    }
+}
+
+fn copy_into_directory(dir: &Path, source: &Path) -> io::Result<()> {
+    let Some(file_name) = source.file_name().and_then(|name| name.to_str()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid file name",
+        ));
+    };
+
+    let destination = unique_file_path(dir, file_name);
+    fs::copy(source, destination)?;
+    Ok(())
+}
+
+fn extract_world(dir: &Path, archive_path: &Path) -> io::Result<()> {
+    let stem = archive_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid archive name"))?;
+    let destination = unique_file_path(dir, stem);
+
+    fs::create_dir_all(&destination)?;
+
+    let file = fs::File::open(archive_path)?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err.to_string()))?;
+
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err.to_string()))?;
+
+        if entry.is_dir() || entry.is_symlink() {
+            continue;
+        }
+
+        let Some(relative) = entry.enclosed_name() else {
+            continue;
+        };
+
+        let output = destination.join(relative);
+        if let Some(parent) = output.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut writer = fs::File::create(output)?;
+        io::copy(&mut entry, &mut writer)?;
+    }
+
+    Ok(())
 }
 
 fn read_entries(dir: &Path, kind: FilesKind) -> std::io::Result<Vec<FileEntry>> {

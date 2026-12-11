@@ -565,6 +565,10 @@ pub enum ModsInput {
     /// Local `.jar` / `.jar.disabled` import (file dialog or drag-and-drop).
     OpenImportDialog,
     ImportFiles(Vec<PathBuf>),
+    /// Files dropped on the page, possibly not mods.
+    DropFiles(Vec<PathBuf>),
+    /// Import dropped files after the user confirmed them.
+    ConfirmDropFiles(Vec<PathBuf>),
     /// Run a toggle after the user confirmed it while the game is running.
     PerformAction(PendingModAction),
     /// Activate a row: open the mod's project page.
@@ -577,6 +581,8 @@ pub enum ModsInput {
     KeyboardOpen,
     /// Keyboard: move the current row by this many places.
     KeyboardMove(i32),
+    /// Keyboard: extend selection by this many places.
+    KeyboardRange(i32),
     /// Keyboard: select all visible mods.
     KeyboardSelectAll,
     /// Keyboard: clear the selection.
@@ -651,6 +657,8 @@ pub struct ModsPage {
     /// Keyboard cursor, kept separately from the selection model so rebuilding
     /// the rows does not lose it.
     key_cursor: Rc<std::cell::Cell<u32>>,
+    /// Anchor for Shift+Up/Down range selection.
+    range_anchor: Option<u32>,
     filter_state: Rc<RefCell<ModFilterState>>,
     selection_toggle: gtk::ToggleButton,
     selected: Rc<RefCell<HashSet<String>>>,
@@ -1398,39 +1406,6 @@ impl Component for ModsPage {
             add_named[Some("supported")] = &gtk::Box {
                 set_orientation: gtk::Orientation::Vertical,
 
-                // Support batch drag-and-drop mod import
-                add_controller = gtk::DropTarget::new(
-                    gtk::glib::Type::INVALID,
-                    gtk::gdk::DragAction::COPY,
-                ) {
-                    set_types: &[
-                        gtk::gdk::FileList::static_type(),
-                        gtk::gio::File::static_type(),
-                    ],
-
-                    connect_drop[sender] => move |_, value, _, _| {
-                        let mut paths = Vec::new();
-                        if let Ok(files) = value.get::<gtk::gdk::FileList>() {
-                            for file in files.files() {
-                                if let Some(path) = file.path() {
-                                    paths.push(path);
-                                }
-                            }
-                        } else if let Ok(file) = value.get::<gtk::gio::File>()
-                            && let Some(path) = file.path()
-                        {
-                            paths.push(path);
-                        }
-
-                        if paths.is_empty() {
-                            false
-                        } else {
-                            sender.input(ModsInput::ImportFiles(paths));
-                            true
-                        }
-                    },
-                },
-
                 // Top search, filter, refresh, and selection-mode toolbar
                 adw::Clamp {
                     set_maximum_size: 720,
@@ -1835,6 +1810,7 @@ impl Component for ModsPage {
             current: None,
             mod_list,
             key_cursor: Rc::new(key_cursor),
+            range_anchor: None,
             filter_state,
             selection_toggle: gtk::ToggleButton::new(),
             selected: Rc::new(RefCell::new(HashSet::new())),
@@ -1892,12 +1868,15 @@ impl Component for ModsPage {
 
                 let button = crate::widgets::shortcuts::is_button(focus.as_ref());
                 let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+                let shift = state.contains(gtk::gdk::ModifierType::SHIFT_MASK);
 
                 match key {
                     gtk::gdk::Key::space if !button => sender.input(ModsInput::KeyboardToggle),
                     gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter if !button => {
                         sender.input(ModsInput::KeyboardOpen);
                     }
+                    gtk::gdk::Key::Up if shift => sender.input(ModsInput::KeyboardRange(-1)),
+                    gtk::gdk::Key::Down if shift => sender.input(ModsInput::KeyboardRange(1)),
                     gtk::gdk::Key::Up => sender.input(ModsInput::KeyboardMove(-1)),
                     gtk::gdk::Key::Down => sender.input(ModsInput::KeyboardMove(1)),
                     gtk::gdk::Key::Home => sender.input(ModsInput::KeyboardScroll(false)),
@@ -2090,6 +2069,8 @@ impl Component for ModsPage {
                         self.selection_toggle.set_active(true);
                     }
 
+                    self.range_anchor = Some(position);
+
                     if selected {
                         self.selected.borrow_mut().remove(&file_name);
                     } else {
@@ -2125,11 +2106,50 @@ impl Component for ModsPage {
                 let target =
                     (self.key_cursor.get() as i32 + delta).clamp(0, count as i32 - 1) as u32;
                 self.key_cursor.set(target);
+                self.range_anchor = None;
                 self.mod_list.selection_model.set_selected(target);
                 self.mod_list.view.grab_focus();
                 self.mod_list
                     .view
                     .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+            }
+            ModsInput::KeyboardRange(delta) => {
+                let count = self.mod_list.len();
+
+                if count == 0 {
+                    return;
+                }
+
+                let current = self.key_cursor.get().min(count - 1);
+                let anchor = self.range_anchor.unwrap_or(current);
+                let target = (current as i32 + delta).clamp(0, count as i32 - 1) as u32;
+                let (start, end) = if anchor <= target {
+                    (anchor, target)
+                } else {
+                    (target, anchor)
+                };
+
+                if !self.selection_toggle.is_active() {
+                    self.selection_toggle.set_active(true);
+                }
+
+                for position in start..=end {
+                    if let Some(item) = self.mod_list.get(position) {
+                        let file_name = item.borrow().entry.file_name.clone();
+                        self.selected.borrow_mut().insert(file_name.clone());
+
+                        if let Some(check) = self.checkboxes.borrow().get(&file_name)
+                            && !check.is_active()
+                        {
+                            check.set_active(true);
+                        }
+                    }
+                }
+
+                self.key_cursor.set(target);
+                self.range_anchor = Some(anchor);
+                self.mod_list.selection_model.set_selected(target);
+                self.mod_list.view.grab_focus();
             }
             ModsInput::KeyboardSelectAll => {
                 if !self.all_visible_selected() {
@@ -2141,6 +2161,7 @@ impl Component for ModsPage {
             }
             ModsInput::KeyboardClear => {
                 self.selected.borrow_mut().clear();
+                self.range_anchor = None;
                 self.selection_toggle.set_active(false);
                 self.rebuild_list(&sender);
             }
@@ -2219,6 +2240,58 @@ impl Component for ModsPage {
             ModsInput::ImportFiles(paths) => {
                 if !self.is_vanilla() && !self.is_busy() && !paths.is_empty() {
                     self.spawn_import(&sender, paths);
+                }
+            }
+            ModsInput::ConfirmDropFiles(paths) => {
+                if !self.is_vanilla() && !self.is_busy() && !paths.is_empty() {
+                    self.spawn_import(&sender, paths);
+                }
+            }
+            ModsInput::DropFiles(paths) => {
+                if self.is_vanilla() || self.is_busy() || paths.is_empty() {
+                    return;
+                }
+
+                let (mods, others): (Vec<PathBuf>, Vec<PathBuf>) =
+                    paths.into_iter().partition(|path| {
+                        path.extension()
+                            .and_then(|ext| ext.to_str())
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
+                            || path
+                                .file_name()
+                                .and_then(|name| name.to_str())
+                                .is_some_and(|name| {
+                                    name.to_ascii_lowercase().ends_with(".jar.disabled")
+                                })
+                    });
+
+                if others.is_empty() {
+                    self.spawn_import(&sender, mods);
+                } else {
+                    let heading = t!("instance-mods-drop-mismatch-title", "Not a mod file");
+                    let body = t!(
+                        "instance-mods-drop-mismatch-body",
+                        "Some dropped files do not look like mods. Add them anyway?"
+                    );
+                    let cancel = t!("instance-mods-drop-cancel", "Cancel");
+                    let confirm = t!("instance-mods-drop-confirm", "Add Anyway");
+                    let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
+                    dialog.add_responses(&[("cancel", &cancel), ("add", &confirm)]);
+                    dialog.set_close_response("cancel");
+                    dialog.set_default_response(Some("cancel"));
+
+                    let mut all = mods;
+                    all.extend(others);
+                    let sender = sender.clone();
+                    dialog.choose(
+                        None::<&gtk::Widget>,
+                        None::<&gtk::gio::Cancellable>,
+                        move |response| {
+                            if response == "add" {
+                                sender.input(ModsInput::ConfirmDropFiles(all.clone()));
+                            }
+                        },
+                    );
                 }
             }
         }
