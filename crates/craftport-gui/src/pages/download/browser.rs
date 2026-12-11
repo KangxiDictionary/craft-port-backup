@@ -524,8 +524,28 @@ impl BrowserPage {
         };
 
         let adjustment = scrolled.vadjustment();
+        eprintln!(
+            "scroll_to_top before: value={} upper={} page={}",
+            adjustment.value(),
+            adjustment.upper(),
+            adjustment.page_size()
+        );
         adjustment.set_value(0.0);
-        gtk::glib::idle_add_local_once(move || adjustment.set_value(0.0));
+        let view = self.list_view.view.clone();
+        let adjustment = adjustment.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
+            eprintln!(
+                "scroll_to_top timeout: value={} upper={}",
+                adjustment.value(),
+                adjustment.upper()
+            );
+            adjustment.set_value(0.0);
+            view.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+            eprintln!(
+                "scroll_to_top after scroll_to: value={}",
+                adjustment.value()
+            );
+        });
     }
 
     fn announce_selection(&mut self, sender: &ComponentSender<Self>) {
