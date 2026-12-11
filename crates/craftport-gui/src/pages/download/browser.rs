@@ -524,27 +524,46 @@ impl BrowserPage {
         };
 
         let adjustment = scrolled.vadjustment();
-        eprintln!(
-            "scroll_to_top before: value={} upper={} page={}",
-            adjustment.value(),
-            adjustment.upper(),
-            adjustment.page_size()
-        );
-        adjustment.set_value(0.0);
         let view = self.list_view.view.clone();
-        let adjustment = adjustment.clone();
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(200), move || {
-            eprintln!(
-                "scroll_to_top timeout: value={} upper={}",
-                adjustment.value(),
-                adjustment.upper()
-            );
-            adjustment.set_value(0.0);
-            view.scroll_to(0, gtk::ListScrollFlags::NONE, None);
-            eprintln!(
-                "scroll_to_top after scroll_to: value={}",
-                adjustment.value()
-            );
+
+        // Wait for the new rows to be laid out before measuring the start.
+        let adjustment_start = adjustment.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(16), move || {
+            let start = adjustment_start.value();
+
+            if start <= 0.5 {
+                adjustment_start.set_value(0.0);
+                return;
+            }
+
+            let started = std::time::Instant::now();
+            let duration = std::time::Duration::from_millis(240);
+            let adjustment_anim = adjustment_start.clone();
+            let view_anim = view.clone();
+
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+                let progress = (started.elapsed().as_secs_f64() / duration.as_secs_f64()).min(1.0);
+                // Ease out so the last rows visibly settle instead of jumping.
+                let eased = 1.0 - (1.0 - progress).powi(3);
+                adjustment_anim.set_value(start * (1.0 - eased));
+
+                if progress >= 1.0 {
+                    adjustment_anim.set_value(0.0);
+                    view_anim.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+                    gtk::glib::ControlFlow::Break
+                } else {
+                    gtk::glib::ControlFlow::Continue
+                }
+            });
+        });
+
+        // The page may finish allocating after the animation; make sure the
+        // final position is still the top.
+        let adjustment_check = adjustment.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(450), move || {
+            if adjustment_check.value() > 0.5 {
+                adjustment_check.set_value(0.0);
+            }
         });
     }
 
