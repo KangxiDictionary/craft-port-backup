@@ -587,6 +587,8 @@ pub enum ModsInput {
     KeyboardSelectAll,
     /// Keyboard: clear the selection.
     KeyboardClear,
+    /// Keyboard: move focus from the search field back to the list.
+    KeyboardFocusList,
     /// Keyboard: scroll the list to top or bottom.
     KeyboardScroll(bool),
 }
@@ -1862,6 +1864,11 @@ impl Component for ModsPage {
                 let text_input = crate::widgets::shortcuts::is_text_input(focus.as_ref());
                 let empty_input = crate::widgets::shortcuts::text_input_is_empty(focus.as_ref());
 
+                if text_input && key == gtk::gdk::Key::Escape {
+                    sender.input(ModsInput::KeyboardFocusList);
+                    return gtk::glib::Propagation::Stop;
+                }
+
                 if text_input && !empty_input {
                     return gtk::glib::Propagation::Proceed;
                 }
@@ -2164,6 +2171,9 @@ impl Component for ModsPage {
                 self.range_anchor = None;
                 self.selection_toggle.set_active(false);
                 self.rebuild_list(&sender);
+            }
+            ModsInput::KeyboardFocusList => {
+                self.mod_list.view.grab_focus();
             }
             ModsInput::KeyboardScroll(to_bottom) => {
                 let target = if to_bottom {

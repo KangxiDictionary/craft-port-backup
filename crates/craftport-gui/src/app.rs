@@ -1071,6 +1071,17 @@ impl SimpleComponent for AppModel {
                     .as_deref()
                     .is_some_and(|tag| tag != AppView::Main.tag());
 
+                if key == gtk::gdk::Key::Escape && text_input {
+                    if let Some(window) = focus_root
+                        .root()
+                        .and_then(|root| root.downcast::<gtk::Window>().ok())
+                    {
+                        gtk::prelude::GtkWindowExt::set_focus(&window, None::<&gtk::Widget>);
+                    }
+
+                    return gtk::glib::Propagation::Stop;
+                }
+
                 if key == gtk::gdk::Key::BackSpace {
                     // Never steal Backspace from a text field, even when it is
                     // currently empty: it belongs to the editor.

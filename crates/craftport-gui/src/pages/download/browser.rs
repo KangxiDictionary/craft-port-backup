@@ -454,6 +454,8 @@ pub enum BrowserInput {
     KeyboardSelectAll,
     /// Keyboard: clear the selection.
     KeyboardClear,
+    /// Keyboard: move focus from the search field back to the list.
+    KeyboardFocusList,
     /// Keyboard: scroll the list to its top or bottom.
     KeyboardScroll(bool),
     RefreshForce,
@@ -1528,6 +1530,11 @@ impl Component for BrowserPage {
                 let text_input = crate::widgets::shortcuts::is_text_input(focus.as_ref());
                 let empty_input = crate::widgets::shortcuts::text_input_is_empty(focus.as_ref());
 
+                if text_input && key == gtk::gdk::Key::Escape {
+                    sender.input(BrowserInput::KeyboardFocusList);
+                    return gtk::glib::Propagation::Stop;
+                }
+
                 if text_input && !empty_input {
                     return gtk::glib::Propagation::Proceed;
                 }
@@ -1713,6 +1720,9 @@ impl Component for BrowserPage {
             BrowserInput::KeyboardClear => {
                 self.range_anchor = None;
                 self.clear_selection();
+            }
+            BrowserInput::KeyboardFocusList => {
+                self.list_view.view.grab_focus();
             }
             BrowserInput::KeyboardScroll(to_bottom) => {
                 if let Some(scrolled) = self
