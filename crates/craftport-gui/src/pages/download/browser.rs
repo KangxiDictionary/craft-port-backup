@@ -512,12 +512,19 @@ impl BrowserPage {
     /// callback runs once the new rows have been allocated, so the adjustment
     /// is not restored by the list view afterwards.
     fn scroll_to_top(&self) {
-        let Some(adjustment) = self.list_view.view.vadjustment() else {
+        // The list is wrapped in a box together with the pager, so the
+        // scrolled window owns the adjustment the user actually moves.
+        let Some(scrolled) = self
+            .list_view
+            .view
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_then(|widget| widget.downcast::<gtk::ScrolledWindow>().ok())
+        else {
             return;
         };
 
+        let adjustment = scrolled.vadjustment();
         adjustment.set_value(0.0);
-        let adjustment = adjustment.clone();
         gtk::glib::idle_add_local_once(move || adjustment.set_value(0.0));
     }
 
