@@ -86,6 +86,12 @@
     <content_rating type="oars-1.1" />
 
     <releases>
+        <release version="0.3.0" date="2026-12-11">
+            <url type="details">https://github.com/craftportapp/craft-port/releases/tag/v0.3.0</url>
+            <description>
+                <p>Instance safety confirmations, task undo and redo, keyboard navigation, contextual file drops, compact lists, configurable download page size, and many interface refinements.</p>
+            </description>
+        </release>
         <release version="0.2.0" date="2026-12-05">
             <url type="details">https://github.com/craftportapp/craft-port/releases/tag/v0.2.0</url>
             <description>
