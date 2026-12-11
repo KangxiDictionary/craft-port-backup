@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craftport_common::Language;
 use craftport_common::platform::is_flatpak;
 use craftport_common::string::{format_env_vars, parse_env_vars};
-use craftport_core::config::{InstanceDefaultTab, ProxyType};
+use craftport_core::config::{DOWNLOAD_PAGE_SIZES, InstanceDefaultTab, ProxyType};
 use craftport_core::java::{self, JavaInstallation, JavaSource};
 use craftport_core::{LauncherConfig, LauncherDirs};
 use craftport_minecraft::DownloadSource;
@@ -77,6 +77,7 @@ pub enum SettingsInput {
     SetLogAlwaysScroll(bool),
     SetInstanceDefaultTab(InstanceDefaultTab),
     SetCompactResourceLists(bool),
+    SetDownloadPageSize(u32),
     SetLogWrapIndent(bool),
     SetProxyType(ProxyType),
     SetProxyHost(String),
@@ -105,6 +106,13 @@ pub enum SettingsInput {
     SetCurseForgeKey(String),
     CurseForgeKeySaved(Result<String, String>),
     Refresh,
+}
+
+fn page_size_index(value: u32) -> u32 {
+    DOWNLOAD_PAGE_SIZES
+        .iter()
+        .position(|size| *size == value)
+        .unwrap_or(1) as u32
 }
 
 impl SettingsPage {
@@ -685,6 +693,28 @@ impl SimpleComponent for SettingsPage {
 
                 add = &adw::ComboRow {
                     #[watch]
+                    set_title: &t!(
+                        "settings-download-page-size-title",
+                        "Results per Page"
+                    ),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-download-page-size-subtitle",
+                        "Items requested at once. Larger pages load faster but are capped at 50 to avoid platform rate limits"
+                    ),
+                    set_model: Some(&page_size_model),
+                    #[watch]
+                    set_selected: page_size_index(model.config.read().download_page_size),
+                    connect_selected_notify[sender] => move |row| {
+                        let index = row.selected();
+                        if let Some(&size) = DOWNLOAD_PAGE_SIZES.get(index as usize) {
+                            sender.input(SettingsInput::SetDownloadPageSize(size));
+                        }
+                    }
+                },
+
+                add = &adw::ComboRow {
+                    #[watch]
                     set_title: &t!("settings-instances-default-tab-title", "Default Tab"),
                     #[watch]
                     set_subtitle: &t!(
@@ -804,6 +834,13 @@ impl SimpleComponent for SettingsPage {
         sender: relm4::prelude::ComponentSender<Self>,
     ) -> relm4::prelude::ComponentParts<Self> {
         let language_model = gtk::StringList::new(&[]);
+
+        let page_size_strings: Vec<String> = DOWNLOAD_PAGE_SIZES
+            .iter()
+            .map(|size| size.to_string())
+            .collect();
+        let page_size_refs: Vec<&str> = page_size_strings.iter().map(String::as_str).collect();
+        let page_size_model = gtk::StringList::new(&page_size_refs);
 
         let instance_tab_model = gtk::StringList::new(&[
             &t!("instance-navigation-page-settings", "Settings"),
@@ -957,6 +994,9 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetCompactResourceLists(value) => {
                 self.update_field(value, |c| &mut c.compact_resource_lists, &sender);
+            }
+            SettingsInput::SetDownloadPageSize(value) => {
+                self.update_field(value, |c| &mut c.download_page_size, &sender);
             }
             SettingsInput::SetProxyType(kind) => {
                 self.update_field(kind, |c| &mut c.proxy_type, &sender);

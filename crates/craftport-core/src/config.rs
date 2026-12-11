@@ -183,6 +183,18 @@ pub struct LauncherConfig {
     /// Use dense rows in resource lists.
     #[serde(default)]
     pub compact_resource_lists: bool,
+    /// Number of download results requested per page.
+    #[serde(default = "default_download_page_size")]
+    pub download_page_size: u32,
+}
+
+/// Page sizes offered in settings. Kept at or below 50 because CurseForge
+/// rejects larger pages and to avoid rate limiting on both platforms.
+pub const DOWNLOAD_PAGE_SIZES: [u32; 4] = [10, 20, 30, 50];
+pub const DOWNLOAD_PAGE_SIZE_DEFAULT: u32 = 20;
+
+fn default_download_page_size() -> u32 {
+    DOWNLOAD_PAGE_SIZE_DEFAULT
 }
 
 fn default_true() -> bool {
@@ -225,6 +237,7 @@ impl Default for LauncherConfig {
             instance_default_tab: InstanceDefaultTab::Mods,
             log_wrap_indent: true,
             compact_resource_lists: false,
+            download_page_size: DOWNLOAD_PAGE_SIZE_DEFAULT,
         }
     }
 }
@@ -344,6 +357,7 @@ impl LauncherConfig {
             instance_default_tab: InstanceDefaultTab::Mods,
             log_wrap_indent: true,
             compact_resource_lists: false,
+            download_page_size: DOWNLOAD_PAGE_SIZE_DEFAULT,
         }
     }
 
@@ -533,6 +547,7 @@ mod tests {
                     instance_default_tab: InstanceDefaultTab::Mods,
                     log_wrap_indent: true,
                     compact_resource_lists: false,
+                    download_page_size: DOWNLOAD_PAGE_SIZE_DEFAULT,
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");

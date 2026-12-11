@@ -34,7 +34,10 @@ use crate::{
     t,
 };
 
-const PAGE_LIMIT: u32 = 20;
+const MIN_PAGE_SIZE: u32 = 10;
+/// CurseForge rejects pages above 50, and larger requests are more likely to
+/// trip either platform's rate limits.
+const MAX_PAGE_SIZE: u32 = 50;
 const CURSEFORGE_MAX_RESULTS: u32 = 10_000;
 
 /// Label shown in the game version drop-down for "no filter".
@@ -363,6 +366,8 @@ pub struct BrowserPage {
     filter: AssetFilterState,
     total_hits: u32,
     list_view: TypedListView<AssetRowItem, gtk::SingleSelection>,
+    page_adjustment: gtk::Adjustment,
+    page_button: gtk::MenuButton,
     state: LoadState,
     /// Page change in flight; the list stays visible and the clicked button spins.
     paging: Option<PageDirection>,
@@ -430,8 +435,11 @@ pub enum BrowserInput {
     LoaderChanged(Option<String>),
     GameVersionChanged(usize),
     SortChanged(SearchIndex),
+    FirstPage,
     PrevPage,
     NextPage,
+    LastPage,
+    GoToPage,
     RefreshForce,
     ToggleSelect {
         project_id: String,
@@ -598,6 +606,7 @@ impl BrowserPage {
         // Since the bottom navigation bar is hidden during loading and error states,
         // incorrect page numbers won't be displayed, so there's no need to wait until completion to update.
         self.filter.offset = offset;
+        self.sync_page_adjustment();
         let client = self.client.clone();
         let cache_dir = self.cache_dir.clone();
         let download_source = self.config.read().download_source;
@@ -683,13 +692,35 @@ impl BrowserPage {
         });
     }
 
+    fn page_size(&self) -> u32 {
+        self.filter.limit.max(1)
+    }
+
+    fn current_page(&self) -> u32 {
+        (self.filter.offset / self.page_size()).saturating_add(1)
+    }
+
+    fn total_pages(&self) -> u32 {
+        if self.total_hits == 0 {
+            return 0;
+        }
+
+        self.total_hits.div_ceil(self.page_size())
+    }
+
+    fn sync_page_adjustment(&self) {
+        let total = self.total_pages().max(1);
+        self.page_adjustment.set_upper(total as f64);
+        self.page_adjustment
+            .set_value(self.current_page().min(total) as f64);
+    }
+
     fn current_page_display(&self) -> String {
         if self.total_hits == 0 {
             return "0 / 0".to_string();
         }
-        let current = (self.filter.offset / PAGE_LIMIT).saturating_add(1);
-        let total = self.total_hits.div_ceil(PAGE_LIMIT);
-        format!("{current} / {total}")
+
+        format!("{} / {}", self.current_page(), self.total_pages())
     }
 
     fn can_go_prev(&self) -> bool {
@@ -1180,12 +1211,22 @@ impl Component for BrowserPage {
                         gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
 
-                    // Bottom: Pagination bar
                     gtk::Box {
                         set_orientation: gtk::Orientation::Horizontal,
                         set_halign: gtk::Align::Center,
-                        set_spacing: 12,
-                        set_margin_bottom: 16,
+                        set_spacing: 6,
+                        set_margin_top: 8,
+                        set_margin_bottom: 8,
+
+                        gtk::Button {
+                            add_css_class: "flat",
+                            set_icon_name: "go-first-symbolic",
+                            set_tooltip_text: Some(&t!("download-browser-first-page", "First page")),
+                            #[watch]
+                            set_sensitive: model.paging.is_none() && model.can_go_prev(),
+                            connect_clicked => BrowserInput::FirstPage,
+                        },
+
                         gtk::Button {
                             #[watch]
                             set_sensitive: model.paging.is_none() && model.can_go_prev(),
@@ -1212,10 +1253,44 @@ impl Component for BrowserPage {
                             },
                         },
 
-                        gtk::Label {
-                            add_css_class: "numeric",
+                        #[name = "page_button"]
+                        gtk::MenuButton {
+                            add_css_class: "flat",
                             #[watch]
                             set_label: &model.current_page_display(),
+                            set_tooltip_text: Some(&t!("download-browser-go-to-page", "Go to page")),
+                            #[watch]
+                            set_sensitive: model.total_hits > 0,
+
+                            #[wrap(Some)]
+                            set_popover = &gtk::Popover {
+                                gtk::Box {
+                                    set_orientation: gtk::Orientation::Horizontal,
+                                    set_spacing: 6,
+                                    set_margin_top: 6,
+                                    set_margin_bottom: 6,
+                                    set_margin_start: 6,
+                                    set_margin_end: 6,
+
+                                    gtk::SpinButton {
+                                        set_adjustment: &model.page_adjustment,
+                                        set_numeric: true,
+                                        set_digits: 0,
+                                        set_width_chars: 4,
+                                        connect_activate[sender] => move |_| {
+                                            sender.input(BrowserInput::GoToPage);
+                                        },
+                                    },
+
+                                    gtk::Button {
+                                        set_label: &t!("download-browser-go", "Go"),
+                                        add_css_class: "suggested-action",
+                                        connect_clicked[sender] => move |_| {
+                                            sender.input(BrowserInput::GoToPage);
+                                        },
+                                    },
+                                },
+                            },
                         },
 
                         gtk::Button {
@@ -1241,8 +1316,16 @@ impl Component for BrowserPage {
                                 },
                             },
                         },
-                    },
 
+                        gtk::Button {
+                            add_css_class: "flat",
+                            set_icon_name: "go-last-symbolic",
+                            set_tooltip_text: Some(&t!("download-browser-last-page", "Last page")),
+                            #[watch]
+                            set_sensitive: model.paging.is_none() && model.can_go_next(),
+                            connect_clicked => BrowserInput::LastPage,
+                        },
+                    },
                         },
                     },
                 },
@@ -1338,7 +1421,11 @@ impl Component for BrowserPage {
             category: None,
             sort_by: SearchIndex::Relevance,
             offset: 0,
-            limit: PAGE_LIMIT,
+            limit: init
+                .config
+                .read()
+                .download_page_size
+                .clamp(MIN_PAGE_SIZE, MAX_PAGE_SIZE),
         };
 
         let version_model = gtk::StringList::new(&[&all_versions_label()]);
@@ -1353,6 +1440,8 @@ impl Component for BrowserPage {
             filter,
             total_hits: 0,
             list_view,
+            page_adjustment: gtk::Adjustment::new(1.0, 1.0, 1.0, 1.0, 10.0, 0.0),
+            page_button: gtk::MenuButton::new(),
             state: LoadState::Idle,
             paging: None,
             request_id: 0,
@@ -1381,6 +1470,7 @@ impl Component for BrowserPage {
         let widgets = view_output!();
 
         // Attach virtualized list view into the scrollable clamp
+        model.page_button = widgets.page_button.clone();
         widgets.list_box.prepend(&model.list_view.view);
 
         // Contextual action bar contents
@@ -1450,16 +1540,40 @@ impl Component for BrowserPage {
                     self.spawn_search(&sender, 0, false, None);
                 }
             }
+            BrowserInput::FirstPage => {
+                if self.can_go_prev() && self.paging.is_none() {
+                    self.spawn_search(&sender, 0, false, None);
+                }
+            }
             BrowserInput::PrevPage => {
                 if self.can_go_prev() && self.paging.is_none() {
-                    let target_offset = self.filter.offset.saturating_sub(PAGE_LIMIT);
+                    let target_offset = self.filter.offset.saturating_sub(self.page_size());
                     self.spawn_search(&sender, target_offset, false, Some(PageDirection::Prev));
                 }
             }
             BrowserInput::NextPage => {
                 if self.can_go_next() && self.paging.is_none() {
-                    let target_offset = self.filter.offset.saturating_add(PAGE_LIMIT);
+                    let target_offset = self.filter.offset.saturating_add(self.page_size());
                     self.spawn_search(&sender, target_offset, false, Some(PageDirection::Next));
+                }
+            }
+            BrowserInput::LastPage => {
+                if self.can_go_next() && self.paging.is_none() {
+                    let target_offset = self.total_pages().saturating_sub(1) * self.page_size();
+                    self.spawn_search(&sender, target_offset, false, None);
+                }
+            }
+            BrowserInput::GoToPage => {
+                self.page_button.popdown();
+
+                let target_page =
+                    (self.page_adjustment.value() as u32).clamp(1, self.total_pages().max(1));
+
+                if target_page != self.current_page() && !self.is_loading() {
+                    let target_offset = (target_page - 1) * self.page_size();
+                    self.spawn_search(&sender, target_offset, false, None);
+                } else {
+                    self.sync_page_adjustment();
                 }
             }
             BrowserInput::RefreshForce => {
@@ -1548,11 +1662,29 @@ impl Component for BrowserPage {
                 }
             }
             BrowserInput::Refresh => {
-                let compact = self.config.read().compact_resource_lists;
+                let (compact, page_size) = {
+                    let config = self.config.read();
+                    (
+                        config.compact_resource_lists,
+                        config
+                            .download_page_size
+                            .clamp(MIN_PAGE_SIZE, MAX_PAGE_SIZE),
+                    )
+                };
 
                 if compact != self.compact {
                     self.compact = compact;
                     self.rebuild_list();
+                }
+
+                if page_size != self.filter.limit {
+                    self.filter.limit = page_size;
+                    self.filter.offset = 0;
+                    self.sync_page_adjustment();
+
+                    if !matches!(self.state, LoadState::Idle) {
+                        self.spawn_search(&sender, 0, false, None);
+                    }
                 }
             }
         }
@@ -1580,6 +1712,7 @@ impl Component for BrowserPage {
                         self.state = LoadState::Ready;
                         self.total_hits = total_hits;
                         self.current_items = items;
+                        self.sync_page_adjustment();
                         self.rebuild_list();
                         self.scroll_to_top();
                     }

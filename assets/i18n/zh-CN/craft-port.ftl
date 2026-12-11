@@ -263,8 +263,14 @@ download-browser-empty-title = 未找到结果
 download-browser-error-search-projects = 搜索项目失败：{ $err }
 # Source: Failed to Load Projects
 download-browser-error-title = 加载项目失败
+# Source: First page
+download-browser-first-page = 第一页
 # Source: Filter by Minecraft version
 download-browser-game-version-tooltip = 按 Minecraft 版本筛选
+# Source: Go
+download-browser-go = 跳转
+# Source: Go to page
+download-browser-go-to-page = 跳转到指定页
 # Source: Review
 download-browser-install-selected = 检查并安装
 # Source: Installed
@@ -273,6 +279,8 @@ download-browser-installed = 已安装
 download-browser-instance-none = 不指定实例
 # Source: Show which resources are already installed in this instance
 download-browser-instance-tooltip = 显示哪些资源已安装到该实例
+# Source: Last page
+download-browser-last-page = 最后一页
 # Source: All Loaders
 download-browser-loader-all = 全部加载器
 # Source: Searching projects...
@@ -1085,6 +1093,10 @@ reauth-dialog-heading = 会话已过期
 reauth-dialog-sign-in = 登录
 # Source: Advanced
 settings-advanced-title = 高级
+# Source: Items requested at once. Larger pages load faster but are capped at 50 to avoid platform rate limits
+settings-download-page-size-subtitle = 每次请求的条目数量。数值越大加载越快，但为避免平台限流最多 50 条
+# Source: Results per Page
+settings-download-page-size-title = 每页结果数
 # Source: Clear custom API key and restore default
 settings-downloads-cf-api-key-clear = 清除自定义 API 密钥并恢复默认
 # Source: CurseForge API Key
