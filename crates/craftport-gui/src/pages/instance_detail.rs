@@ -17,7 +17,7 @@ use crate::pages::instance_detail::files::{
     FilesInit, FilesInput, FilesKind, FilesOutput, FilesPage,
 };
 use crate::pages::instance_detail::logs::{LogsInit, LogsInput, LogsOutput, LogsPage};
-use crate::pages::instance_detail::mods::{ModsInit, ModsInput, ModsOutput, ModsPage};
+use crate::pages::instance_detail::mods::{ModsInit, ModsInput, ModsOutput, ModsPage, RunningMods};
 use crate::pages::instance_detail::settings::{
     InstanceSettings, InstanceSettingsInit, InstanceSettingsInput, InstanceSettingsOutput,
 };
@@ -393,6 +393,7 @@ pub struct InstanceDetailInit {
     pub instances: Arc<SharedState<InstanceManager>>,
     pub icon_cache: Arc<crate::icon_cache::IconCache>,
     pub game_running: Arc<SharedState<bool>>,
+    pub running_mods: RunningMods,
 }
 
 #[relm4::component(pub)]
@@ -683,6 +684,7 @@ impl SimpleComponent for InstanceDetail {
                 instances: Arc::clone(&init.instances),
                 icon_cache: Arc::clone(&init.icon_cache),
                 game_running: Arc::clone(&init.game_running),
+                running_mods: Arc::clone(&init.running_mods),
             })
             .forward(sender.input_sender(), |msg| match msg {
                 ModsOutput::ShowToast(message) => InstanceDetailInput::ShowToast(message),

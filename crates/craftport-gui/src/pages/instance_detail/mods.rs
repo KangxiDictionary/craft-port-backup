@@ -97,6 +97,7 @@ pub struct ModRowItem {
     /// update a row in place when a mod is enabled or disabled.
     row_titles: RowTitleRegistry,
     compact: bool,
+    locked: bool,
     /// Scroll position captured when the row was pressed, so a click that
     /// focuses a partially visible row can be undone.
     scroll_anchor: Rc<Cell<f64>>,
@@ -301,6 +302,17 @@ impl RelmListItem for ModRowItem {
                     glib::Propagation::Stop
                 }
             });
+
+            if self.locked {
+                let tooltip = t!(
+                    "instance-mods-locked-running",
+                    "Enabled when the game started; cannot be disabled while it runs"
+                );
+                widgets.switch.set_sensitive(false);
+                widgets.switch.set_tooltip_text(Some(&tooltip));
+                widgets.delete_btn.set_sensitive(false);
+                widgets.delete_btn.set_tooltip_text(Some(&tooltip));
+            }
 
             widgets.delete_btn.connect_clicked({
                 let sender = self.sender.clone();
@@ -518,11 +530,15 @@ struct ModFilterState {
     status: ModStatusFilter,
 }
 
+/// Mods enabled when the currently running game was launched.
+pub type RunningMods = Arc<SharedState<Option<(String, HashSet<String>)>>>;
+
 pub struct ModsInit {
     pub config: Arc<SharedState<LauncherConfig>>,
     pub instances: Arc<SharedState<InstanceManager>>,
     pub icon_cache: Arc<IconCache>,
     pub game_running: Arc<SharedState<bool>>,
+    pub running_mods: RunningMods,
 }
 
 /// Mod operation waiting for the "game is running" confirmation.
@@ -679,6 +695,7 @@ pub struct ModsPage {
     textures: Rc<RefCell<HashMap<String, gtk::gdk::Texture>>>,
     icon_cache: Arc<IconCache>,
     game_running: Arc<SharedState<bool>>,
+    running_mods: RunningMods,
     compact: bool,
     row_titles: RowTitleRegistry,
     scroll_anchor: Rc<Cell<f64>>,
@@ -769,6 +786,45 @@ impl ModsPage {
         !self.selected.borrow().is_empty()
     }
 
+    fn filter_locked_for_delete(
+        &self,
+        names: Vec<String>,
+        sender: &ComponentSender<Self>,
+    ) -> Vec<String> {
+        let before = names.len();
+        let names: Vec<String> = names
+            .into_iter()
+            .filter(|name| !self.is_locked(name))
+            .collect();
+
+        if names.len() != before {
+            let _ = sender.output(ModsOutput::ShowToast(t!(
+                "instance-mods-locked-delete-toast",
+                "Mods enabled when the game started cannot be deleted while it runs"
+            )));
+        }
+
+        names
+    }
+
+    /// Whether this file was enabled when the currently running game started.
+    fn is_locked(&self, file_name: &str) -> bool {
+        if !*self.game_running.read() {
+            return false;
+        }
+
+        let Some(current) = self.current.as_deref() else {
+            return false;
+        };
+
+        self.running_mods
+            .read()
+            .as_ref()
+            .is_some_and(|(instance_id, enabled)| {
+                instance_id == current && enabled.contains(file_name)
+            })
+    }
+
     /// Put a switch back to the mod's on-disk state before asking for
     /// confirmation; GTK has already drawn the attempted toggle.
     fn restore_switch(&self, file_name: &str) {
@@ -819,6 +875,8 @@ impl ModsPage {
     }
 
     fn row_item(&self, entry: ModEntry, sender: &ComponentSender<Self>) -> ModRowItem {
+        let locked = self.is_locked(&entry.file_name);
+
         ModRowItem {
             entry,
             sender: sender.clone(),
@@ -831,6 +889,7 @@ impl ModsPage {
             textures: Rc::clone(&self.textures),
             icon_cache: Arc::clone(&self.icon_cache),
             compact: self.compact,
+            locked,
             row_titles: Rc::clone(&self.row_titles),
             scroll_anchor: Rc::clone(&self.scroll_anchor),
             adjustment: self.adjustment.clone(),
@@ -1094,32 +1153,6 @@ impl ModsPage {
 
             ModsCmdOutput::Imported { request_id, result }
         });
-    }
-
-    fn confirm_running(&self, action: PendingModAction, sender: &ComponentSender<Self>) {
-        let heading = t!("instance-mods-running-title", "The game is running");
-        let body = t!(
-            "instance-mods-running-body",
-            "Changing mods while Minecraft is running can crash the game. Continue anyway?"
-        );
-        let cancel = t!("instance-mods-running-cancel", "Cancel");
-        let confirm = t!("instance-mods-running-confirm", "Continue");
-
-        let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
-        dialog.add_responses(&[("cancel", &cancel), ("change", &confirm)]);
-        dialog.set_close_response("cancel");
-        dialog.set_default_response(Some("cancel"));
-
-        let sender = sender.clone();
-        dialog.choose(
-            None::<&gtk::Widget>,
-            None::<&gtk::gio::Cancellable>,
-            move |response| {
-                if response == "change" {
-                    sender.input(ModsInput::PerformAction(action.clone()));
-                }
-            },
-        );
     }
 
     fn perform_action(&mut self, action: PendingModAction, sender: &ComponentSender<Self>) {
@@ -1735,6 +1768,8 @@ impl Component for ModsPage {
 
         init.config
             .subscribe(sender.input_sender(), |_| ModsInput::Refresh);
+        init.running_mods
+            .subscribe(sender.input_sender(), |_| ModsInput::Refresh);
 
         // Filter, sort and refresh live in one "view options" menu, which keeps
         // the toolbar down to a search field and two buttons.
@@ -1849,6 +1884,7 @@ impl Component for ModsPage {
             textures: Rc::new(RefCell::new(HashMap::new())),
             icon_cache: init.icon_cache,
             game_running: init.game_running,
+            running_mods: init.running_mods,
             compact,
             row_titles: Rc::new(RefCell::new(HashMap::new())),
             scroll_anchor: Rc::new(Cell::new(0.0)),
@@ -2058,32 +2094,42 @@ impl Component for ModsPage {
                     return;
                 }
 
-                if !self.is_busy() {
-                    let action = PendingModAction::Toggle {
-                        file_name: file_name.clone(),
-                        enabled,
-                    };
+                if self.is_locked(&file_name) {
+                    self.restore_switch(&file_name);
+                    let _ = sender.output(ModsOutput::ShowToast(t!(
+                        "instance-mods-locked-toast",
+                        "This mod was enabled when the game started and cannot be disabled while it runs"
+                    )));
+                    return;
+                }
 
-                    if *self.game_running.read() {
-                        self.restore_switch(&file_name);
-                        self.confirm_running(action, &sender);
-                    } else {
-                        self.perform_action(action, &sender);
-                    }
+                if !self.is_busy() {
+                    let action = PendingModAction::Toggle { file_name, enabled };
+                    self.perform_action(action, &sender);
                 }
             }
 
             ModsInput::SetSelectedEnabled(enabled) => {
                 if !self.is_busy() {
-                    let names: Vec<String> = self.selected.borrow().iter().cloned().collect();
-                    if !names.is_empty() {
-                        let action = PendingModAction::BatchToggle { names, enabled };
+                    let mut names: Vec<String> = self.selected.borrow().iter().cloned().collect();
 
-                        if *self.game_running.read() {
-                            self.confirm_running(action, &sender);
-                        } else {
-                            self.perform_action(action, &sender);
+                    if !enabled {
+                        let before = names.len();
+                        names.retain(|name| !self.is_locked(name));
+
+                        if names.len() != before {
+                            let _ = sender.output(ModsOutput::ShowToast(t!(
+                                "instance-mods-locked-batch-toast",
+                                "Mods enabled when the game started were skipped"
+                            )));
                         }
+                    }
+
+                    if !names.is_empty() {
+                        self.perform_action(
+                            PendingModAction::BatchToggle { names, enabled },
+                            &sender,
+                        );
                     }
                 }
             }
@@ -2229,6 +2275,7 @@ impl Component for ModsPage {
             ModsInput::DeleteSelected => {
                 if !self.is_busy() {
                     let names: Vec<String> = self.selected.borrow().iter().cloned().collect();
+                    let names = self.filter_locked_for_delete(names, &sender);
                     if !names.is_empty() {
                         self.present_delete_dialog(names, &sender, root, *self.game_running.read());
                     }
@@ -2237,7 +2284,10 @@ impl Component for ModsPage {
 
             ModsInput::RequestDelete(names) => {
                 if !names.is_empty() && !self.is_busy() {
-                    self.present_delete_dialog(names, &sender, root, *self.game_running.read());
+                    let names = self.filter_locked_for_delete(names, &sender);
+                    if !names.is_empty() {
+                        self.present_delete_dialog(names, &sender, root, *self.game_running.read());
+                    }
                 }
             }
 

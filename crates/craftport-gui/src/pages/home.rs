@@ -154,6 +154,8 @@ pub enum HomeOutput {
     GameCrashed(Box<CrashContext>),
     /// A game process started or exited.
     GameRunningChanged(bool),
+    /// A game process started for this instance.
+    GameStarted(String),
 }
 
 #[derive(Debug)]
@@ -181,6 +183,7 @@ pub enum HomeCmdOutput {
     /// The game process was spawned (pid is present on Unix).
     GameStarted {
         pid: Option<u32>,
+        instance_id: String,
     },
     /// The game process exited.
     GameExited,
@@ -595,7 +598,11 @@ impl HomePage {
         })?;
 
         let pid = process.id;
-        let _ = out.send(HomeCmdOutput::GameStarted { pid });
+        let launched_instance = instance.id().to_owned();
+        let _ = out.send(HomeCmdOutput::GameStarted {
+            pid,
+            instance_id: launched_instance,
+        });
 
         // A background standalone task monitors the process exit.
         let pid = process.id;
@@ -1296,10 +1303,11 @@ impl Component for HomePage {
     ) {
         match msg {
             HomeCmdOutput::StageChanged(stage) => self.stage = stage,
-            HomeCmdOutput::GameStarted { pid } => {
+            HomeCmdOutput::GameStarted { pid, instance_id } => {
                 self.game_pid = pid;
                 self.stopping = false;
                 let _ = sender.output(HomeOutput::GameRunningChanged(pid.is_some()));
+                let _ = sender.output(HomeOutput::GameStarted(instance_id));
             }
             HomeCmdOutput::GameExited => {
                 self.game_pid = None;

@@ -205,7 +205,7 @@ impl LogsPage {
         let layout = self.text_view.create_pango_layout(Some("00:00:00 "));
         let width = layout.pixel_size().0.max(0);
 
-        self.tags.wrap_indent.set_left_margin(width);
+        self.tags.wrap_indent.set_left_margin(0);
         self.tags.wrap_indent.set_indent(-width);
         buffer.apply_tag(&self.tags.wrap_indent, &start, &end);
     }
@@ -256,6 +256,9 @@ impl LogTags {
         let stack = tag(buffer);
         stack.set_style(gtk::pango::Style::Italic);
         let wrap_indent = tag(buffer);
+        // The coloured level tags default to priority 0; give the layout tag a
+        // higher priority so its negative indent is not overridden.
+        wrap_indent.set_priority(1000);
 
         let tags = Self {
             timestamp,

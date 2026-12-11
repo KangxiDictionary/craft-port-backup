@@ -769,6 +769,14 @@ instance-mods-import-dialog-title = 导入模组
 instance-mods-import-filter = 模组文件 (*.jar, *.jar.disabled)
 # Source: Loading mods...
 instance-mods-loading = 正在加载模组...
+# Source: Mods enabled when the game started were skipped
+instance-mods-locked-batch-toast = 已跳过游戏启动时启用的模组
+# Source: Mods enabled when the game started cannot be deleted while it runs
+instance-mods-locked-delete-toast = 游戏运行期间无法删除启动时已启用的模组
+# Source: Enabled when the game started; cannot be disabled while it runs
+instance-mods-locked-running = 游戏启动时已启用；运行期间无法禁用
+# Source: This mod was enabled when the game started and cannot be disabled while it runs
+instance-mods-locked-toast = 该模组在游戏启动时已启用，运行期间无法禁用
 # Source: Try adjusting your search or filter
 instance-mods-no-match-description = 请尝试调整搜索词或筛选条件
 # Source: No Matching Mods
@@ -779,14 +787,6 @@ instance-mods-no-source = 这个模组没有来源信息
 instance-mods-options-tooltip = 筛选与排序
 # Source: Refresh
 instance-mods-refresh = 刷新
-# Source: Changing mods while Minecraft is running can crash the game. Continue anyway?
-instance-mods-running-body = Minecraft 正在运行时修改模组可能导致游戏崩溃。仍要继续吗？
-# Source: Cancel
-instance-mods-running-cancel = 取消
-# Source: Continue
-instance-mods-running-confirm = 继续
-# Source: The game is running
-instance-mods-running-title = 游戏正在运行
 # Source: Search mods...
 instance-mods-search-placeholder = 搜索模组...
 # Source: Select mods

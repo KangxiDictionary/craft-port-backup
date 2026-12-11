@@ -24,6 +24,7 @@ use crate::{
         installer::{InstallerInit, InstallerInput, InstallerOutput, InstallerPage},
         instance_detail::{
             InstanceDetail, InstanceDetailInit, InstanceDetailInput, InstanceDetailOutput,
+            mods::RunningMods,
         },
         instances::{InstancesInit, InstancesPage, InstancesPageInput, InstancesPageOutput},
         settings::{SettingsInit, SettingsInput, SettingsOutput, SettingsPage, SettingsScope},
@@ -211,6 +212,7 @@ pub struct AppModel {
     active_install: Arc<Mutex<Option<String>>>,
     installed_events: tokio::sync::broadcast::Sender<InstalledResource>,
     game_running: Arc<SharedState<bool>>,
+    running_mods: RunningMods,
     undo_registry: UndoRegistry,
     /// Current sidebar page, shared with the window key controller.
     page_cell: std::rc::Rc<std::cell::Cell<NavPage>>,
@@ -366,6 +368,8 @@ pub enum AppMsg {
     Back,
     /// Files were dropped onto the window.
     DropFiles(Vec<PathBuf>),
+    /// A game process started for this instance.
+    GameStarted(String),
     /// Keyboard shortcut for the active download browser.
     DownloadShortcut(BrowserShortcut),
     /// Check updates only for the given installed files.
@@ -668,6 +672,7 @@ impl SimpleComponent for AppModel {
         let tasks = TaskManager::new();
         let (installed_events, _) = tokio::sync::broadcast::channel(128);
         let game_running = Arc::new(SharedState::<bool>::new());
+        let running_mods: RunningMods = Arc::new(SharedState::new());
         let undo_registry: UndoRegistry = Arc::new(Mutex::new(std::collections::HashMap::new()));
 
         let active_install: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
@@ -694,6 +699,7 @@ impl SimpleComponent for AppModel {
                 instances: Arc::clone(&instances_state),
                 icon_cache: Arc::clone(&icon_cache),
                 game_running: Arc::clone(&game_running),
+                running_mods: Arc::clone(&running_mods),
             })
             .forward(sender.input_sender(), |msg| match msg {
                 InstanceDetailOutput::ShowToast(message) => AppMsg::ShowToast(message),
@@ -768,6 +774,7 @@ impl SimpleComponent for AppModel {
                 HomeOutput::OpenJavaDownload => AppMsg::OpenJavaDownload,
                 HomeOutput::GameCrashed(ctx) => AppMsg::GameCrashed(ctx),
                 HomeOutput::GameRunningChanged(running) => AppMsg::GameRunningChanged(running),
+                HomeOutput::GameStarted(instance_id) => AppMsg::GameStarted(instance_id),
             });
         let instances_page = InstancesPage::builder()
             .launch(InstancesInit {
@@ -1040,6 +1047,7 @@ impl SimpleComponent for AppModel {
             active_install,
             installed_events,
             game_running,
+            running_mods,
             undo_registry,
             page_cell,
         };
@@ -1443,8 +1451,32 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
+            AppMsg::GameStarted(instance_id) => {
+                *self.game_running.write() = true;
+
+                let enabled = self
+                    .instances
+                    .read()
+                    .instance(&instance_id)
+                    .map(|instance| {
+                        std::fs::read_dir(instance.mods_dir())
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                            .filter_map(|entry| entry.file_name().into_string().ok())
+                            .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
+                            .collect::<HashSet<String>>()
+                    })
+                    .unwrap_or_default();
+
+                *self.running_mods.write() = Some((instance_id, enabled));
+            }
             AppMsg::GameRunningChanged(running) => {
                 *self.game_running.write() = running;
+
+                if !running {
+                    *self.running_mods.write() = None;
+                }
             }
             AppMsg::InstallModpack { name, source } => {
                 spawn_modpack_install(
