@@ -84,6 +84,8 @@ pub struct ModRowItem {
     selected: Rc<RefCell<HashSet<String>>>,
     /// Live checkboxes so keyboard selection does not need a list rebuild.
     checkboxes: Rc<RefCell<HashMap<String, gtk::CheckButton>>>,
+    /// Live switches, used to undo the visual toggle when a confirmation is cancelled.
+    switches: Rc<RefCell<HashMap<String, gtk::Switch>>>,
     /// Provenance metadata keyed by recorded file name.
     metadata: Rc<RefCell<HashMap<String, ResourceMetadata>>>,
     /// Display names read from the jar of unmanaged mods.
@@ -276,6 +278,9 @@ impl RelmListItem for ModRowItem {
             self.checkboxes
                 .borrow_mut()
                 .insert(self.entry.file_name.clone(), widgets.check.clone());
+            self.switches
+                .borrow_mut()
+                .insert(self.entry.file_name.clone(), widgets.switch.clone());
 
             // Don't update the UI directly here. Let the binding phase handle all UI updates
             // so an error won't leave the UI in a wrong state.
@@ -665,6 +670,7 @@ pub struct ModsPage {
     selection_toggle: gtk::ToggleButton,
     selected: Rc<RefCell<HashSet<String>>>,
     checkboxes: Rc<RefCell<HashMap<String, gtk::CheckButton>>>,
+    switches: Rc<RefCell<HashMap<String, gtk::Switch>>>,
     /// Provenance metadata of the installed resources, keyed by file name.
     metadata: Rc<RefCell<HashMap<String, ResourceMetadata>>>,
     /// Display names read from jars without provenance metadata.
@@ -763,6 +769,24 @@ impl ModsPage {
         !self.selected.borrow().is_empty()
     }
 
+    /// Put a switch back to the mod's on-disk state before asking for
+    /// confirmation; GTK has already drawn the attempted toggle.
+    fn restore_switch(&self, file_name: &str) {
+        let enabled = (0..self.mod_list.len()).find_map(|index| {
+            self.mod_list
+                .get(index)
+                .filter(|item| item.borrow().entry.file_name == file_name)
+                .map(|item| item.borrow().entry.enabled)
+        });
+
+        if let Some(enabled) = enabled
+            && let Some(switch) = self.switches.borrow().get(file_name)
+            && switch.is_active() != enabled
+        {
+            switch.set_active(enabled);
+        }
+    }
+
     fn all_visible_selected(&self) -> bool {
         let visible = self.visible_file_names();
         if visible.is_empty() {
@@ -801,6 +825,7 @@ impl ModsPage {
             selection_toggle: self.selection_toggle.clone(),
             selected: Rc::clone(&self.selected),
             checkboxes: Rc::clone(&self.checkboxes),
+            switches: Rc::clone(&self.switches),
             metadata: Rc::clone(&self.metadata),
             jar_names: Rc::clone(&self.jar_names),
             textures: Rc::clone(&self.textures),
@@ -837,6 +862,7 @@ impl ModsPage {
 
         self.mod_list.clear();
         self.checkboxes.borrow_mut().clear();
+        self.switches.borrow_mut().clear();
 
         for (_, entry) in keyed {
             let item = self.row_item(entry, sender);
@@ -1817,6 +1843,7 @@ impl Component for ModsPage {
             selection_toggle: gtk::ToggleButton::new(),
             selected: Rc::new(RefCell::new(HashSet::new())),
             checkboxes: Rc::new(RefCell::new(HashMap::new())),
+            switches: Rc::new(RefCell::new(HashMap::new())),
             metadata: Rc::new(RefCell::new(HashMap::new())),
             jar_names: Rc::new(RefCell::new(HashMap::new())),
             textures: Rc::new(RefCell::new(HashMap::new())),
@@ -2019,10 +2046,26 @@ impl Component for ModsPage {
             }
 
             ModsInput::SetModEnabled { file_name, enabled } => {
+                let already = (0..self.mod_list.len()).find_map(|index| {
+                    self.mod_list
+                        .get(index)
+                        .filter(|item| item.borrow().entry.file_name == file_name)
+                        .map(|item| item.borrow().entry.enabled)
+                });
+
+                if already == Some(enabled) {
+                    self.restore_switch(&file_name);
+                    return;
+                }
+
                 if !self.is_busy() {
-                    let action = PendingModAction::Toggle { file_name, enabled };
+                    let action = PendingModAction::Toggle {
+                        file_name: file_name.clone(),
+                        enabled,
+                    };
 
                     if *self.game_running.read() {
+                        self.restore_switch(&file_name);
                         self.confirm_running(action, &sender);
                     } else {
                         self.perform_action(action, &sender);
