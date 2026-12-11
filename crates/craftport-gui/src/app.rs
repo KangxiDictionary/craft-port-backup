@@ -1074,15 +1074,24 @@ impl SimpleComponent for AppModel {
                     .as_deref()
                     .is_some_and(|tag| tag != AppView::Main.tag());
 
-                if key == gtk::gdk::Key::Escape && text_input {
-                    if let Some(window) = focus_root
-                        .root()
-                        .and_then(|root| root.downcast::<gtk::Window>().ok())
-                    {
-                        gtk::prelude::GtkWindowExt::set_focus(&window, None::<&gtk::Widget>);
+                if key == gtk::gdk::Key::Escape {
+                    if text_input {
+                        if let Some(window) = focus_root
+                            .root()
+                            .and_then(|root| root.downcast::<gtk::Window>().ok())
+                        {
+                            gtk::prelude::GtkWindowExt::set_focus(&window, None::<&gtk::Widget>);
+                        }
+
+                        return gtk::glib::Propagation::Stop;
                     }
 
-                    return gtk::glib::Propagation::Stop;
+                    // With no widget focused (the state left by the first
+                    // Escape), a second Escape navigates back.
+                    if focus.is_none() && can_go_back {
+                        sender.input(AppMsg::Back);
+                        return gtk::glib::Propagation::Stop;
+                    }
                 }
 
                 if key == gtk::gdk::Key::BackSpace {
