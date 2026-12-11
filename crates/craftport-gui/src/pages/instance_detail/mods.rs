@@ -82,6 +82,8 @@ pub struct ModRowItem {
     sender: ComponentSender<ModsPage>,
     selection_toggle: gtk::ToggleButton,
     selected: Rc<RefCell<HashSet<String>>>,
+    /// Live checkboxes so keyboard selection does not need a list rebuild.
+    checkboxes: Rc<RefCell<HashMap<String, gtk::CheckButton>>>,
     /// Provenance metadata keyed by recorded file name.
     metadata: Rc<RefCell<HashMap<String, ResourceMetadata>>>,
     /// Display names read from the jar of unmanaged mods.
@@ -270,6 +272,10 @@ impl RelmListItem for ModRowItem {
                     }
                 }
             });
+
+            self.checkboxes
+                .borrow_mut()
+                .insert(self.entry.file_name.clone(), widgets.check.clone());
 
             // Don't update the UI directly here. Let the binding phase handle all UI updates
             // so an error won't leave the UI in a wrong state.
@@ -648,6 +654,7 @@ pub struct ModsPage {
     filter_state: Rc<RefCell<ModFilterState>>,
     selection_toggle: gtk::ToggleButton,
     selected: Rc<RefCell<HashSet<String>>>,
+    checkboxes: Rc<RefCell<HashMap<String, gtk::CheckButton>>>,
     /// Provenance metadata of the installed resources, keyed by file name.
     metadata: Rc<RefCell<HashMap<String, ResourceMetadata>>>,
     /// Display names read from jars without provenance metadata.
@@ -783,6 +790,7 @@ impl ModsPage {
             sender: sender.clone(),
             selection_toggle: self.selection_toggle.clone(),
             selected: Rc::clone(&self.selected),
+            checkboxes: Rc::clone(&self.checkboxes),
             metadata: Rc::clone(&self.metadata),
             jar_names: Rc::clone(&self.jar_names),
             textures: Rc::clone(&self.textures),
@@ -818,6 +826,7 @@ impl ModsPage {
         };
 
         self.mod_list.clear();
+        self.checkboxes.borrow_mut().clear();
 
         for (_, entry) in keyed {
             let item = self.row_item(entry, sender);
@@ -1829,6 +1838,7 @@ impl Component for ModsPage {
             filter_state,
             selection_toggle: gtk::ToggleButton::new(),
             selected: Rc::new(RefCell::new(HashSet::new())),
+            checkboxes: Rc::new(RefCell::new(HashMap::new())),
             metadata: Rc::new(RefCell::new(HashMap::new())),
             jar_names: Rc::new(RefCell::new(HashMap::new())),
             textures: Rc::new(RefCell::new(HashMap::new())),
@@ -2086,15 +2096,16 @@ impl Component for ModsPage {
                         self.selected.borrow_mut().insert(file_name);
                     }
 
-                    self.rebuild_list(&sender);
-
-                    let selection = self.mod_list.selection_model.clone();
-                    gtk::glib::timeout_add_local_once(
-                        std::time::Duration::from_millis(200),
-                        move || {
-                            selection.set_selected(position);
-                        },
-                    );
+                    if let Some(check) = self.checkboxes.borrow().get(
+                        &self
+                            .mod_list
+                            .get(position)
+                            .map(|item| item.borrow().entry.file_name.clone())
+                            .unwrap_or_default(),
+                    ) && check.is_active() != !selected
+                    {
+                        check.set_active(!selected);
+                    }
                 }
             }
             ModsInput::KeyboardOpen => {
