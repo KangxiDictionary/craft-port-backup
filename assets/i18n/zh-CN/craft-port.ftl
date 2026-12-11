@@ -1153,6 +1153,8 @@ settings-instances-default-tab-subtitle = 打开实例设置时默认进入的�
 settings-instances-default-tab-title = 默认标签页
 # Source: Instances
 settings-instances-title = 实例
+# Source: Interface
+settings-interface-title = 界面
 # Source: Auto-detect (Recommended)
 settings-java-auto-detect = 自动检测（推荐）
 # Source: Automatically allocate maximum memory based on available RAM
@@ -1191,6 +1193,10 @@ settings-java-runtime-subtitle = 根据游戏版本自动匹配
 settings-java-runtime-title = Java 运行时
 # Source: Java
 settings-java-title = Java
+# Source: Use file-manager style keys in mod and instance lists: Space selects, Enter opens, arrows and Home/End navigate
+settings-keyboard-shortcuts-subtitle = 在模组和实例列表中启用文件管理器风格快捷键：空格选择、回车打开、方向键和 Home/End 导航
+# Source: Keyboard Shortcuts
+settings-keyboard-shortcuts-title = 键盘快捷键
 # Source: Close Launcher On Launch
 settings-launcher-close-title = 启动时关闭启动器
 # Source: Let pushed pages cover the close, minimize and maximize buttons

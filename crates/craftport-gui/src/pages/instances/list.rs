@@ -63,6 +63,7 @@ impl FactoryComponent for InstanceRow {
 
             set_selectable: false,
             set_focus_on_click: false,
+            set_can_focus: true,
             set_activatable: true,
 
             connect_activated[sender, id = self.instance.id().to_owned()] => move |_| {
@@ -168,6 +169,14 @@ pub enum ListInput {
     SelectInstance(String),
     RemoveInstance(String),
     OpenDetail(String),
+    /// Keyboard: focus the row this many places away.
+    KeyboardMove(i32),
+    /// Keyboard: focus the first (false) or last (true) row.
+    KeyboardEdge(bool),
+    /// Keyboard: activate (select) the focused row.
+    KeyboardActivate,
+    /// Keyboard: open the focused row's settings.
+    KeyboardOpen,
     /// Ask the user for a modpack archive to import.
     ImportModpack,
     /// Open the download centre on the "Game" page.
@@ -192,6 +201,25 @@ pub enum ListOutput {
 }
 
 impl ListPage {
+    fn active_index(&self) -> Option<usize> {
+        let active = self
+            .mgr
+            .read()
+            .active_instance()
+            .map(|instance| instance.id().to_owned())?;
+
+        self.instance_rows
+            .iter()
+            .position(|row| row.instance.id() == active)
+    }
+
+    fn instance_at(&self, index: usize) -> Option<String> {
+        self.instance_rows
+            .iter()
+            .nth(index)
+            .map(|row| row.instance.id().to_owned())
+    }
+
     fn save_config(&self, sender: &ComponentSender<Self>) {
         if let Err(err) = self.mgr.read().save() {
             let msg = format!("Failed to save instances: {err}");
@@ -382,6 +410,48 @@ impl SimpleComponent for ListPage {
                 self.rebuild_rows();
             }
 
+            ListInput::KeyboardMove(delta) => {
+                let count = self.instance_rows.len();
+
+                if count == 0 {
+                    return;
+                }
+
+                let current = self.active_index().unwrap_or(0);
+                let target = (current as i32 + delta).clamp(0, count as i32 - 1) as usize;
+
+                if let Some(id) = self.instance_at(target) {
+                    sender.input(ListInput::SelectInstance(id));
+                }
+            }
+            ListInput::KeyboardEdge(last) => {
+                let count = self.instance_rows.len();
+
+                if count == 0 {
+                    return;
+                }
+
+                if let Some(id) = self.instance_at(if last { count - 1 } else { 0 }) {
+                    sender.input(ListInput::SelectInstance(id));
+                }
+            }
+            ListInput::KeyboardActivate => {
+                if let Some(index) = self.active_index() {
+                    if let Some(id) = self.instance_at(index) {
+                        sender.input(ListInput::SelectInstance(id));
+                    }
+                } else if let Some(id) = self.instance_at(0) {
+                    sender.input(ListInput::SelectInstance(id));
+                }
+            }
+            ListInput::KeyboardOpen => {
+                if let Some(id) = self
+                    .active_index()
+                    .and_then(|index| self.instance_at(index))
+                {
+                    let _ = sender.output(ListOutput::OpenDetail(id));
+                }
+            }
             ListInput::OpenDetail(id) => {
                 let _ = sender.output(ListOutput::OpenDetail(id));
             }

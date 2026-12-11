@@ -11,7 +11,7 @@ use craftport_core::manager::InstanceManager;
 use relm4::{ComponentParts, SimpleComponent};
 use relm4::{SharedState, prelude::*};
 
-use crate::pages::instances::list::{ListOutput, ListPage, ListPageInit};
+use crate::pages::instances::list::{ListInput, ListOutput, ListPage, ListPageInit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InstancesView {
@@ -47,6 +47,10 @@ pub enum InstancesPageInput {
     OpenDetail(String),
     ImportModpack(PathBuf),
     OpenGameDownload,
+    KeyboardMove(i32),
+    KeyboardEdge(bool),
+    KeyboardActivate,
+    KeyboardOpen,
 }
 
 pub struct InstancesInit {
@@ -116,6 +120,18 @@ impl SimpleComponent for InstancesPage {
             }
             InstancesPageInput::OpenGameDownload => {
                 let _ = sender.output(InstancesPageOutput::OpenGameDownload);
+            }
+            InstancesPageInput::KeyboardMove(delta) => {
+                self.list_page.emit(ListInput::KeyboardMove(delta));
+            }
+            InstancesPageInput::KeyboardEdge(last) => {
+                self.list_page.emit(ListInput::KeyboardEdge(last));
+            }
+            InstancesPageInput::KeyboardActivate => {
+                self.list_page.emit(ListInput::KeyboardActivate);
+            }
+            InstancesPageInput::KeyboardOpen => {
+                self.list_page.emit(ListInput::KeyboardOpen);
             }
         }
     }

@@ -78,6 +78,7 @@ pub enum SettingsInput {
     SetInstanceDefaultTab(InstanceDefaultTab),
     SetCompactResourceLists(bool),
     SetDownloadPageSize(u32),
+    SetKeyboardShortcuts(bool),
     SetLogWrapIndent(bool),
     SetProxyType(ProxyType),
     SetProxyHost(String),
@@ -456,6 +457,28 @@ impl SimpleComponent for SettingsPage {
                             }
                         }
                     },
+                },
+            },
+
+            adw::PreferencesGroup {
+                #[watch]
+                set_visible: model.is_launcher_scope(),
+                #[watch]
+                set_title: &t!("settings-interface-title", "Interface"),
+
+                add = &adw::SwitchRow {
+                    #[watch]
+                    set_title: &t!("settings-keyboard-shortcuts-title", "Keyboard Shortcuts"),
+                    #[watch]
+                    set_subtitle: &t!(
+                        "settings-keyboard-shortcuts-subtitle",
+                        "Use file-manager style keys in mod and instance lists: Space selects, Enter opens, arrows and Home/End navigate"
+                    ),
+                    #[watch]
+                    set_active: model.config.read().keyboard_shortcuts,
+                    connect_active_notify[sender] => move |row| {
+                        sender.input(SettingsInput::SetKeyboardShortcuts(row.is_active()));
+                    }
                 },
             },
 
@@ -997,6 +1020,9 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetDownloadPageSize(value) => {
                 self.update_field(value, |c| &mut c.download_page_size, &sender);
+            }
+            SettingsInput::SetKeyboardShortcuts(value) => {
+                self.update_field(value, |c| &mut c.keyboard_shortcuts, &sender);
             }
             SettingsInput::SetProxyType(kind) => {
                 self.update_field(kind, |c| &mut c.proxy_type, &sender);

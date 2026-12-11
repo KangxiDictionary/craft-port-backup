@@ -440,6 +440,18 @@ pub enum BrowserInput {
     NextPage,
     LastPage,
     GoToPage,
+    /// Keyboard: toggle selection of the current row.
+    KeyboardToggle,
+    /// Keyboard: open details of the current row.
+    KeyboardOpen,
+    /// Keyboard: move the current row by this many places.
+    KeyboardMove(i32),
+    /// Keyboard: select every row on the current page.
+    KeyboardSelectAll,
+    /// Keyboard: clear the selection.
+    KeyboardClear,
+    /// Keyboard: scroll the list to its top or bottom.
+    KeyboardScroll(bool),
     RefreshForce,
     ToggleSelect {
         project_id: String,
@@ -514,6 +526,22 @@ impl BrowserPage {
 
     fn has_selection(&self) -> bool {
         !self.selected.is_empty()
+    }
+
+    /// The row keyboard actions operate on.
+    fn current_position(&self) -> Option<usize> {
+        if self.current_items.is_empty() {
+            return None;
+        }
+
+        let selected = self.list_view.selection_model.selected();
+        let position = if selected == gtk::INVALID_LIST_POSITION {
+            0
+        } else {
+            selected as usize
+        };
+
+        (position < self.current_items.len()).then_some(position)
     }
 
     /// Scroll the list to the top after a page or filter change. The idle
@@ -1473,6 +1501,60 @@ impl Component for BrowserPage {
         model.page_button = widgets.page_button.clone();
         widgets.list_box.prepend(&model.list_view.view);
 
+        let key_root = root.clone();
+        let focus_root = root.clone();
+        let key_config = Arc::clone(&model.config);
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed({
+            let sender = sender.clone();
+
+            move |_, key, _, state| {
+                if !key_config.read().keyboard_shortcuts {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let focus = focus_root
+                    .root()
+                    .and_then(|root| root.downcast::<gtk::Window>().ok())
+                    .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+                    .filter(|_| focus_root.is_mapped());
+
+                let text_input = crate::widgets::shortcuts::is_text_input(focus.as_ref());
+                let empty_input = crate::widgets::shortcuts::text_input_is_empty(focus.as_ref());
+
+                if text_input && !empty_input {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let button = crate::widgets::shortcuts::is_button(focus.as_ref());
+                let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+
+                match key {
+                    gtk::gdk::Key::space if !button => {
+                        sender.input(BrowserInput::KeyboardToggle);
+                    }
+                    gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter if !button => {
+                        sender.input(BrowserInput::KeyboardOpen);
+                    }
+                    gtk::gdk::Key::Up => sender.input(BrowserInput::KeyboardMove(-1)),
+                    gtk::gdk::Key::Down => sender.input(BrowserInput::KeyboardMove(1)),
+                    gtk::gdk::Key::Left => sender.input(BrowserInput::PrevPage),
+                    gtk::gdk::Key::Right => sender.input(BrowserInput::NextPage),
+                    gtk::gdk::Key::Home if ctrl => sender.input(BrowserInput::FirstPage),
+                    gtk::gdk::Key::End if ctrl => sender.input(BrowserInput::LastPage),
+                    gtk::gdk::Key::Home => sender.input(BrowserInput::KeyboardScroll(false)),
+                    gtk::gdk::Key::End => sender.input(BrowserInput::KeyboardScroll(true)),
+                    gtk::gdk::Key::a if ctrl => sender.input(BrowserInput::KeyboardSelectAll),
+                    gtk::gdk::Key::Escape => sender.input(BrowserInput::KeyboardClear),
+                    _ => return gtk::glib::Propagation::Proceed,
+                }
+
+                gtk::glib::Propagation::Stop
+            }
+        });
+        key_root.add_controller(keys);
+
         // Contextual action bar contents
         model.selection_label.add_css_class("numeric");
         widgets.action_bar.pack_start(&model.selection_label);
@@ -1540,6 +1622,73 @@ impl Component for BrowserPage {
                     self.spawn_search(&sender, 0, false, None);
                 }
             }
+            BrowserInput::KeyboardToggle => {
+                if let Some(position) = self.current_position()
+                    && let Some(item) = self.current_items.get(position)
+                {
+                    let selected = !self.selected_ids.borrow().contains(&item.project_id);
+                    sender.input(BrowserInput::ToggleSelect {
+                        project_id: item.project_id.clone(),
+                        selected,
+                    });
+                }
+            }
+            BrowserInput::KeyboardOpen => {
+                if let Some(position) = self.current_position()
+                    && let Some(item) = self.current_items.get(position)
+                {
+                    sender.input(BrowserInput::OpenItem(item.project_id.clone()));
+                }
+            }
+            BrowserInput::KeyboardMove(delta) => {
+                let Some(position) = self.current_position() else {
+                    return;
+                };
+
+                let count = self.current_items.len();
+
+                if count == 0 {
+                    return;
+                }
+
+                let target = (position as i32 + delta).clamp(0, count as i32 - 1) as u32;
+                self.list_view.selection_model.set_selected(target);
+                self.list_view.view.grab_focus();
+                self.list_view
+                    .view
+                    .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+            }
+            BrowserInput::KeyboardSelectAll => {
+                let items = self.current_items.clone();
+
+                for item in items {
+                    if !self.selected_ids.borrow().contains(&item.project_id) {
+                        sender.input(BrowserInput::ToggleSelect {
+                            project_id: item.project_id,
+                            selected: true,
+                        });
+                    }
+                }
+            }
+            BrowserInput::KeyboardClear => {
+                self.clear_selection();
+            }
+            BrowserInput::KeyboardScroll(to_bottom) => {
+                if let Some(scrolled) = self
+                    .list_view
+                    .view
+                    .ancestor(gtk::ScrolledWindow::static_type())
+                    .and_then(|widget| widget.downcast::<gtk::ScrolledWindow>().ok())
+                {
+                    let adjustment = scrolled.vadjustment();
+                    let target = if to_bottom {
+                        adjustment.upper() - adjustment.page_size()
+                    } else {
+                        0.0
+                    };
+                    adjustment.set_value(target.max(0.0));
+                }
+            }
             BrowserInput::FirstPage => {
                 if self.can_go_prev() && self.paging.is_none() {
                     self.spawn_search(&sender, 0, false, None);
@@ -1589,14 +1738,23 @@ impl Component for BrowserPage {
                         .iter()
                         .find(|item| item.project_id == project_id)
                     {
-                        self.selected_ids
-                            .borrow_mut()
-                            .insert(item.project_id.clone());
-                        self.selected.push(item.clone());
+                        let mut ids = self.selected_ids.borrow_mut();
+
+                        if !ids.contains(&item.project_id) {
+                            ids.insert(item.project_id.clone());
+                            drop(ids);
+                            self.selected.push(item.clone());
+                        }
                     }
                 } else {
                     self.selected_ids.borrow_mut().remove(&project_id);
                     self.selected.retain(|item| item.project_id != project_id);
+                }
+
+                if let Some(check) = self.checkboxes.borrow().get(&project_id)
+                    && check.is_active() != selected
+                {
+                    check.set_active(selected);
                 }
 
                 self.selection_label.set_label(&self.selection_summary());
@@ -1714,6 +1872,11 @@ impl Component for BrowserPage {
                         self.current_items = items;
                         self.sync_page_adjustment();
                         self.rebuild_list();
+
+                        if !self.current_items.is_empty() {
+                            self.list_view.selection_model.set_selected(0);
+                        }
+
                         self.scroll_to_top();
                     }
                     Err(err) => {

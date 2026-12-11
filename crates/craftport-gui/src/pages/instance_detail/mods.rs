@@ -565,6 +565,18 @@ pub enum ModsInput {
     ActivateMod(u32),
     /// Check updates only for the selected mods.
     CheckSelectedUpdates,
+    /// Keyboard: toggle selection of the current row.
+    KeyboardToggle,
+    /// Keyboard: open the current row's project page.
+    KeyboardOpen,
+    /// Keyboard: move the current row by this many places.
+    KeyboardMove(i32),
+    /// Keyboard: select all visible mods.
+    KeyboardSelectAll,
+    /// Keyboard: clear the selection.
+    KeyboardClear,
+    /// Keyboard: scroll the list to top or bottom.
+    KeyboardScroll(bool),
 }
 
 #[derive(Debug)]
@@ -629,7 +641,10 @@ pub struct ModsPage {
     config: Arc<SharedState<LauncherConfig>>,
     instances: Arc<SharedState<InstanceManager>>,
     current: Option<String>,
-    mod_list: TypedListView<ModRowItem, gtk::NoSelection>,
+    mod_list: TypedListView<ModRowItem, gtk::SingleSelection>,
+    /// Keyboard cursor, kept separately from the selection model so rebuilding
+    /// the rows does not lose it.
+    key_cursor: Rc<std::cell::Cell<u32>>,
     filter_state: Rc<RefCell<ModFilterState>>,
     selection_toggle: gtk::ToggleButton,
     selected: Rc<RefCell<HashSet<String>>>,
@@ -807,6 +822,14 @@ impl ModsPage {
         for (_, entry) in keyed {
             let item = self.row_item(entry, sender);
             self.mod_list.append(item);
+        }
+
+        let count = self.mod_list.len();
+
+        if count == 0 {
+            self.key_cursor.set(0);
+        } else if self.key_cursor.get() >= count {
+            self.key_cursor.set(count - 1);
         }
     }
 
@@ -1679,7 +1702,7 @@ impl Component for ModsPage {
     ) -> ComponentParts<Self> {
         let filter_state = Rc::new(RefCell::new(ModFilterState::default()));
 
-        let mut mod_list: TypedListView<ModRowItem, gtk::NoSelection> = TypedListView::new();
+        let mut mod_list: TypedListView<ModRowItem, gtk::SingleSelection> = TypedListView::new();
         mod_list.view.add_css_class("navigation-sidebar");
         mod_list.view.add_css_class("mod-list");
         mod_list.view.set_single_click_activate(true);
@@ -1695,6 +1718,8 @@ impl Component for ModsPage {
                 Err(_) => true,
             }
         });
+
+        let key_cursor = std::cell::Cell::new(0u32);
 
         init.config
             .subscribe(sender.input_sender(), |_| ModsInput::Refresh);
@@ -1800,6 +1825,7 @@ impl Component for ModsPage {
             instances: init.instances,
             current: None,
             mod_list,
+            key_cursor: Rc::new(key_cursor),
             filter_state,
             selection_toggle: gtk::ToggleButton::new(),
             selected: Rc::new(RefCell::new(HashSet::new())),
@@ -1829,6 +1855,52 @@ impl Component for ModsPage {
             model.adjustment = scrolled.vadjustment();
         }
         widgets.options_button.set_popover(Some(&options_popover));
+
+        let focus_root = root.clone();
+        let key_config = Arc::clone(&model.config);
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed({
+            let sender = sender.clone();
+
+            move |_, key, _, state| {
+                if !key_config.read().keyboard_shortcuts {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let focus = focus_root
+                    .root()
+                    .and_then(|root| root.downcast::<gtk::Window>().ok())
+                    .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+                    .filter(|_| focus_root.is_mapped());
+                let text_input = crate::widgets::shortcuts::is_text_input(focus.as_ref());
+                let empty_input = crate::widgets::shortcuts::text_input_is_empty(focus.as_ref());
+
+                if text_input && !empty_input {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let button = crate::widgets::shortcuts::is_button(focus.as_ref());
+                let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+
+                match key {
+                    gtk::gdk::Key::space if !button => sender.input(ModsInput::KeyboardToggle),
+                    gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter if !button => {
+                        sender.input(ModsInput::KeyboardOpen);
+                    }
+                    gtk::gdk::Key::Up => sender.input(ModsInput::KeyboardMove(-1)),
+                    gtk::gdk::Key::Down => sender.input(ModsInput::KeyboardMove(1)),
+                    gtk::gdk::Key::Home => sender.input(ModsInput::KeyboardScroll(false)),
+                    gtk::gdk::Key::End => sender.input(ModsInput::KeyboardScroll(true)),
+                    gtk::gdk::Key::a if ctrl => sender.input(ModsInput::KeyboardSelectAll),
+                    gtk::gdk::Key::Escape => sender.input(ModsInput::KeyboardClear),
+                    _ => return gtk::glib::Propagation::Proceed,
+                }
+
+                gtk::glib::Propagation::Stop
+            }
+        });
+        root.add_controller(keys);
 
         ComponentParts { model, widgets }
     }
@@ -1990,6 +2062,84 @@ impl Component for ModsPage {
                         files: names,
                     });
                 }
+            }
+            ModsInput::KeyboardToggle => {
+                let count = self.mod_list.len();
+
+                if count == 0 {
+                    return;
+                }
+
+                let position = self.key_cursor.get().min(count - 1);
+
+                if let Some(item) = self.mod_list.get(position) {
+                    let file_name = item.borrow().entry.file_name.clone();
+                    let selected = self.selected.borrow().contains(&file_name);
+
+                    if !self.selection_toggle.is_active() {
+                        self.selection_toggle.set_active(true);
+                    }
+
+                    if selected {
+                        self.selected.borrow_mut().remove(&file_name);
+                    } else {
+                        self.selected.borrow_mut().insert(file_name);
+                    }
+
+                    self.rebuild_list(&sender);
+
+                    let selection = self.mod_list.selection_model.clone();
+                    gtk::glib::timeout_add_local_once(
+                        std::time::Duration::from_millis(200),
+                        move || {
+                            selection.set_selected(position);
+                        },
+                    );
+                }
+            }
+            ModsInput::KeyboardOpen => {
+                let count = self.mod_list.len();
+
+                if count > 0 {
+                    sender.input(ModsInput::ActivateMod(self.key_cursor.get().min(count - 1)));
+                }
+            }
+            ModsInput::KeyboardMove(delta) => {
+                let count = self.mod_list.len();
+
+                if count == 0 {
+                    return;
+                }
+
+                let target =
+                    (self.key_cursor.get() as i32 + delta).clamp(0, count as i32 - 1) as u32;
+                self.key_cursor.set(target);
+                self.mod_list.selection_model.set_selected(target);
+                self.mod_list.view.grab_focus();
+                self.mod_list
+                    .view
+                    .scroll_to(target, gtk::ListScrollFlags::FOCUS, None);
+            }
+            ModsInput::KeyboardSelectAll => {
+                if !self.all_visible_selected() {
+                    self.selection_toggle.set_active(true);
+                    let visible = self.visible_file_names();
+                    self.selected.borrow_mut().extend(visible);
+                    self.rebuild_list(&sender);
+                }
+            }
+            ModsInput::KeyboardClear => {
+                self.selected.borrow_mut().clear();
+                self.selection_toggle.set_active(false);
+                self.rebuild_list(&sender);
+            }
+            ModsInput::KeyboardScroll(to_bottom) => {
+                let target = if to_bottom {
+                    self.adjustment.upper() - self.adjustment.page_size()
+                } else {
+                    0.0
+                };
+                self.adjustment.set_value(target.max(0.0));
             }
             ModsInput::DeleteSelected => {
                 if !self.is_busy() {

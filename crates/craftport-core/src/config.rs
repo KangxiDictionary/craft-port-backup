@@ -186,6 +186,9 @@ pub struct LauncherConfig {
     /// Number of download results requested per page.
     #[serde(default = "default_download_page_size")]
     pub download_page_size: u32,
+    /// Enable file-manager style keyboard shortcuts in resource and instance lists.
+    #[serde(default = "default_true")]
+    pub keyboard_shortcuts: bool,
 }
 
 /// Page sizes offered in settings. Kept at or below 50 because CurseForge
@@ -238,6 +241,7 @@ impl Default for LauncherConfig {
             log_wrap_indent: true,
             compact_resource_lists: false,
             download_page_size: DOWNLOAD_PAGE_SIZE_DEFAULT,
+            keyboard_shortcuts: true,
         }
     }
 }
@@ -358,6 +362,7 @@ impl LauncherConfig {
             log_wrap_indent: true,
             compact_resource_lists: false,
             download_page_size: DOWNLOAD_PAGE_SIZE_DEFAULT,
+            keyboard_shortcuts: true,
         }
     }
 
@@ -548,6 +553,7 @@ mod tests {
                     log_wrap_indent: true,
                     compact_resource_lists: false,
                     download_page_size: DOWNLOAD_PAGE_SIZE_DEFAULT,
+                    keyboard_shortcuts: true,
                 };
 
                 let toml_str = toml::to_string_pretty(&config).expect("failed to serialize config");

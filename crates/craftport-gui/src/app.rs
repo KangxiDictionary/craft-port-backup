@@ -24,7 +24,7 @@ use crate::{
         instance_detail::{
             InstanceDetail, InstanceDetailInit, InstanceDetailInput, InstanceDetailOutput,
         },
-        instances::{InstancesInit, InstancesPage, InstancesPageOutput},
+        instances::{InstancesInit, InstancesPage, InstancesPageInput, InstancesPageOutput},
         settings::{SettingsInit, SettingsInput, SettingsOutput, SettingsPage, SettingsScope},
         tasks::{TasksInit, TasksPage},
         updates::{UpdateInit, UpdateInput, UpdateOutput, UpdatePage},
@@ -211,6 +211,8 @@ pub struct AppModel {
     installed_events: tokio::sync::broadcast::Sender<InstalledResource>,
     game_running: Arc<SharedState<bool>>,
     undo_registry: UndoRegistry,
+    /// Current sidebar page, shared with the window key controller.
+    page_cell: std::rc::Rc<std::cell::Cell<NavPage>>,
 }
 
 impl AppModel {
@@ -308,6 +310,14 @@ impl AppModel {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum InstanceShortcut {
+    Move(i32),
+    Edge(bool),
+    Activate,
+    Open,
+}
+
 #[derive(Debug)]
 pub enum AppMsg {
     Navigate(NavPage),
@@ -349,6 +359,8 @@ pub enum AppMsg {
     GameRunningChanged(bool),
     /// Undo the last resource task of an instance.
     UndoTask(TaskId),
+    /// Keyboard navigation on the instance management page.
+    InstanceShortcut(InstanceShortcut),
     /// Check updates only for the given installed files.
     CheckSelectedUpdates {
         instance_id: String,
@@ -978,6 +990,8 @@ impl SimpleComponent for AppModel {
             }
         });
 
+        let page_cell = std::rc::Rc::new(std::cell::Cell::new(NavPage::Home));
+
         let mut model = AppModel {
             current_page: NavPage::Home,
             sidebar,
@@ -1014,6 +1028,7 @@ impl SimpleComponent for AppModel {
             installed_events,
             game_running,
             undo_registry,
+            page_cell,
         };
 
         let toast_overlay = &model.toast_overlay;
@@ -1022,6 +1037,59 @@ impl SimpleComponent for AppModel {
         let widgets = view_output!();
 
         model.nav_view = widgets.nav_view.clone();
+        let nav_view = model.nav_view.clone();
+        let shortcuts = gtk::EventControllerKey::new();
+        shortcuts.set_propagation_phase(gtk::PropagationPhase::Capture);
+        shortcuts.connect_key_pressed({
+            let sender = sender.clone();
+            let config = Arc::clone(&model.config);
+            let page_cell = std::rc::Rc::clone(&model.page_cell);
+            let nav_view = nav_view.clone();
+            let focus_root = root.clone();
+
+            move |_, key, _, _state| {
+                if !config.read().keyboard_shortcuts || page_cell.get() != NavPage::Instances {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let on_main = nav_view
+                    .visible_page_tag()
+                    .as_deref()
+                    .is_none_or(|tag| tag == AppView::Main.tag());
+
+                if !on_main {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let focus = focus_root
+                    .root()
+                    .and_then(|root| root.downcast::<gtk::Window>().ok())
+                    .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+                    .filter(|_| focus_root.is_mapped());
+
+                if crate::widgets::shortcuts::is_text_input(focus.as_ref()) {
+                    return gtk::glib::Propagation::Proceed;
+                }
+
+                let button = crate::widgets::shortcuts::is_button(focus.as_ref());
+                let shortcut = match key {
+                    gtk::gdk::Key::space if !button => InstanceShortcut::Activate,
+                    gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter if !button => {
+                        InstanceShortcut::Open
+                    }
+                    gtk::gdk::Key::Up => InstanceShortcut::Move(-1),
+                    gtk::gdk::Key::Down => InstanceShortcut::Move(1),
+                    gtk::gdk::Key::Home => InstanceShortcut::Edge(false),
+                    gtk::gdk::Key::End => InstanceShortcut::Edge(true),
+                    _ => return gtk::glib::Propagation::Proceed,
+                };
+
+                sender.input(AppMsg::InstanceShortcut(shortcut));
+                gtk::glib::Propagation::Stop
+            }
+        });
+        root.add_controller(shortcuts);
+
         model.select_sidebar(NavPage::Home);
 
         for page in [
@@ -1088,6 +1156,7 @@ impl SimpleComponent for AppModel {
         match msg {
             AppMsg::Navigate(page) => {
                 self.current_page = page;
+                self.page_cell.set(page);
                 self.select_sidebar(page);
             }
             AppMsg::ShowToast(msg) => {
@@ -1233,6 +1302,19 @@ impl SimpleComponent for AppModel {
             AppMsg::ResourcesChanged(instance_id) => {
                 self.instance_detail
                     .emit(InstanceDetailInput::ResourcesChanged(instance_id));
+            }
+            AppMsg::InstanceShortcut(shortcut) => {
+                if self.current_page != NavPage::Instances || !self.shows(AppView::Main) {
+                    return;
+                }
+
+                let input = match shortcut {
+                    InstanceShortcut::Move(delta) => InstancesPageInput::KeyboardMove(delta),
+                    InstanceShortcut::Edge(last) => InstancesPageInput::KeyboardEdge(last),
+                    InstanceShortcut::Activate => InstancesPageInput::KeyboardActivate,
+                    InstanceShortcut::Open => InstancesPageInput::KeyboardOpen,
+                };
+                self.instances_page.emit(input);
             }
             AppMsg::UndoTask(task_id) => {
                 let record = self.undo_registry.lock().get(&task_id).cloned();
