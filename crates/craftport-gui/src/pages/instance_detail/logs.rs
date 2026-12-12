@@ -256,9 +256,6 @@ impl LogTags {
         let stack = tag(buffer);
         stack.set_style(gtk::pango::Style::Italic);
         let wrap_indent = tag(buffer);
-        // The coloured level tags default to priority 0; give the layout tag a
-        // higher priority so its negative indent is not overridden.
-        wrap_indent.set_priority(1000);
 
         let tags = Self {
             timestamp,

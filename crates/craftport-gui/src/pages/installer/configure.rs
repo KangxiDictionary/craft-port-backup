@@ -16,6 +16,8 @@ pub enum ConfigureInput {
     SetGameVersion(String),
     SetLoader(ModLoader, Option<String>),
     NameChanged(String),
+    /// Refill the suggestion after focus leaves an empty name entry.
+    RestoreSuggestion,
     BackClicked,
     CreateClicked,
     Refresh,
@@ -324,6 +326,13 @@ impl SimpleComponent for ConfigurePage {
         });
         name_entry.add_controller(focus);
 
+        let leave = gtk::EventControllerFocus::new();
+        leave.connect_leave({
+            let sender = sender.clone();
+            move |_| sender.input(ConfigureInput::RestoreSuggestion)
+        });
+        name_entry.add_controller(leave);
+
         install_name_selection(name_entry.upcast_ref(), &name_entry, &model.name_edited);
 
         if let Some(delegate) = name_entry.delegate() {
@@ -348,6 +357,11 @@ impl SimpleComponent for ConfigurePage {
                     loader_version: self.selected_loader_version.clone(),
                 });
             }
+            ConfigureInput::RestoreSuggestion => {
+                if !self.name_edited.get() && self.instance_name.trim().is_empty() {
+                    self.apply_suggestion();
+                }
+            }
             ConfigureInput::NameChanged(name) => {
                 // `set_text` may deliver `changed` asynchronously, after the
                 // programmatic-update guard has been reset; the text still
@@ -359,7 +373,7 @@ impl SimpleComponent for ConfigurePage {
 
                 if name.trim().is_empty() {
                     self.name_edited.set(false);
-                    self.apply_suggestion();
+                    self.instance_name.clear();
                 } else {
                     self.name_edited.set(true);
                     self.instance_name = name;
