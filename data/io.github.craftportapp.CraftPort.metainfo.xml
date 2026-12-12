@@ -86,6 +86,12 @@
     <content_rating type="oars-1.1" />
 
     <releases>
+        <release version="0.3.1" date="2026-12-12">
+            <url type="details">https://github.com/craftportapp/craft-port/releases/tag/v0.3.1</url>
+            <description>
+                <p>Fixed the Fabric installer name-suggestion loop, locked launch-enabled mods while the game runs, and removed the log wrap-indent left gap.</p>
+            </description>
+        </release>
         <release version="0.3.0" date="2026-12-11">
             <url type="details">https://github.com/craftportapp/craft-port/releases/tag/v0.3.0</url>
             <description>
