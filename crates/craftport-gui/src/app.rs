@@ -1333,7 +1333,7 @@ impl SimpleComponent for AppModel {
                     .emit(UpdateInput::OpenSelected { instance_id, files });
             }
             AppMsg::CloseUpdates => {
-                self.open_page(AppView::InstanceDetail);
+                self.back();
             }
             AppMsg::OpenDownloadForInstance(instance_id) => {
                 let instance = self.instances.read().instance(&instance_id).cloned();

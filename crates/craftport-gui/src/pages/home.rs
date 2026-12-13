@@ -228,6 +228,22 @@ pub struct HomeInit {
 }
 
 impl HomePage {
+    fn stop_button_label(&self) -> String {
+        if self.stopping {
+            t!("home-page-button-force-stop", "Force Stop")
+        } else {
+            t!("home-page-button-stop-game", "Stop Game")
+        }
+    }
+
+    fn stop_button_icon(&self) -> &'static str {
+        if self.stopping {
+            "process-stop-symbolic"
+        } else {
+            "media-playback-stop-symbolic"
+        }
+    }
+
     /// Check whether the latest log contains "lwjgl version" or "lwjgl openal"
     /// Returning true means the window has already appeared.
     async fn check_window_appear(log_path: &Path, spawn_time: SystemTime) -> bool {
@@ -1063,11 +1079,12 @@ impl Component for HomePage {
                                     set_halign: gtk::Align::Center,
 
                                     gtk::Image {
-                                        set_icon_name: Some("media-playback-stop-symbolic"),
+                                        #[watch]
+                                        set_icon_name: Some(model.stop_button_icon()),
                                     },
                                     gtk::Label {
                                         #[watch]
-                                        set_label: &t!("home-page-button-stop-game", "Stop Game"),
+                                        set_label: &model.stop_button_label(),
                                     },
                                 },
                             },
@@ -1182,25 +1199,26 @@ impl Component for HomePage {
         match msg {
             HomeInput::KillGame => {
                 if let Some(pid) = self.game_pid {
-                    self.stopping = true;
-                    let _ = sender.output(HomeOutput::ShowToast(t!(
-                        "home-page-stopping-game",
-                        "Stopping the game..."
-                    )));
-
-                    std::thread::spawn(move || {
+                    if self.stopping {
+                        let _ = sender.output(HomeOutput::ShowToast(t!(
+                            "home-page-force-stopping-game",
+                            "Force stopping the game..."
+                        )));
+                        let _ = std::process::Command::new("kill")
+                            .arg("-KILL")
+                            .arg(pid.to_string())
+                            .status();
+                    } else {
+                        self.stopping = true;
+                        let _ = sender.output(HomeOutput::ShowToast(t!(
+                            "home-page-stopping-game",
+                            "Stopping the game..."
+                        )));
                         let _ = std::process::Command::new("kill")
                             .arg("-TERM")
                             .arg(pid.to_string())
                             .status();
-                        std::thread::sleep(std::time::Duration::from_secs(8));
-                        if std::path::Path::new(&format!("/proc/{pid}")).exists() {
-                            let _ = std::process::Command::new("kill")
-                                .arg("-KILL")
-                                .arg(pid.to_string())
-                                .status();
-                        }
-                    });
+                    }
                 }
             }
             HomeInput::LaunchClicked => {

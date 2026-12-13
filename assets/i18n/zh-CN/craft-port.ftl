@@ -363,6 +363,8 @@ download-navigation-page-resource-pack = 资源包
 download-navigation-page-shader = 光影
 # Source: Download Center
 download-page-title = 下载中心
+# Source: Force Stop
+home-page-button-force-stop = 立即终止
 # Source: Start Game
 home-page-button-start-game = 启动游戏
 # Source: Stop Game
@@ -371,6 +373,8 @@ home-page-button-stop-game = 终止游戏
 home-page-error-empty-instance = 请先选择一个实例
 # Source: Failed to save accounts: { $err }
 home-page-error-save-accounts = 保存账户失败：{ $err }
+# Source: Force stopping the game...
+home-page-force-stopping-game = 正在强制终止游戏……
 # Source: Game stopped
 home-page-game-stopped = 游戏已终止
 # Source: No instance selected
