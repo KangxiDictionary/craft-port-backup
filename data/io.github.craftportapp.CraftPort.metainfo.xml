@@ -86,6 +86,12 @@
     <content_rating type="oars-1.1" />
 
     <releases>
+        <release version="0.3.2" date="2026-12-18">
+            <url type="details">https://github.com/craftportapp/craft-port/releases/tag/v0.3.2</url>
+            <description>
+                <p>Packaging release: restored automatic Arch and Flatpak package generation for GitHub releases.</p>
+            </description>
+        </release>
         <release version="0.3.1" date="2026-12-12">
             <url type="details">https://github.com/craftportapp/craft-port/releases/tag/v0.3.1</url>
             <description>
