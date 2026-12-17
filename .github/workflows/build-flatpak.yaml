@@ -44,14 +44,18 @@ jobs:
           fi
           echo "version=${VER}" >> "${GITHUB_OUTPUT}"
 
-      - name: Verify required secrets
+      - name: Check optional secrets
         if: inputs.package
         env:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: |
-          test -n "${CLIENT_ID:-}" || { echo "Missing CLIENT_ID secret" >&2; exit 1; }
-          test -n "${CURSEFORGE_API_KEY:-}" || { echo "Missing CURSEFORGE_API_KEY secret" >&2; exit 1; }
+          if [[ -z "${CLIENT_ID:-}" ]]; then
+            echo "::warning::CLIENT_ID secret is not configured; using the default client ID from the source."
+          fi
+          if [[ -z "${CURSEFORGE_API_KEY:-}" ]]; then
+            echo "::warning::CURSEFORGE_API_KEY secret is not configured; using the default API key from the source."
+          fi
 
       - name: Install Flatpak tooling
         run: |

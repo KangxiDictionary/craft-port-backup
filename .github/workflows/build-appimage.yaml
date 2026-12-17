@@ -67,8 +67,12 @@ jobs:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: |
           set -euo pipefail
-          test -n "${CLIENT_ID:-}" || { echo "Missing CLIENT_ID secret" >&2; exit 1; }
-          test -n "${CURSEFORGE_API_KEY:-}" || { echo "Missing CURSEFORGE_API_KEY secret" >&2; exit 1; }
+          if [[ -z "${CLIENT_ID:-}" ]]; then
+            echo "::warning::CLIENT_ID secret is not configured; using the default client ID from the source."
+          fi
+          if [[ -z "${CURSEFORGE_API_KEY:-}" ]]; then
+            echo "::warning::CURSEFORGE_API_KEY secret is not configured; using the default API key from the source."
+          fi
           pacman -S --noconfirm base-devel rust cargo pkgconf gtk4 libadwaita glib2-devel libxml2 hicolor-icon-theme
           cargo build --release --locked -p craftport-gui
           install -Dm755 target/release/craft-port /usr/bin/craft-port
