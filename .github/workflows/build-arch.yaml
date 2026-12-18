@@ -44,8 +44,13 @@ jobs:
             BASE="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
             VER="${BASE}-dev"
           fi
-          # Arch pkgver cannot contain '-'
-          PKGVER="${VER//-/.}"
+          # Arch pkgver cannot contain '-'. Keep prereleases below the final
+          # release in pacman's version ordering and ignore SemVer build metadata.
+          PKGVER="${VER%%+*}"
+          if [[ "${PKGVER}" == *-* ]]; then
+            PRERELEASE="${PKGVER#*-}"
+            PKGVER="${PKGVER%%-*}pre.${PRERELEASE//-/.}"
+          fi
           echo "pkgver=${PKGVER}" >> "${GITHUB_OUTPUT}"
 
       - name: Check optional secrets
@@ -103,7 +108,7 @@ jobs:
           mkdir -p /tmp/archbuild dist "${CARGO_HOME}" "${CARGO_TARGET_DIR}"
 
           tar --exclude=.git --exclude=target --exclude=.cargo --exclude=.ci-cache \
-            --transform="s,^\.,craft-port-${PKGVER}," \
+            --transform="s,^\.,craft-port-backup-${PKGVER}," \
             -czf "/tmp/archbuild/craft-port-${PKGVER}.tar.gz" .
 
           cp packaging/arch/PKGBUILD /tmp/archbuild/PKGBUILD

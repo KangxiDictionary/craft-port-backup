@@ -30,40 +30,50 @@ if [[ ! "${VERSION}" =~ ${SEMVER_REGEX} ]]; then
 fi
 
 VERSION_NO_BUILD="${VERSION%%+*}"
+RELEASE_BASE_VERSION="${VERSION_NO_BUILD%%-*}"
 PRERELEASE="false"
 if [[ "${VERSION_NO_BUILD}" == *-* ]]; then
     PRERELEASE="true"
 fi
 
-# Check if any version numbers were not updated
-if [[ "${GITHUB_REF:-}" == refs/tags/v* && "${PRERELEASE}" == "false" ]]; then
+# Validate explicit releases, including prereleases and manual version overrides.
+# In-tree packaging files carry the base version; CI adds the prerelease suffix
+# using each package format's required syntax.
+VALIDATE_VERSION="false"
+if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+    VALIDATE_VERSION="true"
+elif [[ "${GITHUB_EVENT_NAME:-}" == "workflow_dispatch" && -n "${INPUT_VERSION:-}" && "${INPUT_VERSION}" != "dev" ]]; then
+    VALIDATE_VERSION="true"
+fi
+
+if [[ "${VALIDATE_VERSION}" == "true" ]]; then
     ERRORS=0
 
-    if [[ "${BASE_VERSION}" != "${VERSION}" ]]; then
-        echo "Version mismatch in Cargo.toml: expected '${VERSION}', found '${BASE_VERSION}'" >&2
+    if [[ "${BASE_VERSION}" != "${RELEASE_BASE_VERSION}" ]]; then
+        echo "Version mismatch in Cargo.toml: expected '${RELEASE_BASE_VERSION}', found '${BASE_VERSION}'" >&2
         ERRORS=1
     fi
 
     SPEC_VERSION="$(sed -n 's/^Version:[[:space:]]*//p' packaging/rpm/craft-port.spec | head -n1 | tr -d '[:space:]')"
-    if [[ "${SPEC_VERSION}" != "${VERSION}" ]]; then
-        echo "Version mismatch in packaging/rpm/craft-port.spec: expected '${VERSION}', found '${SPEC_VERSION}'" >&2
+    if [[ "${SPEC_VERSION}" != "${RELEASE_BASE_VERSION}" ]]; then
+        echo "Version mismatch in packaging/rpm/craft-port.spec: expected '${RELEASE_BASE_VERSION}', found '${SPEC_VERSION}'" >&2
         ERRORS=1
     fi
 
     PKGBUILD_VERSION="$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD | head -n1 | tr -d '[:space:]')"
-    if [[ "${PKGBUILD_VERSION}" != "${VERSION}" ]]; then
-        echo "Version mismatch in packaging/arch/PKGBUILD: expected '${VERSION}', found '${PKGBUILD_VERSION}'" >&2
+    if [[ "${PKGBUILD_VERSION}" != "${RELEASE_BASE_VERSION}" ]]; then
+        echo "Version mismatch in packaging/arch/PKGBUILD: expected '${RELEASE_BASE_VERSION}', found '${PKGBUILD_VERSION}'" >&2
         ERRORS=1
     fi
 
     METAINFO_VERSION="$(sed -n 's/.*<release[[:space:]]\+version="\([^"]*\)".*/\1/p' data/io.github.craftportapp.CraftPort.metainfo.xml | head -n1)"
-    if [[ "${METAINFO_VERSION}" != "${VERSION}" ]]; then
-        echo "Version mismatch in data/io.github.craftportapp.CraftPort.metainfo.xml: expected '${VERSION}', found '${METAINFO_VERSION}'" >&2
+    if [[ "${METAINFO_VERSION}" != "${RELEASE_BASE_VERSION}" ]]; then
+        echo "Version mismatch in data/io.github.craftportapp.CraftPort.metainfo.xml: expected '${RELEASE_BASE_VERSION}', found '${METAINFO_VERSION}'" >&2
         ERRORS=1
     fi
 
     if [[ "${ERRORS}" -ne 0 ]]; then
-        echo "Release tag 'v${VERSION}' does not match all version files. Please update them before tagging." >&2
+        echo "Release '${VERSION}' does not match all version files. Set them to base version '${RELEASE_BASE_VERSION}' before releasing." >&2
         exit 1
     fi
 fi
