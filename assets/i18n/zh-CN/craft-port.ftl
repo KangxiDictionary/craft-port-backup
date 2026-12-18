@@ -67,6 +67,10 @@ add-offline-dialog-body = 请输入 Minecraft 用户名（3 到 16 个字符，�
 add-offline-dialog-cancel = 取消
 # Source: Add Offline Account
 add-offline-dialog-heading = 添加离线账户
+# Source: Release to import a .mrpack or .zip modpack. Other file types will be skipped.
+app-drop-modpack-detail = 松开以导入 .mrpack 或 .zip 整合包，其他类型的文件会被跳过。
+# Source: Drop a modpack to import
+app-drop-modpack-title = 拖入整合包以导入
 # Source: Failed to open logs folder: { $err }
 app-error-open-logs = 打开日志文件夹失败：{ $err }
 # Source: Unsupported file format. Please select a .mrpack or .zip file.
@@ -475,6 +479,10 @@ installer-manual-bypass-title = 绕过
 installer-manual-cancel = 取消
 # Source: Confirm Ignore
 installer-manual-confirm-ignore = 确认忽略
+# Source: Release to import files from the missing-files list. Drop a single folder to scan it for matching files.
+installer-manual-drop-detail = 松开以导入缺失清单中的文件；拖入单个文件夹时，会扫描其中的匹配文件。
+# Source: Drop manual downloads here
+installer-manual-drop-title = 将手动下载的文件拖到这里
 # Source: Instance not found
 installer-manual-error-instance-not-found = 找不到实例
 # Source: Failed to open instance folder: { $err }
@@ -599,8 +607,32 @@ instance-detail-error-open-directory = 打开目录失败：{ $err }
 instance-detail-refresh-page = 刷新
 # Source: Open Folder
 instance-detail-tooltip-open-folder = 打开文件夹
+# Source: Release to import a .mrpack or .zip modpack. For mods or other resources, switch to the matching tab first.
+instance-drop-modpack-detail = 松开以导入 .mrpack 或 .zip 整合包。要添加模组或其他资源，请先切换到对应标签页。
+# Source: Drop a modpack to import
+instance-drop-modpack-title = 拖入整合包以导入
+# Source: Release to add files to the Mods folder. .jar files are detected automatically; other formats ask for confirmation.
+instance-drop-mods-detail = 松开以添加到模组文件夹。会自动识别 .jar 文件，其他格式将要求确认。
+# Source: Drop mods into this instance
+instance-drop-mods-title = 将模组拖入此实例
 # Source: Drop resource files onto a resource tab
 instance-drop-not-resource = 请把资源文件拖到对应的资源标签页
+# Source: Release to add files to the Resource Packs folder. .zip files are detected automatically.
+instance-drop-resourcepacks-detail = 松开以添加到资源包文件夹，会自动识别 .zip 文件。
+# Source: Drop resource packs here
+instance-drop-resourcepacks-title = 将资源包拖到这里
+# Source: Release to add .litematic, .schematic, .schem, or .nbt files to this instance.
+instance-drop-schematics-detail = 松开以将 .litematic、.schematic、.schem 或 .nbt 文件添加到此实例。
+# Source: Drop schematics here
+instance-drop-schematics-title = 将投影文件拖到这里
+# Source: Release to add files to the Shader Packs folder. .zip files are detected automatically.
+instance-drop-shaderpacks-detail = 松开以添加到光影包文件夹，会自动识别 .zip 文件。
+# Source: Drop shader packs here
+instance-drop-shaderpacks-title = 将光影包拖到这里
+# Source: Release to extract .zip world archives into the Saves folder.
+instance-drop-worlds-detail = 松开以将 .zip 世界存档解压到存档文件夹。
+# Source: Drop world archives here
+instance-drop-worlds-title = 将世界存档拖到这里
 # Source: Delete
 instance-files-delete = 删除
 # Source: This permanently deletes the file from the instance.

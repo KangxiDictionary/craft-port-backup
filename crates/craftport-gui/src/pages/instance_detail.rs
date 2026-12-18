@@ -13,6 +13,7 @@ use relm4::prelude::*;
 use relm4::{SharedState, SimpleComponent};
 use tracing::error;
 
+use crate::drag_drop::{DropHint, is_modpack_path};
 use crate::pages::instance_detail::files::{
     FilesInit, FilesInput, FilesKind, FilesOutput, FilesPage,
 };
@@ -142,6 +143,16 @@ pub struct InstanceDetail {
     selection_active: bool,
 }
 
+fn resource_kind(page: NavPage) -> Option<FilesKind> {
+    match page {
+        NavPage::ResourcePacks => Some(FilesKind::ResourcePacks),
+        NavPage::ShaderPacks => Some(FilesKind::ShaderPacks),
+        NavPage::Worlds => Some(FilesKind::Worlds),
+        NavPage::Schematics => Some(FilesKind::Schematics),
+        _ => None,
+    }
+}
+
 impl InstanceDetail {
     fn current_name(&self) -> String {
         let Some(current) = self.current.as_deref() else {
@@ -152,6 +163,32 @@ impl InstanceDetail {
             .instance(current)
             .map(|ins| ins.config.name.clone())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn drop_hint(&self) -> DropHint {
+        if let Some(kind) = resource_kind(self.current_page) {
+            return kind.drop_hint();
+        }
+
+        if self.current_page == NavPage::Mods {
+            return DropHint::new(
+                PageIcon::Mods.name(),
+                t!("instance-drop-mods-title", "Drop mods into this instance"),
+                t!(
+                    "instance-drop-mods-detail",
+                    "Release to add files to the Mods folder. .jar files are detected automatically; other formats ask for confirmation."
+                ),
+            );
+        }
+
+        DropHint::new(
+            "document-open-symbolic",
+            t!("instance-drop-modpack-title", "Drop a modpack to import"),
+            t!(
+                "instance-drop-modpack-detail",
+                "Release to import a .mrpack or .zip modpack. For mods or other resources, switch to the matching tab first."
+            ),
+        )
     }
 
     fn open_directory(path: &Path) -> Result<(), String> {
@@ -968,34 +1005,18 @@ impl SimpleComponent for InstanceDetail {
                     instance,
                 });
             }
-            InstanceDetailInput::DropFiles(paths) => match self.current_page {
-                NavPage::Mods => {
+            InstanceDetailInput::DropFiles(paths) => {
+                if self.current_page == NavPage::Mods {
                     self.mods.emit(ModsInput::DropFiles(paths));
-                }
-                NavPage::ResourcePacks
-                | NavPage::ShaderPacks
-                | NavPage::Worlds
-                | NavPage::Schematics => {
-                    let kind = match self.current_page {
-                        NavPage::ResourcePacks => FilesKind::ResourcePacks,
-                        NavPage::ShaderPacks => FilesKind::ShaderPacks,
-                        NavPage::Worlds => FilesKind::Worlds,
-                        _ => FilesKind::Schematics,
-                    };
-
+                } else if let Some(kind) = resource_kind(self.current_page) {
                     if let Some((_, page)) =
                         self.files.iter().find(|(candidate, _)| *candidate == kind)
                     {
                         page.emit(FilesInput::DropFiles(paths));
                     }
-                }
-                _ => {
+                } else {
                     for path in paths {
-                        if path
-                            .extension()
-                            .and_then(|ext| ext.to_str())
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
-                        {
+                        if is_modpack_path(&path) {
                             let _ = sender.output(InstanceDetailOutput::ImportModpack(path));
                         } else {
                             let _ = sender.output(InstanceDetailOutput::ShowToast(t!(
@@ -1005,7 +1026,7 @@ impl SimpleComponent for InstanceDetail {
                         }
                     }
                 }
-            },
+            }
             InstanceDetailInput::ImportMods => {
                 self.mods.emit(ModsInput::OpenImportDialog);
             }

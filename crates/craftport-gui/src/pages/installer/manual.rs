@@ -13,6 +13,7 @@ use relm4::ComponentParts;
 use relm4::{SharedState, prelude::*};
 use tracing::error;
 
+use crate::drag_drop::dropped_paths;
 use crate::i18n::LocalizeError;
 use crate::t;
 
@@ -364,7 +365,7 @@ impl Component for ManualPage {
 
     view! {
         #[root]
-        adw::ToolbarView {
+        gtk::Overlay {
             add_controller = gtk::DropTarget::new(
                 gtk::glib::Type::INVALID,
                 gtk::gdk::DragAction::COPY,
@@ -374,23 +375,30 @@ impl Component for ManualPage {
                     gtk::gio::File::static_type(),
                 ],
 
-                connect_drop[sender] => move |_, value, _, _| {
-                    let mut paths = Vec::new();
-                    if let Ok(files) = value.get::<gtk::gdk::FileList>() {
-                        for file in files.files() {
-                            if let Some(path) = file.path() {
-                                paths.push(path);
-                            }
-                        }
-                    } else if let Ok(file) = value.get::<gtk::gio::File>() && let Some(path) = file.path() {
-                        paths.push(path);
+                connect_enter[manual_drag_hint] => move |_, _, _| {
+                    if manual_drag_hint.is_sensitive() {
+                        manual_drag_hint.set_visible(true);
+                    }
+                    gtk::gdk::DragAction::COPY
+                },
+
+                connect_leave[manual_drag_hint] => move |_| {
+                    manual_drag_hint.set_visible(false);
+                },
+
+                connect_drop[sender, manual_drag_hint] => move |_, value, _, _| {
+                    manual_drag_hint.set_visible(false);
+                    let paths = dropped_paths(value);
+
+                    if paths.is_empty() {
+                        return false;
                     }
 
                     if paths.len() == 1 && paths.first().is_some_and(|p| p.is_dir()) {
                         if let Some(dir) = paths.into_iter().next() {
                             sender.input(ManualInput::ImportFromDir(dir));
                         }
-                    } else if !paths.is_empty() {
+                    } else {
                         sender.input(ManualInput::ImportFiles(paths));
                     }
 
@@ -399,6 +407,8 @@ impl Component for ManualPage {
 
             },
 
+            #[wrap(Some)]
+            set_child = &adw::ToolbarView {
             add_top_bar = &adw::HeaderBar {
                         set_show_start_title_buttons: false,
                         set_show_end_title_buttons: false,
@@ -687,6 +697,49 @@ impl Component for ManualPage {
 
             },
 
+            },
+
+            #[name = "manual_drag_hint"]
+            add_overlay = &gtk::Box {
+                set_orientation: gtk::Orientation::Vertical,
+                set_spacing: 12,
+                set_halign: gtk::Align::Center,
+                set_valign: gtk::Align::Center,
+                set_can_target: false,
+                set_can_focus: false,
+                add_css_class: "drag-drop-hint",
+                set_visible: false,
+                #[watch]
+                set_sensitive: !model.is_busy,
+                connect_unmap => |hint| hint.set_visible(false),
+
+                gtk::Image {
+                    set_icon_name: Some("document-open-symbolic"),
+                    set_pixel_size: 36,
+                    add_css_class: "drag-drop-hint-icon",
+                },
+
+                gtk::Label {
+                    add_css_class: "drag-drop-hint-title",
+                    set_halign: gtk::Align::Center,
+                    #[watch]
+                    set_label: &t!("installer-manual-drop-title", "Drop manual downloads here"),
+                },
+
+                gtk::Label {
+                    set_halign: gtk::Align::Center,
+                    set_justify: gtk::Justification::Center,
+                    set_wrap: true,
+                    set_width_chars: 32,
+                    set_max_width_chars: 44,
+                    add_css_class: "dim-label",
+                    #[watch]
+                    set_label: &t!(
+                        "installer-manual-drop-detail",
+                        "Release to import files from the missing-files list. Drop a single folder to scan it for matching files."
+                    ),
+                },
+            },
         },
 
     }

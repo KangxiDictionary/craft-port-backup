@@ -6,6 +6,7 @@ use relm4::tokio;
 use std::{collections::HashSet, path::PathBuf, str::FromStr, sync::Arc, time::Duration};
 
 use crate::{
+    drag_drop::{DropHint, dropped_paths, is_modpack_path, modpack_hint},
     i18n::{LocalizeError, apply_language},
     icon_cache::IconCache,
     install::{
@@ -181,6 +182,8 @@ pub struct AppModel {
     details_view: adw::NavigationPage,
     /// Used to pop up hint messages or errors below.
     toast_overlay: adw::ToastOverlay,
+    /// Context-sensitive feedback shown while files are dragged over the window.
+    drag_hint: Option<DropHint>,
     home_page: Controller<HomePage>,
     instances_page: Controller<InstancesPage>,
     accounts_page: Controller<AccountsPage>,
@@ -226,6 +229,8 @@ impl AppModel {
 
     /// Push a page, or return to it when it is already visible.
     fn open_page(&mut self, page: AppView) {
+        self.drag_hint = None;
+
         if self.shows(page) {
             return;
         }
@@ -237,8 +242,44 @@ impl AppModel {
         }
     }
 
+    fn update_drag_hint(&mut self) {
+        let hint = if self.shows(AppView::InstanceDetail) {
+            Some(self.instance_detail.model().drop_hint())
+        } else if self.shows(AppView::Installer)
+            && self.installer_page.model().is_manual_downloads()
+        {
+            // The manual-download page owns its more specific drop feedback.
+            None
+        } else {
+            Some(modpack_hint())
+        };
+
+        if self.drag_hint != hint {
+            self.drag_hint = hint;
+        }
+    }
+
+    fn drag_hint_icon(&self) -> Option<&'static str> {
+        self.drag_hint.as_ref().map(|hint| hint.icon)
+    }
+
+    fn drag_hint_title(&self) -> String {
+        self.drag_hint
+            .as_ref()
+            .map(|hint| hint.title.clone())
+            .unwrap_or_default()
+    }
+
+    fn drag_hint_detail(&self) -> String {
+        self.drag_hint
+            .as_ref()
+            .map(|hint| hint.detail.clone())
+            .unwrap_or_default()
+    }
+
     /// Pop the current page (header bar back button behaviour).
     fn back(&mut self) {
+        self.drag_hint = None;
         self.nav_view.pop();
     }
 
@@ -368,6 +409,10 @@ pub enum AppMsg {
     Back,
     /// Files were dropped onto the window.
     DropFiles(Vec<PathBuf>),
+    /// A drag entered or moved within the window.
+    DragHover,
+    /// The active drag left the window or finished.
+    DragLeft,
     /// A game process started for this instance.
     GameStarted(String),
     /// Keyboard shortcut for the active download browser.
@@ -431,20 +476,23 @@ impl SimpleComponent for AppModel {
                     gtk::gio::File::static_type(),
                 ],
 
-                connect_drop[sender] => move |_, value, _, _| {
-                    let mut paths = Vec::new();
+                connect_enter[sender] => move |_, _, _| {
+                    sender.input(AppMsg::DragHover);
+                    gtk::gdk::DragAction::COPY
+                },
 
-                    if let Ok(files) = value.get::<gtk::gdk::FileList>() {
-                        for file in files.files() {
-                            if let Some(path) = file.path() {
-                                paths.push(path);
-                            }
-                        }
-                    } else if let Ok(file) = value.get::<gtk::gio::File>()
-                        && let Some(path) = file.path()
-                    {
-                        paths.push(path);
-                    }
+                connect_motion[sender] => move |_, _, _| {
+                    sender.input(AppMsg::DragHover);
+                    gtk::gdk::DragAction::COPY
+                },
+
+                connect_leave[sender] => move |_| {
+                    sender.input(AppMsg::DragLeft);
+                },
+
+                connect_drop[sender] => move |_, value, _, _| {
+                    sender.input(AppMsg::DragLeft);
+                    let paths = dropped_paths(value);
 
                     if paths.is_empty() {
                         false
@@ -455,8 +503,10 @@ impl SimpleComponent for AppModel {
                 }
             },
 
-           #[local_ref]
-            toast_overlay -> adw::ToastOverlay {
+            gtk::Overlay {
+                #[wrap(Some)]
+                #[local_ref]
+                set_child = toast_overlay -> adw::ToastOverlay {
 
                 #[name = "nav_view"]
                 adw::NavigationView {
@@ -565,6 +615,44 @@ impl SimpleComponent for AppModel {
                         }
 
                     }
+                    },
+                },
+                },
+
+                add_overlay = &gtk::Box {
+                    set_orientation: gtk::Orientation::Vertical,
+                    set_spacing: 12,
+                    set_halign: gtk::Align::Center,
+                    set_valign: gtk::Align::Center,
+                    set_can_target: false,
+                    set_can_focus: false,
+                    add_css_class: "drag-drop-hint",
+                    #[watch]
+                    set_visible: model.drag_hint.is_some(),
+
+                    gtk::Image {
+                        #[watch]
+                        set_icon_name: model.drag_hint_icon(),
+                        set_pixel_size: 36,
+                        add_css_class: "drag-drop-hint-icon",
+                    },
+
+                    gtk::Label {
+                        add_css_class: "drag-drop-hint-title",
+                        set_halign: gtk::Align::Center,
+                        #[watch]
+                        set_label: &model.drag_hint_title(),
+                    },
+
+                    gtk::Label {
+                        set_halign: gtk::Align::Center,
+                        set_justify: gtk::Justification::Center,
+                        set_wrap: true,
+                        set_width_chars: 32,
+                        set_max_width_chars: 44,
+                        add_css_class: "dim-label",
+                        #[watch]
+                        set_label: &model.drag_hint_detail(),
                     },
                 },
             },
@@ -1024,6 +1112,7 @@ impl SimpleComponent for AppModel {
             details_page,
             details_view,
             toast_overlay,
+            drag_hint: None,
             home_page,
             instances_page,
             accounts_page,
@@ -1400,7 +1489,13 @@ impl SimpleComponent for AppModel {
             AppMsg::Back => {
                 self.back();
             }
+            AppMsg::DragHover => self.update_drag_hint(),
+            AppMsg::DragLeft => {
+                self.drag_hint = None;
+            }
             AppMsg::DropFiles(paths) => {
+                self.drag_hint = None;
+
                 if self.shows(AppView::InstanceDetail) {
                     self.instance_detail
                         .emit(InstanceDetailInput::DropFiles(paths));
@@ -1490,14 +1585,7 @@ impl SimpleComponent for AppModel {
                 self.open_page(AppView::Main);
             }
             AppMsg::ImportLocalModpack(path) => {
-                let is_modpack = path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| {
-                        ext.eq_ignore_ascii_case("mrpack") || ext.eq_ignore_ascii_case("zip")
-                    });
-
-                if !is_modpack {
+                if !is_modpack_path(&path) {
                     sender.input(AppMsg::ShowToast(t!(
                         "app-import-unsupported-modpack",
                         "Unsupported file format. Please select a .mrpack or .zip file."

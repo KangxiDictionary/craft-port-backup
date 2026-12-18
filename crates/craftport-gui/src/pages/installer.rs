@@ -233,6 +233,10 @@ pub struct InstallerPage {
 }
 
 impl InstallerPage {
+    pub(crate) fn is_manual_downloads(&self) -> bool {
+        self.step == InstallerStep::ManualDownloads
+    }
+
     fn validate_new_instance(&self, name: &str) -> Result<(), String> {
         if self.active_install.lock().is_some() {
             return Err(t!(

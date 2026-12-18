@@ -16,6 +16,7 @@ use libadwaita::prelude::*;
 use relm4::{ComponentParts, SharedState, prelude::*};
 use tracing::{error, warn};
 
+use crate::drag_drop::DropHint;
 use crate::icons::PageIcon;
 use crate::pages::LoadState;
 use crate::t;
@@ -94,6 +95,44 @@ impl FilesKind {
 
     pub fn icon_name(self) -> &'static str {
         self.icon()
+    }
+
+    pub(crate) fn drop_hint(self) -> DropHint {
+        let (title, detail) = match self {
+            Self::ResourcePacks => (
+                t!(
+                    "instance-drop-resourcepacks-title",
+                    "Drop resource packs here"
+                ),
+                t!(
+                    "instance-drop-resourcepacks-detail",
+                    "Release to add files to the Resource Packs folder. .zip files are detected automatically."
+                ),
+            ),
+            Self::ShaderPacks => (
+                t!("instance-drop-shaderpacks-title", "Drop shader packs here"),
+                t!(
+                    "instance-drop-shaderpacks-detail",
+                    "Release to add files to the Shader Packs folder. .zip files are detected automatically."
+                ),
+            ),
+            Self::Worlds => (
+                t!("instance-drop-worlds-title", "Drop world archives here"),
+                t!(
+                    "instance-drop-worlds-detail",
+                    "Release to extract .zip world archives into the Saves folder."
+                ),
+            ),
+            Self::Schematics => (
+                t!("instance-drop-schematics-title", "Drop schematics here"),
+                t!(
+                    "instance-drop-schematics-detail",
+                    "Release to add .litematic, .schematic, .schem, or .nbt files to this instance."
+                ),
+            ),
+        };
+
+        DropHint::new(self.icon_name(), title, detail)
     }
 
     fn empty_title(self) -> String {
