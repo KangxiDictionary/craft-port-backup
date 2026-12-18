@@ -593,7 +593,7 @@ impl SimpleComponent for AppModel {
         };
 
         apply_language(config.language);
-        config.apply_proxy_env();
+        config.apply_proxy_env_at_startup();
 
         let config_state = Arc::new(SharedState::<LauncherConfig>::new());
         *config_state.write() = config;
