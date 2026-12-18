@@ -278,11 +278,11 @@ impl LauncherConfig {
 
     /// Export the configured proxy so reqwest (and the JVM) pick it up.
     ///
-    /// Must be called before HTTP clients are built; changing the proxy at
-    /// runtime only takes effect after a restart.
-    pub fn apply_proxy_env(&self) {
-        // SAFETY: called during start-up and while handling a settings change,
-        // before any thread reads these variables concurrently.
+    /// Must only be called during application startup, before background tasks
+    /// and HTTP clients are created. Changing the proxy takes effect after a restart.
+    pub fn apply_proxy_env_at_startup(&self) {
+        // SAFETY: the sole caller invokes this during application startup,
+        // before background tasks or HTTP clients can access these variables.
         unsafe {
             match self.proxy_type {
                 ProxyType::System => {}

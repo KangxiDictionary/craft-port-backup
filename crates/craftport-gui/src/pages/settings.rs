@@ -1026,7 +1026,6 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetProxyType(kind) => {
                 self.update_field(kind, |c| &mut c.proxy_type, &sender);
-                self.config.read().apply_proxy_env();
                 let _ = sender.output(SettingsOutput::ShowToast(t!(
                     "settings-network-proxy-restart",
                     "The proxy change takes effect after a restart"
@@ -1034,19 +1033,15 @@ impl SimpleComponent for SettingsPage {
             }
             SettingsInput::SetProxyHost(value) => {
                 self.update_field(value, |c| &mut c.proxy_host, &sender);
-                self.config.read().apply_proxy_env();
             }
             SettingsInput::SetProxyPort(value) => {
                 self.update_field(value, |c| &mut c.proxy_port, &sender);
-                self.config.read().apply_proxy_env();
             }
             SettingsInput::SetProxyUsername(value) => {
                 self.update_field(value, |c| &mut c.proxy_username, &sender);
-                self.config.read().apply_proxy_env();
             }
             SettingsInput::SetProxyPassword(value) => {
                 self.update_field(value, |c| &mut c.proxy_password, &sender);
-                self.config.read().apply_proxy_env();
             }
             SettingsInput::SelectLanguage(idx) => {
                 let lang = Language::from_index(idx as u32);
