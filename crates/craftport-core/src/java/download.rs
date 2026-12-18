@@ -8,7 +8,7 @@ use craftport_common::arch::Arch;
 use craftport_common::fs::{TempDirGuard, is_safe_link_target, is_safe_relative_path};
 use craftport_common::platform::Libc;
 use flate2::read::GzDecoder;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use tar::{Archive, EntryType};
 
 use crate::java::ManagedJavaVersion;
@@ -137,18 +137,44 @@ impl From<ZuluPackage> for JavaPackage {
     }
 }
 
+fn current_arch_str() -> Result<&'static str> {
+    match Arch::current() {
+        Some(Arch::X64) => Ok("x64"),
+        Some(Arch::Aarch64) => Ok("aarch64"),
+        None => Err(CoreError::UnsupportedArchitecture {
+            arch: std::env::consts::ARCH.to_string(),
+        }),
+    }
+}
+
+async fn fetch_json<T: DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+    provider: &str,
+) -> Result<T> {
+    let response = request
+        .send()
+        .await
+        .map_err(|e| CoreError::JavaDownloadFailed {
+            reason: format!("{provider} request failed: {e}"),
+        })?
+        .error_for_status()
+        .map_err(|e| CoreError::JavaDownloadFailed {
+            reason: format!("{provider} HTTP error: {e}"),
+        })?;
+
+    response
+        .json()
+        .await
+        .map_err(|e| CoreError::JavaDownloadFailed {
+            reason: format!("Failed to parse {provider} response: {e}"),
+        })
+}
+
 async fn fetch_temurin(
     client: &reqwest::Client,
     version: ManagedJavaVersion,
 ) -> Result<JavaPackage> {
-    let arch = Arch::current().ok_or(CoreError::UnsupportedArchitecture {
-        arch: std::env::consts::ARCH.to_string(),
-    })?;
-
-    let arch_str = match arch {
-        Arch::X64 => "x64",
-        Arch::Aarch64 => "aarch64",
-    };
+    let arch_str = current_arch_str()?;
 
     let libc = Libc::current();
 
@@ -163,30 +189,16 @@ async fn fetch_temurin(
     );
 
     for image_type in ["jre", "jdk"] {
-        let resp = client
-            .get(&url)
-            .query(&[
+        let assets: Vec<TemurinAsset> = fetch_json(
+            client.get(&url).query(&[
                 ("architecture", arch_str),
                 ("image_type", image_type),
                 ("os", os),
                 ("vendor", "eclipse"),
-            ])
-            .send()
-            .await
-            .map_err(|e| CoreError::JavaDownloadFailed {
-                reason: format!("Temurin request failed: {e}"),
-            })?
-            .error_for_status()
-            .map_err(|e| CoreError::JavaDownloadFailed {
-                reason: format!("Temurin HTTP error: {e}"),
-            })?;
-
-        let assets: Vec<TemurinAsset> =
-            resp.json()
-                .await
-                .map_err(|e| CoreError::JavaDownloadFailed {
-                    reason: format!("Failed to parse Temurin response: {e}"),
-                })?;
+            ]),
+            "Temurin",
+        )
+        .await?;
 
         if let Some(asset) = assets.into_iter().next() {
             return Ok(asset.into());
@@ -199,14 +211,7 @@ async fn fetch_temurin(
 }
 
 async fn fetch_zulu(client: &reqwest::Client, version: ManagedJavaVersion) -> Result<JavaPackage> {
-    let arch = Arch::current().ok_or(CoreError::UnsupportedArchitecture {
-        arch: std::env::consts::ARCH.to_string(),
-    })?;
-
-    let arch_str = match arch {
-        Arch::X64 => "x64",
-        Arch::Aarch64 => "aarch64",
-    };
+    let arch_str = current_arch_str()?;
 
     let libc = Libc::current();
 
@@ -217,36 +222,25 @@ async fn fetch_zulu(client: &reqwest::Client, version: ManagedJavaVersion) -> Re
     let major = version.major().to_string();
 
     for package_type in ["jre", "jdk"] {
-        let resp = client
-            .get("https://api.azul.com/metadata/v1/zulu/packages/")
-            .query(&[
-                ("java_version", major.as_str()),
-                ("os", os),
-                ("arch", arch_str),
-                ("archive_type", "tar.gz"),
-                ("java_package_type", package_type),
-                ("javafx_bundled", "false"),
-                ("latest", "true"),
-                ("release_status", "ga"),
-                ("availability_types", "CA"),
-                ("crac_supported", "false"), // CRaC is not required, as Minecraft does not use this feature.
-            ])
-            .send()
-            .await
-            .map_err(|e| CoreError::JavaDownloadFailed {
-                reason: format!("Zulu request failed: {e}"),
-            })?
-            .error_for_status()
-            .map_err(|e| CoreError::JavaDownloadFailed {
-                reason: format!("Zulu HTTP error: {e}"),
-            })?;
-
-        let packages: Vec<ZuluPackage> =
-            resp.json()
-                .await
-                .map_err(|e| CoreError::JavaDownloadFailed {
-                    reason: format!("Failed to parse Zulu response: {e}"),
-                })?;
+        let packages: Vec<ZuluPackage> = fetch_json(
+            client
+                .get("https://api.azul.com/metadata/v1/zulu/packages/")
+                .query(&[
+                    ("java_version", major.as_str()),
+                    ("os", os),
+                    ("arch", arch_str),
+                    ("archive_type", "tar.gz"),
+                    ("java_package_type", package_type),
+                    ("javafx_bundled", "false"),
+                    ("latest", "true"),
+                    ("release_status", "ga"),
+                    ("availability_types", "CA"),
+                    // CRaC is not required, as Minecraft does not use this feature.
+                    ("crac_supported", "false"),
+                ]),
+            "Zulu",
+        )
+        .await?;
 
         if let Some(mut pkg) = packages.into_iter().next() {
             // Fetch package detail if list response omitted sha256_hash.

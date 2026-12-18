@@ -103,28 +103,20 @@ impl LaunchCommand {
         if is_flatpak() {
             return false;
         }
-        if instance.config.custom_settings {
-            instance
-                .config
-                .use_system_native_libs
-                .unwrap_or(global_config.use_system_native_libs)
-        } else {
-            global_config.use_system_native_libs
-        }
+        instance.config.effective_setting(
+            instance.config.use_system_native_libs,
+            global_config.use_system_native_libs,
+        )
     }
 
     pub fn should_use_system_allocator(
         instance: &Instance,
         global_config: &LauncherConfig,
     ) -> bool {
-        if instance.config.custom_settings {
-            instance
-                .config
-                .use_system_allocator
-                .unwrap_or(global_config.use_system_allocator)
-        } else {
-            global_config.use_system_allocator
-        }
+        instance.config.effective_setting(
+            instance.config.use_system_allocator,
+            global_config.use_system_allocator,
+        )
     }
 
     fn resolve_env_vars(
@@ -136,23 +128,15 @@ impl LaunchCommand {
         let mut env = BTreeMap::new();
         let custom = instance.config.custom_settings;
 
-        let prefer_native_wayland = if custom {
-            instance
-                .config
-                .prefer_native_wayland
-                .unwrap_or(global_config.prefer_native_wayland)
-        } else {
-            global_config.prefer_native_wayland
-        };
+        let prefer_native_wayland = instance.config.effective_setting(
+            instance.config.prefer_native_wayland,
+            global_config.prefer_native_wayland,
+        );
 
-        let use_discrete_gpu = if custom {
-            instance
-                .config
-                .use_discrete_gpu
-                .unwrap_or(global_config.use_discrete_gpu)
-        } else {
-            global_config.use_discrete_gpu
-        };
+        let use_discrete_gpu = instance.config.effective_setting(
+            instance.config.use_discrete_gpu,
+            global_config.use_discrete_gpu,
+        );
 
         // Preset switches (lowest priority, can be overridden by user env vars)
 
@@ -268,25 +252,13 @@ impl LaunchCommand {
         available_bytes: u64,
         is_64bit: bool,
     ) -> (u32, u32) {
-        let custom = instance.config.custom_settings;
+        let auto_memory = instance
+            .config
+            .effective_setting(instance.config.auto_memory, global_config.auto_memory);
 
-        let auto_memory = if custom {
-            instance
-                .config
-                .auto_memory
-                .unwrap_or(global_config.auto_memory)
-        } else {
-            global_config.auto_memory
-        };
-
-        let mut max_mem = if custom {
-            instance
-                .config
-                .max_memory_mb
-                .unwrap_or(global_config.max_memory_mb)
-        } else {
-            global_config.max_memory_mb
-        };
+        let mut max_mem = instance
+            .config
+            .effective_setting(instance.config.max_memory_mb, global_config.max_memory_mb);
 
         if auto_memory && let Some(suggested) = suggested_max_memory_mb(available_bytes, is_64bit) {
             max_mem = suggested;
@@ -389,8 +361,6 @@ impl LaunchCommand {
     ) -> Result<Self> {
         let mut jvm_args = Vec::new();
 
-        let custom = instance.config.custom_settings;
-
         let (min_mem, max_mem) = Self::resolve_memory_limits(
             instance,
             global_config,
@@ -473,28 +443,19 @@ impl LaunchCommand {
         // Command-line arguments for the game.
         let mut game_args = Self::apply_placeholders(metadata.resolve_game_arguments(), &vars);
 
-        let fullscreen = if custom {
-            instance
-                .config
-                .fullscreen
-                .unwrap_or(global_config.fullscreen)
-        } else {
-            global_config.fullscreen
-        };
+        let fullscreen = instance
+            .config
+            .effective_setting(instance.config.fullscreen, global_config.fullscreen);
 
         let fullscreen_param = "--fullscreen".to_string();
         if fullscreen && !game_args.contains(&fullscreen_param) {
             game_args.push(fullscreen_param);
         }
 
-        let use_discrete_gpu = if custom {
-            instance
-                .config
-                .use_discrete_gpu
-                .unwrap_or(global_config.use_discrete_gpu)
-        } else {
-            global_config.use_discrete_gpu
-        };
+        let use_discrete_gpu = instance.config.effective_setting(
+            instance.config.use_discrete_gpu,
+            global_config.use_discrete_gpu,
+        );
 
         let is_wayland = is_wayland_session();
 

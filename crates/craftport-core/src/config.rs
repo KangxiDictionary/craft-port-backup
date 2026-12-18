@@ -314,9 +314,6 @@ impl LauncherConfig {
 
     /// Recommended launcher configuration.
     pub fn recommended() -> Self {
-        // The official source is the default everywhere; the mirror is opt-in.
-        let download_source = DownloadSource::Official;
-
         let is_musl = Libc::current().is_musl();
 
         let threads = match std::thread::available_parallelism() {
@@ -332,37 +329,10 @@ impl LauncherConfig {
         info!("Set max concurrent downloads {max_concurrent_downloads}");
 
         Self {
-            min_memory_mb: 512,
-            max_memory_mb: 4096,
-            default_java: None,
-            java_list: Vec::new(),
             max_concurrent_downloads,
-            close_launcher_on_launch: false,
-            download_source,
-            enable_offline: false, // Offline login is disabled by default.
-            language: Language::System,
-            prefer_native_wayland: true,
-            use_discrete_gpu: true,
-            env_vars: BTreeMap::new(),
-            fullscreen: false,
-            auto_game_language: true,
-            auto_memory: true,
             use_system_native_libs: is_musl && !is_flatpak(),
             use_system_allocator: is_musl,
-            proxy_type: ProxyType::System,
-            proxy_host: String::new(),
-            proxy_port: default_proxy_port(),
-            proxy_username: String::new(),
-            proxy_password: String::new(),
-            hide_window_buttons_on_subpages: true,
-            log_word_wrap: false,
-            log_colorize: true,
-            log_always_scroll: true,
-            instance_default_tab: InstanceDefaultTab::Mods,
-            log_wrap_indent: true,
-            compact_resource_lists: false,
-            download_page_size: DOWNLOAD_PAGE_SIZE_DEFAULT,
-            keyboard_shortcuts: true,
+            ..Self::default()
         }
     }
 

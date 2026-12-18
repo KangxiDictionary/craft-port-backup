@@ -149,6 +149,15 @@ impl InstanceConfig {
         })
     }
 
+    /// Use an instance override only when instance-specific settings are enabled.
+    pub(crate) fn effective_setting<T: Copy>(&self, local: Option<T>, global: T) -> T {
+        if self.custom_settings {
+            local.unwrap_or(global)
+        } else {
+            global
+        }
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         info!("Loading instance config from {}", path.display());
 
