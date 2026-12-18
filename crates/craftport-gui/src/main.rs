@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub mod app;
+pub mod drag_drop;
 pub mod i18n;
 pub mod i18n_errors_gen;
 pub mod icon_cache;

@@ -37,3 +37,21 @@ picture.gallery-image,
 image.gallery-image {
     border-radius: 12px;
 }
+
+/* Context-sensitive drop destination shown above the current page. */
+box.drag-drop-hint {
+    padding: 24px 28px;
+    border: 1px solid alpha(@accent_color, 0.65);
+    border-radius: 18px;
+    background: alpha(@window_bg_color, 0.96);
+    box-shadow: 0 8px 28px alpha(black, 0.24);
+}
+
+box.drag-drop-hint .drag-drop-hint-icon {
+    color: @accent_color;
+}
+
+box.drag-drop-hint .drag-drop-hint-title {
+    font-size: 1.15em;
+    font-weight: 600;
+}
