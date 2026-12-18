@@ -86,7 +86,7 @@ jobs:
       - name: Install debloated packages for AppImage
         run: |
           curl -fsSL \
-            https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/refs/heads/main/useful-tools/get-debloated-pkgs.sh \
+            https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/eeb417b520bc3439d3a18026ed18ffdb81f30c2d/useful-tools/get-debloated-pkgs.sh \
             -o ./get-debloated-pkgs.sh
           chmod +x ./get-debloated-pkgs.sh
           ./get-debloated-pkgs.sh --add-common --prefer-nano

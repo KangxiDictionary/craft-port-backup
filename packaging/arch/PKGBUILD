@@ -4,7 +4,8 @@ pkgver=0.3.2
 pkgrel=1
 pkgdesc='Native GNOME Minecraft launcher built with GTK 4, libadwaita, and Relm4'
 arch=('x86_64' 'aarch64')
-url='https://github.com/craftportapp/craft-port'
+_repo=craft-port-backup
+url="https://github.com/KangxiDictionary/${_repo}"
 license=('GPL-3.0-or-later')
 depends=(
     'gcc-libs'
@@ -33,20 +34,22 @@ source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 prepare() {
-    cd "craft-port-$pkgver"
+    # GitHub names the archive's top-level directory after the repository,
+    # which differs from the package name in this backup repository.
+    cd "${_repo}-${pkgver}"
     export RUSTUP_TOOLCHAIN=stable
     cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
-    cd "craft-port-$pkgver"
+    cd "${_repo}-${pkgver}"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR=target
     cargo build --frozen --release -p craftport-gui
 }
 
 package() {
-    cd "craft-port-$pkgver"
+    cd "${_repo}-${pkgver}"
     install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
     install -Dm644 "data/io.github.craftportapp.CraftPort.desktop" \
         "$pkgdir/usr/share/applications/io.github.craftportapp.CraftPort.desktop"
