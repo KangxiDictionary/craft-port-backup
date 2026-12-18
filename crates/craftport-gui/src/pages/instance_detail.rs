@@ -19,6 +19,9 @@ use crate::pages::instance_detail::files::{
 };
 use crate::pages::instance_detail::logs::{LogsInit, LogsInput, LogsOutput, LogsPage};
 use crate::pages::instance_detail::mods::{ModsInit, ModsInput, ModsOutput, ModsPage, RunningMods};
+use crate::pages::instance_detail::screenshots::{
+    ScreenshotsInit, ScreenshotsInput, ScreenshotsOutput, ScreenshotsPage,
+};
 use crate::pages::instance_detail::settings::{
     InstanceSettings, InstanceSettingsInit, InstanceSettingsInput, InstanceSettingsOutput,
 };
@@ -27,6 +30,7 @@ use crate::t;
 pub mod files;
 pub mod logs;
 pub mod mods;
+pub mod screenshots;
 pub mod settings;
 
 #[derive(Debug, Clone, Copy)]
@@ -65,6 +69,7 @@ pub enum NavPage {
     ShaderPacks,
     Worlds,
     Schematics,
+    Screenshots,
     Settings,
 }
 
@@ -78,6 +83,7 @@ impl NavPage {
             Self::ShaderPacks => "shaderpacks",
             Self::Worlds => "worlds",
             Self::Schematics => "schematics",
+            Self::Screenshots => "screenshots",
         }
     }
 
@@ -104,6 +110,7 @@ impl NavPage {
             Self::ShaderPacks => t!("instance-tab-shader-packs", "Shader Packs"),
             Self::Worlds => t!("instance-tab-worlds", "Worlds"),
             Self::Schematics => t!("instance-tab-schematics", "Schematics"),
+            Self::Screenshots => t!("instance-tab-screenshots", "Screenshots"),
         }
     }
 }
@@ -120,6 +127,7 @@ impl FromStr for NavPage {
             "shaderpacks" => Ok(Self::ShaderPacks),
             "worlds" => Ok(Self::Worlds),
             "schematics" => Ok(Self::Schematics),
+            "screenshots" => Ok(Self::Screenshots),
             _ => Err(()),
         }
     }
@@ -134,6 +142,7 @@ pub struct InstanceDetail {
     settings: Controller<InstanceSettings>,
     mods: Controller<ModsPage>,
     logs: Controller<LogsPage>,
+    screenshots: Controller<ScreenshotsPage>,
     /// Pages whose tab is only shown while the corresponding folder exists.
     files: Vec<(FilesKind, Controller<FilesPage>)>,
     /// Watches the instance directory so new folders add their tab.
@@ -166,6 +175,17 @@ impl InstanceDetail {
     }
 
     pub(crate) fn drop_hint(&self) -> DropHint {
+        if self.current_page == NavPage::Screenshots {
+            return DropHint::new(
+                "image-x-generic-symbolic",
+                t!("instance-drop-screenshots-title", "Drop screenshots here"),
+                t!(
+                    "instance-drop-screenshots-detail",
+                    "Release to copy PNG images into this instance's Screenshots folder. Existing files are kept."
+                ),
+            );
+        }
+
         if let Some(kind) = resource_kind(self.current_page) {
             return kind.drop_hint();
         }
@@ -220,6 +240,10 @@ impl InstanceDetail {
             NavPage::Logs => (
                 self.logs.widget().clone().upcast(),
                 "utilities-terminal-symbolic",
+            ),
+            NavPage::Screenshots => (
+                self.screenshots.widget().clone().upcast(),
+                "image-x-generic-symbolic",
             ),
             NavPage::Settings => (
                 self.settings.widget().clone().upcast(),
@@ -748,6 +772,14 @@ impl SimpleComponent for InstanceDetail {
                 },
             });
 
+        let screenshots = ScreenshotsPage::builder()
+            .launch(ScreenshotsInit {
+                instances: Arc::clone(&init.instances),
+            })
+            .forward(sender.input_sender(), |msg| match msg {
+                ScreenshotsOutput::ShowToast(message) => InstanceDetailInput::ShowToast(message),
+            });
+
         let files: Vec<(FilesKind, Controller<FilesPage>)> = [
             FilesKind::ResourcePacks,
             FilesKind::Worlds,
@@ -778,6 +810,7 @@ impl SimpleComponent for InstanceDetail {
             settings,
             mods,
             logs,
+            screenshots,
             files,
             tab_monitor: None,
             switcher_bar: adw::ViewSwitcherBar::new(),
@@ -794,13 +827,14 @@ impl SimpleComponent for InstanceDetail {
 
         let widgets = view_output!();
 
-        // Fixed order: settings, logs, mods, resource packs, worlds, shaders,
-        // schematics. Optional tabs are hidden instead of removed so the
-        // bottom switcher keeps a stable order.
+        // Fixed order: settings, logs, mods, screenshots, resource packs,
+        // worlds, shaders, schematics. Optional tabs are hidden instead of
+        // removed so the bottom switcher keeps a stable order.
         for page in [
             NavPage::Settings,
             NavPage::Logs,
             NavPage::Mods,
+            NavPage::Screenshots,
             NavPage::ResourcePacks,
             NavPage::Worlds,
             NavPage::ShaderPacks,
@@ -839,6 +873,8 @@ impl SimpleComponent for InstanceDetail {
                     .emit(InstanceSettingsInput::SetCurrentInstance(id.clone()));
                 self.mods.emit(ModsInput::SetCurrentInstance(id.clone()));
                 self.logs.emit(LogsInput::SetCurrentInstance(id.clone()));
+                self.screenshots
+                    .emit(ScreenshotsInput::SetInstance(id.clone()));
                 self.tab_monitor = None;
 
                 for (_, page) in &self.files {
@@ -926,6 +962,7 @@ impl SimpleComponent for InstanceDetail {
             InstanceDetailInput::ReloadPage => match self.current_page {
                 NavPage::Mods => self.mods.emit(ModsInput::Reload),
                 NavPage::Logs => self.logs.emit(LogsInput::Refresh),
+                NavPage::Screenshots => self.screenshots.emit(ScreenshotsInput::Reload),
                 NavPage::Settings => {}
                 page => {
                     let kind = match page {
@@ -933,7 +970,12 @@ impl SimpleComponent for InstanceDetail {
                         NavPage::ShaderPacks => FilesKind::ShaderPacks,
                         NavPage::Worlds => FilesKind::Worlds,
                         NavPage::Schematics => FilesKind::Schematics,
-                        NavPage::Mods | NavPage::Logs | NavPage::Settings => return,
+                        NavPage::Mods
+                        | NavPage::Logs
+                        | NavPage::Screenshots
+                        | NavPage::Settings => {
+                            return;
+                        }
                     };
                     if let Some((_, controller)) =
                         self.files.iter().find(|(page_kind, _)| *page_kind == kind)
@@ -958,6 +1000,7 @@ impl SimpleComponent for InstanceDetail {
                 for page in [
                     NavPage::Mods,
                     NavPage::Logs,
+                    NavPage::Screenshots,
                     NavPage::ResourcePacks,
                     NavPage::ShaderPacks,
                     NavPage::Worlds,
@@ -974,6 +1017,7 @@ impl SimpleComponent for InstanceDetail {
                 for (_, page) in &self.files {
                     page.emit(FilesInput::Refresh);
                 }
+                self.screenshots.emit(ScreenshotsInput::Reload);
             }
             InstanceDetailInput::Navigate(page) => {
                 self.current_page = page;
@@ -1006,7 +1050,9 @@ impl SimpleComponent for InstanceDetail {
                 });
             }
             InstanceDetailInput::DropFiles(paths) => {
-                if self.current_page == NavPage::Mods {
+                if self.current_page == NavPage::Screenshots {
+                    self.screenshots.emit(ScreenshotsInput::DropFiles(paths));
+                } else if self.current_page == NavPage::Mods {
                     self.mods.emit(ModsInput::DropFiles(paths));
                 } else if let Some(kind) = resource_kind(self.current_page) {
                     if let Some((_, page)) =
@@ -1058,9 +1104,11 @@ mod tests {
         assert_eq!(NavPage::default(), NavPage::Mods);
         assert_eq!(NavPage::Settings.as_str(), "settings");
         assert_eq!(NavPage::Mods.as_str(), "mods");
+        assert_eq!(NavPage::Screenshots.as_str(), "screenshots");
 
         assert_eq!("settings".parse::<NavPage>(), Ok(NavPage::Settings));
         assert_eq!("mods".parse::<NavPage>(), Ok(NavPage::Mods));
+        assert_eq!("screenshots".parse::<NavPage>(), Ok(NavPage::Screenshots));
         assert_eq!("unknown".parse::<NavPage>(), Err(()));
         assert_eq!("Mods".parse::<NavPage>(), Err(()));
         assert_eq!("".parse::<NavPage>(), Err(()));

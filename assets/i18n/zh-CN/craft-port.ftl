@@ -625,6 +625,10 @@ instance-drop-resourcepacks-title = 将资源包拖到这里
 instance-drop-schematics-detail = 松开以将 .litematic、.schematic、.schem 或 .nbt 文件添加到此实例。
 # Source: Drop schematics here
 instance-drop-schematics-title = 将投影文件拖到这里
+# Source: Release to copy PNG images into this instance's Screenshots folder. Existing files are kept.
+instance-drop-screenshots-detail = 松开以将 PNG 图片复制到此实例的截图文件夹，已有文件会被保留。
+# Source: Drop screenshots here
+instance-drop-screenshots-title = 将截图拖到这里
 # Source: Release to add files to the Shader Packs folder. .zip files are detected automatically.
 instance-drop-shaderpacks-detail = 松开以添加到光影包文件夹，会自动识别 .zip 文件。
 # Source: Drop shader packs here
@@ -875,6 +879,26 @@ instance-navigation-page-logs = 日志
 instance-navigation-page-mods = 模组
 # Source: Settings
 instance-navigation-page-settings = 游戏设置
+# Source: Take screenshots in Minecraft, or drop PNG files here to add them to this instance.
+instance-screenshots-empty-description = 在 Minecraft 中截图，或将 PNG 文件拖到这里添加到此实例。
+# Source: No screenshots yet
+instance-screenshots-empty-title = 还没有截图
+# Source: Failed to load screenshots
+instance-screenshots-error-title = 加载截图失败
+# Source: Failed to import screenshots: { $err }
+instance-screenshots-import-error = 导入截图失败：{ $err }
+# Source: Added { $added } screenshots, { $skipped } skipped
+instance-screenshots-import-result = 已添加 { $added } 张截图，跳过 { $skipped } 个文件
+# Source: Failed to open screenshot: { $err }
+instance-screenshots-open-error = 打开截图失败：{ $err }
+# Source: Open Screenshots Folder
+instance-screenshots-open-folder = 打开截图文件夹
+# Source: Failed to open screenshots folder: { $err }
+instance-screenshots-open-folder-error = 打开截图文件夹失败：{ $err }
+# Source: Open Screenshots Folder
+instance-screenshots-open-folder-tooltip = 打开截图文件夹
+# Source: Refresh Screenshots
+instance-screenshots-refresh-tooltip = 刷新截图
 # Source: Advanced
 instance-settings-advanced-title = 高级
 # Source: Base
@@ -911,6 +935,8 @@ instance-settings-version-title = 游戏版本
 instance-tab-resource-packs = 资源包
 # Source: Schematics
 instance-tab-schematics = 投影
+# Source: Screenshots
+instance-tab-screenshots = 截图
 # Source: Shader Packs
 instance-tab-shader-packs = 光影
 # Source: Worlds
