@@ -55,3 +55,15 @@ box.drag-drop-hint .drag-drop-hint-title {
     font-size: 1.15em;
     font-weight: 600;
 }
+
+/* Screenshot gallery: let the image content dominate each grid cell. */
+box.screenshot-card {
+    padding: 6px;
+    border-radius: 12px;
+    background: @card_bg_color;
+}
+
+picture.screenshot-thumbnail {
+    border-radius: 8px;
+    background: @window_bg_color;
+}
